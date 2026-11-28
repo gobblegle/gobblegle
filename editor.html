@@ -3238,6 +3238,26 @@ function _wfFamilyText(f) {
     return f.where === 'batch' ? `${f.word} (a form of this word) is another puzzle in this batch`
                                : `${f.word} (a form of this word) is already the big word on ${f.where}`;
 }
+// These words plus every other word in their "Forms of" lists. Random picks
+// (Pick words, ↻, New Word) skip all of them, so a picked big word is never a
+// form of a used word or of another puzzle in the batch.
+function _wfFamilySet(words) {
+    const out = new Set();
+    for (const w of words) {
+        out.add(w);
+        const fam = _wfIndex && _wfIndex.get(w);
+        if (fam) for (const x of fam) out.add(x);
+    }
+    return out;
+}
+// Random picks wait for the word-family lists. False if they couldn't be read
+// (the pick still happens; it just can't skip related words).
+async function _wfReady() {
+    if (_wfIndex) return true;
+    if (!edDict) return false;
+    try { await _wfLoad(); return true; } catch { return false; }
+}
+const WF_NOT_READ = 'Couldn’t read the word-family lists, so related words weren’t skipped.';
 // Flip a big word box's colours and show the red "!" on its corner.
 function _markFamily(inp, f) {
     inp.classList.toggle('bt-famused', !!f);
@@ -3359,13 +3379,19 @@ async function bbNewWord() {
         // old one is freed when you save over it). Never repeat the current one.
         const used = new Set();
         if (_bbUsed[track]) for (const [date, w] of _bbUsed[track].map) if (date !== edSelectedDate) used.add(w);
+        if (_bbSeed) used.add(_bbSeed);
+        // Also skip every form of those words (CATALOGUE when CATALOGING is used).
+        if (!_wfIndex) showStatus('Reading the word-family lists…', 'info');
+        const famOk = await _wfReady();
+        const skip = _wfFamilySet(used);
         const { lo, hi } = ranges.lenR;
         const pool = [];
         for (const w of edDict) {
             if (w.length < lo || w.length > hi) continue;
-            if (edWordSelections.has(w) || used.has(w) || w === _bbSeed) continue;
+            if (edWordSelections.has(w) || skip.has(w)) continue;
             pool.push(w);
         }
+        if (!famOk) console.warn(WF_NOT_READ);
         if (!pool.length) { showStatus(`No unused ${_bbRangeText(ranges.lenR)}-letter words left.`, 'err'); return; }
         const shape = _bbShapeCheck(); if (!shape) return;
         showStatus(`Looking for a big word that fits ${shape.where}…`, 'info');
@@ -3776,13 +3802,31 @@ function btStartOver() {
 // Big words already used on a saved date of this track.
 function _btUsedWords() { const u = _bbUsed[bt.track]; return new Set(u ? u.map.values() : []); }
 // Unused, not-crossed-out dictionary words in the length range, and (unless
-// allowBatch) not already in this batch.
+// allowBatch) not already in this batch. Forms of any of those are skipped too.
 function _btPool(lenR, allowBatch = false) {
     const taken = _btUsedWords();
     if (!allowBatch) for (const it of bt.items) taken.add(it.word);
+    const skip = _wfFamilySet(taken);
     const out = [];
-    for (const w of edDict) if (w.length >= lenR.lo && w.length <= lenR.hi && !edWordSelections.has(w) && !taken.has(w)) out.push(w);
+    for (const w of edDict) if (w.length >= lenR.lo && w.length <= lenR.hi && !edWordSelections.has(w) && !skip.has(w)) out.push(w);
     return out;
+}
+// Up to n words from the pool in random order, no two of them forms of each other.
+function _btPickApart(pool, n) {
+    const out = [], skip = new Set();
+    for (const w of _bbShuffle(pool)) {
+        if (skip.has(w)) continue;
+        out.push(w);
+        if (out.length === n) break;
+        for (const x of _wfFamilySet([w])) skip.add(x);
+    }
+    return out;
+}
+// Make sure the word-family lists are read before a random pick.
+async function _btEnsureFamilies(say) {
+    if (_wfIndex) return true;
+    say('Reading the word-family lists…', 'info');
+    return _wfReady();
 }
 async function _btEnsureUsed(say) {
     if (!db) return true;
@@ -3803,13 +3847,15 @@ async function btPickWords() {
     try {
         say('Checking which big words are already used…', 'info');
         if (!(await _btEnsureUsed(say))) return;
-        // Fresh words, different from the ones being replaced, unless that leaves too few.
-        let pool = _bbShuffle(_btPool(r.lenR));
-        if (pool.length < need) pool = _bbShuffle(_btPool(r.lenR, true));
-        if (pool.length < need) { say(`Only ${pool.length} unused ${_bbRangeText(r.lenR)}-letter words are left. Lower "How many puzzles" or change the big word length.`, 'err'); return; }
-        bt.items = pool.slice(0, need).map(_btNewItem);
+        const famOk = await _btEnsureFamilies(say);
+        // Fresh words, different from the ones being replaced (and none a form of
+        // another, or of a used word), unless that leaves too few.
+        let pick = _btPickApart(_btPool(r.lenR), need);
+        if (pick.length < need) pick = _btPickApart(_btPool(r.lenR, true), need);
+        if (pick.length < need) { say(`Only ${pick.length} unused ${_bbRangeText(r.lenR)}-letter words are left (forms of each other and of used words don't count). Lower "How many puzzles" or change the big word length.`, 'err'); return; }
+        bt.items = pick.map(_btNewItem);
         _btClearStatuses();
-        say(`${have ? 'Replaced with' : 'Picked'} ${need} word${_btS(need)}. Swap any you don't like, then press Build.`, 'ok');
+        say(`${have ? 'Replaced with' : 'Picked'} ${need} word${_btS(need)}. Swap any you don't like, then press Build.${famOk ? '' : ' ' + WF_NOT_READ}`, famOk ? 'ok' : 'err');
     } finally { _btSetBusy(false); }
     _btSaveNow(); btRenderAll(); _btComputeFits();
 }
@@ -4010,9 +4056,10 @@ async function btReroll(id) {
     const say = (m, t) => _btStatus('bt-words-status', m, t);
     const r = _btRanges(); if (r.err) { say(r.err, 'err'); return; }
     if (!(await _btEnsureUsed(say))) return;
+    const famOk = await _btEnsureFamilies(say);
     const pool = _btPool(r.lenR);
     if (!pool.length) { say(`No unused ${_bbRangeText(r.lenR)}-letter words are left.`, 'err'); return; }
-    say('');
+    say(famOk ? '' : WF_NOT_READ, 'err');
     await _btChangeWord(it, pool[Math.random() * pool.length | 0]);
 }
 // A new word from the table (typed or ↻) changes it everywhere; a built board
@@ -4086,6 +4133,7 @@ async function _btBuildOne(it, kind, cntR, report) {
         let res, word = it.word;
         if (kind === 'new') {
             const r = _btRanges(); if (r.err) { _btSetMsg(it, r.err, true); return false; }
+            await _wfReady();   // so forms of used / batch words are skipped
             const pool = _btPool(r.lenR);
             if (!pool.length) { _btSetMsg(it, `No unused ${_bbRangeText(r.lenR)}-letter words are left.`, true); return false; }
             res = await _bbSearch('new', null, pool, cntR, shape, report);
