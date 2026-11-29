@@ -2596,6 +2596,14 @@ function formatTime(totalSeconds) {
     const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
     return h > 0 ? `${String(h).padStart(2, '0')}:${mm}:${ss}` : `${mm}:${ss}`;
 }
+// Time for the share message and share graph (Tom's rule): no leading zero on the
+// hour, and none on the minutes unless there's an hour. 8:16, 1:05:09, 12:00:00.
+function formatShareTime(totalSeconds) {
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const ss = String(totalSeconds % 60).padStart(2, '0');
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
 function updateTimerDisplay() {
     if (roomMode) return;
     document.getElementById('timer-display').textContent = formatTime(timerSeconds);
@@ -4524,32 +4532,32 @@ function renderShareChart() {
 
     // Total elapsed time, right-aligned to the plot's right edge (bottom-right corner).
     ctx.font = F_LABEL; ctx.fillStyle = C.muted; ctx.textAlign = 'right';
-    ctx.fillText(formatTime(timerSeconds), x1, H - safeB - 16);
+    ctx.fillText(formatShareTime(timerSeconds), x1, H - safeB - 16);
 
     return cv;
 }
 
 function shareGame() {
     if (roomMode) return;
-    // Report exactly what the on-screen timer shows (same source the display uses).
-    // formatTime already drops the hours when they're zero (MM:SS vs HH:MM:SS).
-    const timeStr = formatTime(timerSeconds);
+    // Same clock as the on-screen timer, written without leading zeros (8:16, 1:05:09).
+    const timeStr = formatShareTime(timerSeconds);
     // The board's own date (YYYY-MM-DD) — not necessarily today. Fall back to the
     // current puzzle date when this isn't a dated daily board. Parse the parts by
     // hand so the day can't shift across time zones (new Date('YYYY-MM-DD') is UTC).
     const MONTHS = ['January','February','March','April','May','June','July',
                     'August','September','October','November','December'];
     const [by, bm, bd] = (currentBoardDate || getPuzzleDate()).split('-').map(Number);
-    const dateStr = `${MONTHS[bm - 1]}, ${String(bd).padStart(2, '0')}, ${by}`;
+    const dateStr = `${MONTHS[bm - 1]} ${bd}, ${by}`;
     // One asterisk per hint used, after the Found count (nothing when no hints).
     const n = hintsUsed.size;
     const stars = n > 0 ? ' ' + '*'.repeat(n) : '';
-    const headline = gameMode === 'mini' ? '🦃 I played the Gobblegle Wattle! 🦃' : '🦃 I played Gobblegle! 🦃';
-    const link = gameMode === 'mini' ? 'https://gobblegle.com/?wattle' : 'https://gobblegle.com';
+    // Wattle lines are Tom's exact wording, short enough to fit one line in a text bubble.
+    const headline = gameMode === 'mini' ? '🦃 I played the Daily Wattle! 🦃' : '🦃 I played Gobblegle! 🦃';
+    const link = gameMode === 'mini' ? 'gobblegle.com/?wattle' : 'https://gobblegle.com';
     // Turkeys on both sides of the link (Tom's format). With text after it, iPhone
     // Messages keeps the link inside the message instead of popping it out into its
     // own preview card.
-    const text = `${headline}\n${dateStr}\n${timeStr}\nFound: ${foundWords.size}/${validWords.size}${stars}\n🦃 ${link} 🦃`;
+    const text = `${headline}\n${dateStr}\nFound: ${foundWords.size}/${validWords.size}, ${timeStr}${stars}\n🦃 ${link} 🦃`;
     // Preview the shareable card: the text summary on top, the words + score chart
     // below. Rendered synchronously to a canvas — this avoids an iOS Safari
     // canvas.toBlob() callback hang that left mobile shares blank. null → text-only.
