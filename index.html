@@ -4551,11 +4551,12 @@ function shareGame() {
     // The board's own date (YYYY-MM-DD) — not necessarily today. Fall back to the
     // current puzzle date when this isn't a dated daily board. Parse the parts by
     // hand so the day can't shift across time zones (new Date('YYYY-MM-DD') is UTC).
-    const MONTHS = ['January','February','March','April','May','June','July',
-                    'August','September','October','November','December'];
+    // Short month with a period (Tom's format: "Nov. 29, 2026"). May is already short, so no period.
+    const MONTHS = ['Jan.','Feb.','Mar.','Apr.','May','Jun.','Jul.',
+                    'Aug.','Sep.','Oct.','Nov.','Dec.'];
     const [by, bm, bd] = (currentBoardDate || getPuzzleDate()).split('-').map(Number);
     const dateStr = `${MONTHS[bm - 1]} ${bd}, ${by}`;
-    // One asterisk per hint used, after the Found count (nothing when no hints).
+    // One asterisk per hint used, at the end of the time/found line (nothing when no hints).
     const n = hintsUsed.size;
     const stars = n > 0 ? ' ' + '*'.repeat(n) : '';
     // Wattle lines are Tom's exact wording, short enough to fit one line in a text bubble.
@@ -4564,7 +4565,8 @@ function shareGame() {
     // Turkeys on both sides of the link (Tom's format). With text after it, iPhone
     // Messages keeps the link inside the message instead of popping it out into its
     // own preview card.
-    const text = `${headline}\n${dateStr}\nFound: ${foundWords.size}/${validWords.size}, ${timeStr}${stars}\n🦃 ${link} 🦃`;
+    // Third line is Tom's format: "🕐 7:37 🔎 35/35".
+    const text = `${headline}\n${dateStr}\n🕐 ${timeStr} 🔎 ${foundWords.size}/${validWords.size}${stars}\n🦃 ${link} 🦃`;
     // Preview the shareable card: the text summary on top, the words + score chart
     // below. Rendered synchronously to a canvas — this avoids an iOS Safari
     // canvas.toBlob() callback hang that left mobile shares blank. null → text-only.
