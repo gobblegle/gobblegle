@@ -4392,7 +4392,10 @@ function renderShareChart() {
     const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     const F_LABEL = `22px ${FONT}`, F_TITLE = `24px ${FONT}`; // doubled from the original 11/12px
 
-    const padL = 86, padR = 40, padT = 20, padB = 72;
+    // safeB: a blank strip along the bottom. iPhone Messages hides roughly the bottom
+    // 20px of the picture (it cut "Time (min)" and the time in half), so nothing goes there.
+    const safeB = 26;
+    const padL = 86, padR = 40, padT = 20, padB = 72 + safeB;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const x0 = padL, x1 = W - padR, y0 = H - padB, y1 = padT; // y0 = plot bottom, y1 = plot top
 
@@ -4515,13 +4518,13 @@ function renderShareChart() {
     // Axis titles.
     ctx.font = F_TITLE;
     ctx.fillStyle = C.muted; ctx.textAlign = 'center';
-    ctx.fillText('Time (min)', x0 + plotW / 2, H - 16);
+    ctx.fillText('Time (min)', x0 + plotW / 2, H - safeB - 16);
     ctx.save(); ctx.translate(16, y1 + plotH / 2); ctx.rotate(-Math.PI / 2);
     ctx.fillStyle = C.word;  ctx.fillText('Words', 0, 0); ctx.restore();
 
     // Total elapsed time, right-aligned to the plot's right edge (bottom-right corner).
     ctx.font = F_LABEL; ctx.fillStyle = C.muted; ctx.textAlign = 'right';
-    ctx.fillText(formatTime(timerSeconds), x1, H - 16);
+    ctx.fillText(formatTime(timerSeconds), x1, H - safeB - 16);
 
     return cv;
 }
@@ -4543,11 +4546,10 @@ function shareGame() {
     const stars = n > 0 ? ' ' + '*'.repeat(n) : '';
     const headline = gameMode === 'mini' ? '🦃 I played the Gobblegle Wattle! 🦃' : '🦃 I played Gobblegle! 🦃';
     const link = gameMode === 'mini' ? 'https://gobblegle.com/?wattle' : 'https://gobblegle.com';
-    // The " ​" after the link is an invisible character. iMessage pulls a link that
-    // sits at the very END of a message out into its own preview bubble (the "third
-    // text"); with something after it, the link stays inline as a tappable link in the
-    // text. The space keeps the invisible character from being read as part of the URL.
-    const text = `${headline}\n${dateStr}\n${timeStr}\nFound: ${foundWords.size}/${validWords.size}${stars}\n${link} ​`;
+    // Turkeys on both sides of the link (Tom's format). With text after it, iPhone
+    // Messages keeps the link inside the message instead of popping it out into its
+    // own preview card.
+    const text = `${headline}\n${dateStr}\n${timeStr}\nFound: ${foundWords.size}/${validWords.size}${stars}\n🦃 ${link} 🦃`;
     // Preview the shareable card: the text summary on top, the words + score chart
     // below. Rendered synchronously to a canvas — this avoids an iOS Safari
     // canvas.toBlob() callback hang that left mobile shares blank. null → text-only.
