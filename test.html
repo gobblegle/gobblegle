@@ -493,10 +493,10 @@ try {
 } catch(e) { console.warn('Firebase not initialized:', e); }
 
 // ── State ──────────────────────────────────────────────────────────────────
-// v4 = the combined "in all three" dictionary — same list and key as index.html.
-const DICT_CACHE_KEY = 'G2_dict_v4';
-const DICT_FILE = './in_all_three_333k.txt';
-try { localStorage.removeItem('G2_dict_v3'); } catch {}
+// v5 = the combined "in all three" dictionary — same list and key as index.html.
+const DICT_CACHE_KEY = 'G2_dict_v5';
+const DICT_FILE = './in_all_three_books333k.txt';
+try { localStorage.removeItem('G2_dict_v3'); localStorage.removeItem('G2_dict_v4'); } catch {}
 let boardRows = 5, boardCols = 5, boardCells = [], cellElements = [];
 let dictionary = new Set(), validWords = new Set(), foundWords = new Set();
 // "Linguist Bonus" words: board-spellable words that were red-checkmarked out of

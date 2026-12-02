@@ -580,17 +580,22 @@
             <span id="drawer-title" style="font-weight:800;font-size:1.1rem">Puzzles</span>
             <button onclick="closeBurgerMenu()" style="background:none;border:none;font-size:1.25rem;cursor:pointer;color:var(--text-muted);padding:2px 6px;line-height:1">✕</button>
         </div>
-        <button onclick="loadTodaysPuzzle()" class="btn" style="width:100%;margin-bottom:14px">Today's Puzzle</button>
-        <div style="border-top:1px solid var(--border);padding-top:12px;font-weight:700;font-size:0.78rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.07em;margin-bottom:10px">Previous Puzzles</div>
-        <div id="calendar-container"></div>
-        <label style="margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--border);padding-top:14px;margin-top:18px;cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--text)">
+        <button onclick="loadTodaysPuzzle()" class="btn" style="width:100%">Today's Puzzle</button>
+        <!-- Tom's order (2026-12-02): Today's Puzzle, Dark Mode, Tutorial, Credits, then Previous Puzzles. -->
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--border);padding-top:12px;margin-top:14px;cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--text)">
             <span style="display:flex;align-items:center;gap:8px"><span id="dark-mode-icon">🌙</span> Dark Mode</span>
             <input type="checkbox" id="dark-mode-toggle" onchange="setDarkMode(this.checked)" style="width:18px;height:18px;cursor:pointer;accent-color:var(--primary)">
         </label>
-        <button onclick="closeBurgerMenu(); if (window.tutRestart) window.tutRestart();" style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--border);padding-top:14px;margin-top:14px;cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--text);background:none;width:100%;font-family:inherit;text-align:left">
+        <button onclick="closeBurgerMenu(); if (window.tutRestart) window.tutRestart();" style="display:flex;align-items:center;justify-content:space-between;gap:10px;border:none;border-top:1px solid var(--border);padding-top:12px;margin-top:12px;cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--text);background:none;width:100%;font-family:inherit;text-align:left">
             <span style="display:flex;align-items:center;gap:8px"><span>🎓</span> Tutorial</span>
             <span style="color:var(--text-muted);font-size:1.05rem;line-height:1">↻</span>
         </button>
+        <a href="credits.txt" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--border);padding-top:12px;margin-top:12px;cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--text);text-decoration:none">
+            <span style="display:flex;align-items:center;gap:8px"><span>📜</span> Credits</span>
+            <span style="color:var(--text-muted);font-size:1.05rem;line-height:1">↗</span>
+        </a>
+        <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;font-weight:700;font-size:0.78rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.07em;margin-bottom:10px">Previous Puzzles</div>
+        <div id="calendar-container"></div>
     </div>
 </div>
 
@@ -783,12 +788,13 @@ try {
 } catch(e) { console.warn('Firebase not initialized:', e); }
 
 // ── State ──────────────────────────────────────────────────────────────────
-// v4 = the combined "in all three" dictionary (2of12inf ∩ NWL2023 ∩ Google 333k).
+// v5 = the combined "in all three" dictionary (2of12inf ∩ NWL2023 ∩ Google Books
+// top 333k; see googlebooks/README.txt). v4 used Google's web top 333k instead.
 // Bumping the key makes every browser fetch the new list instead of its cached
-// old one; the stale v3 copy is deleted below to free storage.
-const DICT_CACHE_KEY = 'G2_dict_v4';
-const DICT_FILE = './in_all_three_333k.txt';
-try { localStorage.removeItem('G2_dict_v3'); } catch {}
+// old one; the stale v3/v4 copies are deleted below to free storage.
+const DICT_CACHE_KEY = 'G2_dict_v5';
+const DICT_FILE = './in_all_three_books333k.txt';
+try { localStorage.removeItem('G2_dict_v3'); localStorage.removeItem('G2_dict_v4'); } catch {}
 const DAILY_CFG_CACHE_KEY = 'G2_dailycfg_v1'; // last good daily board, for offline "continue"
 const MINI_CFG_CACHE_KEY  = 'G2_minicfg_v1';  // last good mini board, for offline "continue"
 const FB_TIMEOUT_MS = 5000;                    // max wait for a Firebase board read
@@ -4556,21 +4562,23 @@ function shareGame() {
                     'Aug.','Sep.','Oct.','Nov.','Dec.'];
     const [by, bm, bd] = (currentBoardDate || getPuzzleDate()).split('-').map(Number);
     const dateStr = `${MONTHS[bm - 1]} ${bd}, ${by}`;
-    // One asterisk per hint used, at the end of the time/found line (nothing when no hints).
+    // One asterisk per hint used, at the very end of the time/found line, after the
+    // bonus count (Tom 2026-12-02: "44/44 +2 ****"). Nothing when no hints.
     const n = hintsUsed.size;
     const stars = n > 0 ? ' ' + '*'.repeat(n) : '';
     // Wattle lines are Tom's exact wording, short enough to fit one line in a text bubble.
     const headline = gameMode === 'mini' ? '🦃 I played the Daily Wattle! 🦃' : '🦃 I played Gobblegle! 🦃';
-    const link = gameMode === 'mini' ? 'gobblegle.com/?wattle' : 'https://gobblegle.com';
+    // Tom's rule: no https:// on either link (2026-12-02 for the main puzzle).
+    const link = gameMode === 'mini' ? 'gobblegle.com/?wattle' : 'gobblegle.com';
     // Turkeys on both sides of the link (Tom's format). With text after it, iPhone
     // Messages keeps the link inside the message instead of popping it out into its
     // own preview card.
-    // Linguist Bonuses found, counted the same way as the found-words list. "+N" at the
-    // end of the line; nothing when there are none.
+    // Linguist Bonuses found, counted the same way as the found-words list. "+N" right
+    // after the found count; nothing when there are none.
     const nBonus = [...foundBonusWords].filter(w => bonusWords.has(w)).length;
     const bonus = nBonus > 0 ? ` +${nBonus}` : '';
-    // Third line is Tom's format: "🕐 7:37 🔎 35/35 +#".
-    const text = `${headline}\n${dateStr}\n🕐 ${timeStr} 🔎 ${foundWords.size}/${validWords.size}${stars}${bonus}\n🦃 ${link} 🦃`;
+    // Third line is Tom's format: "🕐 18:22 🔎 44/44 +2 ****".
+    const text = `${headline}\n${dateStr}\n🕐 ${timeStr} 🔎 ${foundWords.size}/${validWords.size}${bonus}${stars}\n🦃 ${link} 🦃`;
     // Preview the shareable card: the text summary on top, the words + score chart
     // below. Rendered synchronously to a canvas — this avoids an iOS Safari
     // canvas.toBlob() callback hang that left mobile shares blank. null → text-only.

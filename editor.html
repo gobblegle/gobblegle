@@ -2331,14 +2331,14 @@ let _wcTimer;
 
 // Same combined "in all three" dictionary + cache key as index.html / test.html.
 (async () => {
-    try { localStorage.removeItem('G2_dict_v3'); } catch {}
-    const cached = localStorage.getItem('G2_dict_v4');
+    try { localStorage.removeItem('G2_dict_v3'); localStorage.removeItem('G2_dict_v4'); } catch {}
+    const cached = localStorage.getItem('G2_dict_v5');
     // Deferred: this cached path runs while the script is still loading, before
     // the word-list variables further down exist (calling now threw a
     // "before initialization" error).
     if (cached) { edDict = new Set(cached.split('\n')); setTimeout(updateWordCount, 0); return; }
     try {
-        const res = await fetch('./in_all_three_333k.txt');
+        const res = await fetch('./in_all_three_books333k.txt');
         if (res.ok) {
             const words = (await res.text()).split(/[\n\r]+/)
                 .map(l => l.trim().replace(/[%!]+$/, ''))
@@ -2346,7 +2346,7 @@ let _wcTimer;
                 .map(w => w.toUpperCase());
             edDict = new Set(words);
             _edTrie = null;
-            try { localStorage.setItem('G2_dict_v4', words.join('\n')); } catch {}
+            try { localStorage.setItem('G2_dict_v5', words.join('\n')); } catch {}
             updateWordCount();
         }
     } catch {}

@@ -35,4 +35,4 @@ The Gobblegle board editor (editor.html) reads these files when you click a
 word in a word list. It combines them with the English Speller Database
 (esdb/): any two families that share a word, from either list, are joined
 into one list. The popup shows that combined list, keeping only words that
-are in the game dictionary (in_all_three_333k.txt), and credits both sources.
+are in the game dictionary (in_all_three_books333k.txt), and credits both sources.
