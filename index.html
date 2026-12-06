@@ -309,9 +309,10 @@
         .size-tab { padding: 6px 13px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg); font-weight: 600; font-size: 0.85rem; cursor: pointer; font-family: inherit; }
         .size-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
         .size-tab:hover:not(.active) { background: var(--cell-active); }
-        .minutes-wrap { display: flex; align-items: center; gap: 8px; }
-        .minutes-input { width: 64px; text-align: center; padding: 6px 8px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 0.95rem; font-weight: 700; background: var(--bg); color: var(--text); outline: none; font-family: inherit; }
-        .minutes-input:focus { border-color: var(--primary); }
+        /* Minutes: label on top, the 7 choices share one row (fits a 320px phone). */
+        .setting-stack { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+        .time-tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+        .time-tabs .size-tab { padding: 8px 0; text-align: center; }
 
         /* ── Buttons ── */
         .btn { background: var(--primary); color: #fff; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer; font-family: inherit; }
@@ -331,14 +332,6 @@
         .score-crown { font-size: 0.9em; margin-left: 2px; }
         .score-gp   { font-weight: 800; color: var(--primary); font-size: 0.95rem; text-align: right; min-width: 48px; }
         .score-rnd  { color: var(--text-muted); font-weight: 600; font-size: 0.82rem; text-align: right; min-width: 52px; }
-
-        /* ── Scroll picker ── */
-        .picker-outer { position: relative; height: 120px; overflow: hidden; border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg); }
-        .picker-scroller { height: 100%; overflow-y: scroll; scroll-snap-type: y mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-        .picker-scroller::-webkit-scrollbar { display: none; }
-        .picker-item { height: 40px; scroll-snap-align: center; display: flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: 600; color: var(--text-muted); }
-        .picker-pad  { height: 40px; flex-shrink: 0; }
-        .picker-highlight { position: absolute; top: 40px; height: 40px; left: 0; right: 0; border-top: 2px solid var(--cell-border-active); border-bottom: 2px solid var(--cell-border-active); pointer-events: none; background: rgba(251,146,60,0.1); }
 
         /* ── Ready button ── */
         .btn-green { background: #16a34a; }
@@ -680,33 +673,22 @@
         <div class="card">
             <div class="card-title">Game Settings</div>
             <div class="setting-row">
-                <span class="setting-label">Board Size</span>
-                <div class="size-tabs">
-                    <button class="size-tab" data-r="3" data-c="3" onclick="setRoomSize(3,3)">3×3</button>
-                    <button class="size-tab active" data-r="4" data-c="4" onclick="setRoomSize(4,4)">4×4</button>
-                    <button class="size-tab" data-r="5" data-c="5" onclick="setRoomSize(5,5)">5×5</button>
-                    <button class="size-tab" data-r="0" data-c="0" onclick="setRoomSizeCustom()">Custom</button>
-                    <button class="size-tab" data-r="-1" data-c="-1" onclick="setRoomSizeRandom()">Random</button>
+                <span class="setting-label">Board</span>
+                <div class="size-tabs" id="size-tabs">
+                    <button class="size-tab active" data-size="3" onclick="setRoomSize(3)">3×3</button>
+                    <button class="size-tab" data-size="4" onclick="setRoomSize(4)">4×4</button>
                 </div>
             </div>
-            <div class="setting-row" id="custom-size-row" style="display:none">
-                <span class="setting-label">Rows × Cols</span>
-                <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
-                    <div style="display:flex;align-items:center;gap:6px">
-                        <input class="minutes-input" type="number" id="custom-rows" min="2" max="10" value="5"
-                               onchange="applyCustomSize()">
-                        <span class="hint">×</span>
-                        <input class="minutes-input" type="number" id="custom-cols" min="2" max="10" value="5"
-                               onchange="applyCustomSize()">
-                    </div>
-                    <span id="custom-size-error" style="display:none;color:var(--error);font-size:0.78rem;font-weight:600">Minimum 6 letters</span>
-                </div>
-            </div>
-            <div class="setting-row">
-                <span class="setting-label">Time Limit</span>
-                <div class="picker-outer" style="width:120px">
-                    <div class="picker-scroller" id="minutes-picker"></div>
-                    <div class="picker-highlight"></div>
+            <div class="setting-stack">
+                <span class="setting-label">Minutes</span>
+                <div class="time-tabs" id="time-tabs">
+                    <button class="size-tab" data-min="1" onclick="setRoomMinutes(1)">1</button>
+                    <button class="size-tab" data-min="2" onclick="setRoomMinutes(2)">2</button>
+                    <button class="size-tab" data-min="3" onclick="setRoomMinutes(3)">3</button>
+                    <button class="size-tab" data-min="4" onclick="setRoomMinutes(4)">4</button>
+                    <button class="size-tab active" data-min="5" onclick="setRoomMinutes(5)">5</button>
+                    <button class="size-tab" data-min="10" onclick="setRoomMinutes(10)">10</button>
+                    <button class="size-tab" data-min="15" onclick="setRoomMinutes(15)">15</button>
                 </div>
             </div>
         </div>
@@ -728,7 +710,7 @@
 <!-- Pre-game start countdown (anyone can cancel) -->
 <div class="start-countdown-overlay" id="start-countdown-overlay">
     <div class="start-countdown-dialog">
-        <div class="start-countdown-title">Game starting…</div>
+        <div class="start-countdown-title" id="start-countdown-title">Game starting…</div>
         <div class="start-countdown-num" id="start-countdown-num">5</div>
         <button class="btn btn-full btn-outline" onclick="cancelStartCountdown()">Cancel</button>
     </div>
@@ -807,6 +789,7 @@ let wordCanonicalPaths = new Map(); // word -> { startKey, keys: number[] }
 let preloadedWords = null;    // pre-computed word list from Firebase (avoids full dict download)
 let preloadedBonusWords = null; // pre-computed Linguist Bonus list from Firebase
 let gameWordSelections = new Set(); // excluded words loaded from Firebase
+let gameWordApprovals = new Set();  // ✓ words from Firebase (count even if not in the dictionary)
 let currentBoardDate = null; // YYYY-MM-DD if showing a daily board, null otherwise
 // Which daily track is active: 'daily' (the main puzzle) or 'mini' (the easier "Wattle").
 // The two tracks live in parallel Firebase trees and have fully separate saved progress
@@ -1316,6 +1299,302 @@ function generateProceduralBoard(minWords) {
         if (count >= (minWords || _pbMinWords(graph.length))) break;
     }
     return bestBoard || generateShapedBoard(4, 4);
+}
+
+// ── Versus board builder ────────────────────────────────────────────────────
+// Same method as the editor's "New Word" button: pick a random long "big word",
+// place it on the grid using as few tiles as possible (double-back reuse), then
+// fill the other tiles so every tile is used and the word count lands in range.
+// If a word can't reach the range after a couple of layouts, pick a fresh word.
+// The _bb* functions below are copied from editor.html's Board Builder core —
+// keep the two in step if either changes.
+const VS_SIZES = {
+    3: { len: 9,  lo: 25, hi: 35 },   // 3×3: big word 9+ letters, 25–35 words
+    4: { len: 10, lo: 45, hi: 65 },   // 4×4: big word 10+ letters, 45–65 words
+};
+const VS_MINUTES = [1, 2, 3, 4, 5, 10, 15];
+const VS_SLICE_MS = 100;          // one layout + fill try (short, so the countdown keeps ticking)
+const VS_TRIES_PER_WORD = 2;      // layouts per big word before picking a fresh word
+const VS_BUILD_MAX_MS = 20000;    // safety net only: after this, take the closest board found
+// Room settings → 3 or 4. No size saved = the default, 3×3. Rooms made before
+// the 3×3/4×4-only change may hold 5×5 / custom / random; those play as 4×4.
+function vsBoardSize(s) {
+    if (!s || !s.rows) return 3;
+    return s.rows === 3 && s.cols === 3 ? 3 : 4;
+}
+
+function _bbShuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+}
+
+// Neighbor lists in the SAME order the game DFS uses (dr -1..1, dc -1..1),
+// so first-path (grey tile) checks match exactly.
+function _bbNeighbors(R, C) {
+    const nb = [];
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+        const a = [];
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            const nr = r + dr, nc = c + dc;
+            if (nr >= 0 && nr < R && nc >= 0 && nc < C) a.push(nr * C + nc);
+        }
+        nb.push(a);
+    }
+    return nb;
+}
+
+// Fewest tiles the word could ever need: one per distinct letter, plus one more
+// for each letter that appears doubled (LL, SS…) — a tile can't follow itself.
+function _bbMinTiles(word) {
+    const distinct = new Set(word).size;
+    const dbl = new Set();
+    for (let i = 1; i < word.length; i++) if (word[i] === word[i - 1]) dbl.add(word[i]);
+    return distinct + dbl.size;
+}
+
+// Compact placement. Returns { grid: Array(N) of letter|null, path, tiles } or
+// null if it can't be placed (or the search ran out of budget at every size).
+function _bbPlaceCompact(word, R, C, opts = {}) {
+    const N = R * C, L = word.length;
+    const blocked = opts.blocked || null;
+    const open = [];
+    for (let k = 0; k < N; k++) if (!blocked || !blocked[k]) open.push(k);
+    const nb = _bbNeighbors(R, C).map(a => blocked ? a.filter(j => !blocked[j]) : a);
+    const minTiles = _bbMinTiles(word);
+    if (minTiles > open.length) return null;
+    const perLevelBudget = opts.budget || 300000;
+
+    const sufLetters = [], sufDouble = [];
+    for (let i = L; i >= 0; i--) {
+        const s = new Set(i < L ? sufLetters[i + 1] : []), d = new Set(i < L ? sufDouble[i + 1] : []);
+        if (i < L) { s.add(word[i]); if (i >= 1 && word[i] === word[i - 1]) d.add(word[i]); }
+        sufLetters[i] = s; sufDouble[i] = d;
+    }
+
+    const STOP = {};
+    for (let K = minTiles; K <= open.length; K++) {
+        const grid = new Array(N).fill(null), cnt = {}, path = new Array(L);
+        let used = 0, nodes = 0;
+        const lb = i => {
+            let extra = 0;
+            for (const ch of sufLetters[i]) {
+                const need = sufDouble[i].has(ch) ? 2 : 1, have = cnt[ch] || 0;
+                if (have < need) extra += need - have;
+            }
+            return extra;
+        };
+        const dfs = (i, prev) => {
+            if (++nodes > perLevelBudget) throw STOP;
+            if (i === L) return true;
+            const ch = word[i];
+            const cand = _bbShuffle(prev < 0 ? open.slice() : nb[prev].slice());
+            if (used + lb(i + 1) <= K) {
+                for (const k of cand) if (grid[k] === ch) {
+                    path[i] = k;
+                    if (dfs(i + 1, k)) return true;
+                }
+            }
+            if (used + 1 > K) return false;
+            for (const k of cand) if (grid[k] === null) {
+                grid[k] = ch; cnt[ch] = (cnt[ch] || 0) + 1; used++;
+                if (used + lb(i + 1) <= K) {
+                    path[i] = k;
+                    if (dfs(i + 1, k)) return true;
+                }
+                grid[k] = null; cnt[ch]--; used--;
+            }
+            return false;
+        };
+        try {
+            if (dfs(0, -1)) return { grid, path: path.slice(), tiles: used };
+        } catch (e) { if (e !== STOP) throw e; }
+    }
+    return null;
+}
+
+// Trie whose end nodes hold the word itself.
+function _bbBuildTrie(words) {
+    const root = {};
+    for (const w of words) {
+        let n = root;
+        for (const ch of w) n = n[ch] || (n[ch] = {});
+        n.$ = w;
+    }
+    return root;
+}
+
+// All trie words the grid can spell (double-back allowed; a tile can't follow itself).
+function _bbFindWords(grid, nb, trie) {
+    const found = new Set();
+    const dfs = (k, node) => {
+        const nx = node[grid[k]];
+        if (!nx) return;
+        if (nx.$) found.add(nx.$);
+        for (const j of nb[k]) if (grid[j]) dfs(j, nx);
+    };
+    for (let k = 0; k < grid.length; k++) if (grid[k]) dfs(k, trie);
+    return found;
+}
+
+// First DFS path for a word — identical search order to the game's tile-greying.
+function _bbFirstPath(word, grid, nb) {
+    const path = [];
+    const dfs = (k, idx) => {
+        if (idx === word.length) return true;
+        for (const j of nb[k]) if (grid[j] === word[idx]) {
+            path.push(j);
+            if (dfs(j, idx + 1)) return true;
+            path.pop();
+        }
+        return false;
+    };
+    for (let k = 0; k < grid.length; k++) if (grid[k] === word[0]) {
+        path.length = 0; path.push(k);
+        if (dfs(k, 1)) return path;
+    }
+    return null;
+}
+
+// Score a grid: active word count, and which lettered tiles would show grey.
+function _bbEvaluate(grid, nb, trie, excluded) {
+    const words = [];
+    for (const w of _bbFindWords(grid, nb, trie)) if (!excluded.has(w)) words.push(w);
+    const used = new Set();
+    for (const w of words) { const p = _bbFirstPath(w, grid, nb); if (p) for (const k of p) used.add(k); }
+    const unused = [];
+    for (let k = 0; k < grid.length; k++) if (grid[k] && !used.has(k)) unused.push(k);
+    return { words, count: words.length, unused };
+}
+
+const _BB_LETTER_WEIGHTS = { E:12, A:9, I:8, O:8, T:9, N:7, S:7, R:7, H:3, L:5, D:4, C:3, U:3, M:3,
+    F:2, P:2, G:2, W:1.5, Y:1.5, B:2, V:1, K:1, X:0.3, J:0.3, Z:0.2 };
+const _BB_POOL = (() => {
+    const a = []; for (const [ch, w] of Object.entries(_BB_LETTER_WEIGHTS)) for (let i = 0; i < Math.round(w * 4); i++) a.push(ch);
+    return a;
+})();
+function _bbRandLetter() { return _BB_POOL[Math.random() * _BB_POOL.length | 0]; }
+
+// How far a board is from what was asked for: 0 = in the word-count range with
+// no grey tiles. Grey tiles count far more than word-count misses.
+function _bbCost(ev, lo, hi) {
+    const gap = ev.count < lo ? lo - ev.count : ev.count > hi ? ev.count - hi : 0;
+    return ev.unused.length * 1000 + gap;
+}
+
+// Fill every empty tile of `seedGrid` so all tiles are used and the count is in
+// [lo, hi]. Hill-climbs with random restarts until `deadline` (ms timestamp).
+function _bbFill(seedGrid, R, C, trie, excluded, lo, hi, deadline, blocked) {
+    const N = R * C, nb = _bbNeighbors(R, C);
+    const fillCells = [];
+    for (let k = 0; k < N; k++) if (!seedGrid[k] && !(blocked && blocked[k])) fillCells.push(k);
+    if (!fillCells.length) {
+        const g = seedGrid.slice(), ev = _bbEvaluate(g, nb, trie, excluded);
+        return { grid: g, ev, cost: _bbCost(ev, lo, hi) };
+    }
+    const fillSet = new Set(fillCells);
+    let best = null;
+    do {
+        const g = seedGrid.slice();
+        for (const k of fillCells) g[k] = _bbRandLetter();
+        let ev = _bbEvaluate(g, nb, trie, excluded), cost = _bbCost(ev, lo, hi);
+        for (let step = 0; step < 400 && cost > 0 && Date.now() < deadline; step++) {
+            let k;
+            if (ev.unused.length && Math.random() < 0.8) {
+                const u = ev.unused[Math.random() * ev.unused.length | 0];
+                const opts = [u, ...nb[u]].filter(x => fillSet.has(x));
+                k = opts.length ? opts[Math.random() * opts.length | 0] : fillCells[Math.random() * fillCells.length | 0];
+            } else k = fillCells[Math.random() * fillCells.length | 0];
+            const old = g[k];
+            let ch = _bbRandLetter(); for (let t = 0; t < 5 && ch === old; t++) ch = _bbRandLetter();
+            g[k] = ch;
+            const ev2 = _bbEvaluate(g, nb, trie, excluded), cost2 = _bbCost(ev2, lo, hi);
+            if (cost2 <= cost) { ev = ev2; cost = cost2; } else g[k] = old;
+        }
+        if (!best || cost < best.cost) best = { grid: g.slice(), ev, cost };
+        if (best.cost === 0) break;
+    } while (Date.now() < deadline);
+    return best;
+}
+
+// One try for one word: a fresh (randomised) fewest-tiles placement, then up to
+// `sliceMs` of filling. Returns { nofit: true } or { grid, ev, cost, tiles }.
+function _bbAttempt(word, R, C, trie, excluded, lo, hi, sliceMs, blocked = null) {
+    const pl = _bbPlaceCompact(word, R, C, { blocked });
+    if (!pl) return { nofit: true };
+    const res = _bbFill(pl.grid, R, C, trie, excluded, lo, hi, Date.now() + sliceMs, blocked);
+    return { ...res, tiles: pl.tiles };
+}
+
+// Words that count (dictionary + ✓, minus ✕), and the big-word pool per size.
+// Rebuilt only when the dictionary or either list changes.
+let _vsTrie = null, _vsTrieKey = '', _vsPools = {};
+function _vsGetTrie() {
+    const key = `${dictionary.size}:${gameWordSelections.size}:${gameWordApprovals.size}`;
+    if (_vsTrie && _vsTrieKey === key) return _vsTrie;
+    _vsTrieKey = key; _vsPools = {};
+    const words = [];
+    for (const w of dictionary) if (!gameWordSelections.has(w)) words.push(w);
+    for (const w of gameWordApprovals) if (!dictionary.has(w) && !gameWordSelections.has(w)) words.push(w);
+    return _vsTrie = _bbBuildTrie(words);
+}
+// Big words: dictionary words of the size's length that aren't ✕ and could fit.
+function _vsPool(size) {
+    _vsGetTrie();
+    if (_vsPools[size]) return _vsPools[size];
+    const { len } = VS_SIZES[size], tiles = size * size, pool = [];
+    for (const w of dictionary) if (w.length >= len && !gameWordSelections.has(w) && _bbMinTiles(w) <= tiles) pool.push(w);
+    return _vsPools[size] = pool;
+}
+
+// Build one versus board of `size` (3 or 4). Async: yields between tries so the
+// page (and the "Game starting…" countdown) stays responsive. `isCancelled()` is
+// checked between tries; returns null if it says stop.
+async function buildVersusBoard(size, isCancelled = () => false) {
+    const cfg = VS_SIZES[size] || VS_SIZES[4];
+    const R = size, C = size, trie = _vsGetTrie(), pool = _vsPool(size);
+    const none = new Set();                  // ✕ words are already left out of the trie
+    const giveUpAt = Date.now() + VS_BUILD_MAX_MS;
+    let best = null;
+    while (pool.length) {
+        const word = pool[Math.random() * pool.length | 0];
+        for (let t = 0; t < VS_TRIES_PER_WORD; t++) {
+            await new Promise(r => setTimeout(r, 0));
+            if (isCancelled()) return null;
+            const res = _bbAttempt(word, R, C, trie, none, cfg.lo, cfg.hi, VS_SLICE_MS);
+            if (res.nofit) break;
+            if (!best || res.cost < best.cost) best = { ...res, word };
+            if (res.cost === 0) break;
+        }
+        if (best?.cost === 0 || Date.now() > giveUpAt) break;
+    }
+    if (!best) return generateShapedBoard(R, C);   // no big words at all (dictionary missing)
+    const cells = Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => best.grid[r * C + c]));
+    return { rows: R, cols: C, cells };
+}
+
+// Each participant starts building as soon as the "Game starting…" countdown
+// begins, so the board is usually ready by the buzzer. Whoever wins the start
+// publishes theirs; everyone else's is thrown away.
+let vsPrebuild = null;   // { stamp, size, done, board, promise }
+function vsStartPrebuild(stamp, size) {
+    // Same countdown + size: keep the running (or finished) build. One that was
+    // stopped early may restart (an out-of-date update can stop it by mistake).
+    if (vsPrebuild && vsPrebuild.stamp === stamp && vsPrebuild.size === size
+        && !(vsPrebuild.done && !vsPrebuild.board)) return vsPrebuild;
+    const job = { stamp, size, done: false, board: null, promise: null };
+    // Stop if this countdown is cancelled or a game started from it (someone else won).
+    const cancelled = () => vsPrebuild !== job || (lastRoomData && lastRoomData.countdownStartAt !== stamp);
+    job.promise = (async () => {
+        try {
+            if (!dictionary.size) await loadDictionary();
+            await loadGameWordSelections();
+            if (cancelled()) return null;
+            return job.board = await buildVersusBoard(size, cancelled);
+        } catch (e) { console.warn('Versus board build failed:', e); return null; }
+        finally { job.done = true; }
+    })();
+    return vsPrebuild = job;
 }
 
 function generateRoomId() {
@@ -2352,6 +2631,7 @@ function endSelection() {
                 myWords.add(word);
                 if (!roomMode) wordEvents.push({ word, t: timerSeconds });
                 roomMode ? updateRoomScoreUI() : (saveProgress(), updateScoreUI());
+                if (roomMode) markRoomDoneIfComplete();
                 updateTileHints();
                 if (!roomMode && typeof tutProgressCheck === 'function') tutProgressCheck();
                 preview.classList.add('found','settling');
@@ -3338,7 +3618,7 @@ async function createRoom() {
     playerId  = getPlayerId();
     roomId    = generateRoomId();
     roomRef   = db.ref(`rooms/${roomId}`);
-    await roomRef.set({ created: Date.now(), state: 'lobby', settings: { rows: 4, cols: 4, minutes: 3 }, currentRound: -1 });
+    await roomRef.set({ created: Date.now(), state: 'lobby', settings: { rows: 3, cols: 3, minutes: 5 }, currentRound: -1 });
     history.pushState({}, '', `?room=${roomId}`);
     await initRoomMode(roomId);
 }
@@ -3456,7 +3736,7 @@ function handleRoomUpdate(data) {
         //    This replaces the old instant "aloneOnline" bounce, which could misfire
         //    during a legitimate rematch gap and kill the start.
         if (!roomPlayingInitialized) {
-            const durationMs   = (data.settings?.minutes || 3) * 60000;
+            const durationMs   = (data.settings?.minutes || 5) * 60000;
             const roundExpired = data.startedAt && (data.startedAt + durationMs) < serverNow();
             const waitingOnStart = !data.board || roundExpired;
             if (!waitingOnStart && startHealTimer) { clearTimeout(startHealTimer); startHealTimer = null; }
@@ -3466,7 +3746,7 @@ function handleRoomUpdate(data) {
                         startHealTimer = null;
                         const d = lastRoomData;
                         if (!d || d.state !== 'playing' || roomPlayingInitialized) return;
-                        const dur = (d.settings?.minutes || 3) * 60000;
+                        const dur = (d.settings?.minutes || 5) * 60000;
                         const stillDead = !d.board || (d.startedAt && (d.startedAt + dur) < serverNow());
                         if (stillDead && roomRef)
                             roomRef.child('state').transaction(cur => cur === 'playing' ? 'lobby' : undefined,
@@ -3509,6 +3789,7 @@ function handleRoomUpdate(data) {
             return;
         }
         if (!roomPlayingInitialized && data.currentRound > roomLastPlayedRound) renderRoomPlaying(data);
+        checkRoomAllDone(data);
     } else if (data.state === 'finished') {
         const myPlayer = data.players?.[playerId];
         const didPlayRound = myPlayer?.rounds?.[data.currentRound ?? 0] != null;
@@ -3620,12 +3901,23 @@ function syncStartCountdown(data) {
     // generation), and re-pin the overlay at 0 — the runaway "berserker" loop / frozen
     // dialog. Keyed on the timestamp so a brand-new countdown (fresh Date.now()) still
     // arms normally.
-    if (data.countdownStartAt === startCountdownFiredFor) { hideStartCountdown(); return; }
+    // Exception: past the buzzer but my board is still being built — keep the
+    // "Building the board…" dialog up; the game starting (or a cancel) hides it.
+    if (data.countdownStartAt === startCountdownFiredFor) {
+        if (startingGame && vsPrebuild && vsPrebuild.stamp === data.countdownStartAt && !vsPrebuild.done) return;
+        hideStartCountdown(); return;
+    }
+
+    // Participants start building the board now, so it's ready by the buzzer.
+    const frozenNow = countdownFrozen(data);
+    if (me.online !== false && !me.left && (!frozenNow || frozenNow.has(playerId)))
+        vsStartPrebuild(data.countdownStartAt, vsBoardSize(data.settings));
 
     const endAt = data.countdownStartAt + ROOM_START_COUNTDOWN_MS;
     document.getElementById('start-countdown-overlay').classList.add('visible');
 
     if (!startCountdownInterval) {
+        document.getElementById('start-countdown-title').textContent = 'Game starting…';
         const tick = () => {
             const rem = endAt - serverNow();
             document.getElementById('start-countdown-num').textContent = Math.max(0, Math.ceil(rem / 1000));
@@ -3641,7 +3933,14 @@ function syncStartCountdown(data) {
                 const me = d.players?.[playerId];
                 const amParticipant = me && me.online !== false && !me.skipping && !me.left
                     && (!frozen || frozen.has(playerId));
-                if (amParticipant) autoStartGame(d);
+                if (amParticipant) {
+                    // Board not finished yet (slow phone): say so instead of a frozen "0".
+                    if (vsPrebuild && vsPrebuild.stamp === d.countdownStartAt && !vsPrebuild.done) {
+                        document.getElementById('start-countdown-title').textContent = 'Building the board…';
+                        document.getElementById('start-countdown-num').textContent = '…';
+                    }
+                    autoStartGame(d);
+                }
             }
         };
         tick();
@@ -3652,6 +3951,8 @@ function syncStartCountdown(data) {
 function hideStartCountdown() {
     if (startCountdownInterval) { clearInterval(startCountdownInterval); startCountdownInterval = null; }
     document.getElementById('start-countdown-overlay')?.classList.remove('visible');
+    const title = document.getElementById('start-countdown-title');
+    if (title) title.textContent = 'Game starting…';
 }
 
 // Anyone may cancel. Clear the shared clock and drop everyone back to "not ready"
@@ -3686,7 +3987,7 @@ function countdownFrozen(d) {
 function updateLobbyGameTimer(data) {
     const banner = document.getElementById('lobby-game-banner');
     if (lobbyGameTimerInterval) { clearInterval(lobbyGameTimerInterval); lobbyGameTimerInterval = null; }
-    const durationMs = (data.settings?.minutes || 3) * 60000;
+    const durationMs = (data.settings?.minutes || 5) * 60000;
     const endAt = (data.startedAt || 0) + durationMs;
     if (data.state !== 'playing' || !data.startedAt || endAt <= serverNow()) {
         banner.style.display = 'none';
@@ -3781,19 +4082,12 @@ function renderLobby(data) {
 
     updateLobbyGameTimer(data);
 
-    const s = data.settings || {rows:4,cols:4,minutes:3};
-    const rows = s.rows || s.size || 4;
-    const cols = s.cols || s.size || 4;
-    const isRandom = s.mode === 'random';
-    const isCustom = !isRandom && (s.custom === true || !([3,4,5].includes(rows) && rows === cols));
-    document.querySelectorAll('.size-tab').forEach(btn => {
-        const br=parseInt(btn.dataset.r), bc=parseInt(btn.dataset.c);
-        if (br===-1) { btn.classList.toggle('active', isRandom); return; }
-        btn.classList.toggle('active', br===0 ? isCustom : !isRandom && br===rows && bc===cols);
-    });
-    document.getElementById('custom-size-row').style.display = isCustom ? '' : 'none';
-    if (isCustom) { document.getElementById('custom-rows').value=rows; document.getElementById('custom-cols').value=cols; }
-    initMinutesPicker(s.minutes || 3);
+    const s = data.settings || {};
+    const size = vsBoardSize(s), minutes = s.minutes || 5;
+    document.querySelectorAll('#size-tabs .size-tab').forEach(btn =>
+        btn.classList.toggle('active', +btn.dataset.size === size));
+    document.querySelectorAll('#time-tabs .size-tab').forEach(btn =>
+        btn.classList.toggle('active', +btn.dataset.min === minutes));
 }
 
 async function joinLobby() {
@@ -3832,66 +4126,35 @@ async function toggleSkipping(skip) {
     await roomRef.child(`players/${playerId}`).update({ skipping: skip, ready: false });
 }
 
-async function setRoomSetting(field, val) {
-    await roomRef.child(`settings/${field}`).set(val);
+// Two board choices only: 3×3 or 4×4. rows/cols/mode are still written so an
+// older copy of the page (cached on someone's phone) reads the same size.
+async function setRoomSize(n) {
+    if (!roomRef || !VS_SIZES[n]) return;
+    document.querySelectorAll('#size-tabs .size-tab').forEach(btn =>
+        btn.classList.toggle('active', +btn.dataset.size === n));
+    await roomRef.child('settings').update({ rows: n, cols: n, custom: false, mode: 'shaped' });
 }
 
-async function setRoomSize(rows, cols) {
-    await roomRef.child('settings').update({ rows, cols, custom: false, mode: 'shaped' });
-}
-
-function setRoomSizeCustom() {
-    document.getElementById('custom-size-row').style.display = '';
-    document.querySelectorAll('.size-tab').forEach(btn=>btn.classList.toggle('active', btn.dataset.r==='0'));
-    applyCustomSize();
-}
-
-function applyCustomSize() {
-    const r = parseInt(document.getElementById('custom-rows').value) || 5;
-    const c = parseInt(document.getElementById('custom-cols').value) || 5;
-    const errEl = document.getElementById('custom-size-error');
-    if (r * c < 6) { errEl.style.display = ''; return; }
-    errEl.style.display = 'none';
-    roomRef.child('settings').update({ rows: r, cols: c, custom: true, mode: 'shaped' });
-}
-
-function setRoomSizeRandom() {
-    document.getElementById('custom-size-row').style.display = 'none';
-    roomRef.child('settings').update({ rows: 5, cols: 5, custom: false, mode: 'random' });
-}
-
-function initMinutesPicker(initialValue) {
-    const scroller = document.getElementById('minutes-picker');
-    if (!scroller._built) {
-        scroller._built = true;
-        const pad1=document.createElement('div'); pad1.className='picker-pad'; scroller.appendChild(pad1);
-        for (let i=1;i<=99;i++) {
-            const item=document.createElement('div'); item.className='picker-item';
-            item.textContent=`${i} min`; item.dataset.value=i; scroller.appendChild(item);
-        }
-        const pad2=document.createElement('div'); pad2.className='picker-pad'; scroller.appendChild(pad2);
-        let t;
-        scroller.addEventListener('scroll', () => {
-            clearTimeout(t);
-            t = setTimeout(() => {
-                const val=Math.min(99,Math.max(1,Math.round(scroller.scrollTop/40)+1));
-                setRoomSetting('minutes', val);
-            }, 150);
-        }, {passive:true});
-        scroller.addEventListener('wheel', e => {
-            e.preventDefault();
-            scroller.scrollBy({ top: e.deltaY > 0 ? 40 : -40, behavior: 'smooth' });
-        }, {passive:false});
-    }
-    requestAnimationFrame(() => { scroller.scrollTop = (initialValue-1)*40; });
+async function setRoomMinutes(m) {
+    if (!roomRef || !VS_MINUTES.includes(m)) return;
+    document.querySelectorAll('#time-tabs .size-tab').forEach(btn =>
+        btn.classList.toggle('active', +btn.dataset.min === m));
+    await roomRef.child('settings/minutes').set(m);
 }
 
 // ── Room word support ───────────────────────────────────────────────────────
+// The editor's two global lists: ✕ (wordSelections = out of every puzzle) and
+// ✓ (wordApprovals = in, even when the dictionary doesn't have the word).
+// Versus has no review step, so every other dictionary word counts as in.
 async function loadGameWordSelections() {
     if (!db) return;
     try {
-        const snap = await db.ref('wordSelections').once('value');
-        gameWordSelections = new Set(Object.keys(snap.val() || {}));
+        const [sel, appr] = await Promise.all([
+            db.ref('wordSelections').once('value'),
+            db.ref('wordApprovals').once('value'),
+        ]);
+        gameWordSelections = new Set(Object.keys(sel.val() || {}));
+        gameWordApprovals  = new Set(Object.keys(appr.val() || {}));
         _pbTrie = null; // rebuild trie with updated exclusion list
     } catch {}
 }
@@ -3908,13 +4171,15 @@ function computeRoomWords(board) {
         for (let c = 0; c < boardCols; c++)
             if (boardCells[r]?.[c]) ls.add(boardCells[r][c]);
     const words = [], bonus = [];
-    for (const word of dictionary) {
-        let ok = true;
-        for (const ch of word) if (!ls.has(ch)) { ok = false; break; }
-        if (!ok || !canSpellOnBoard(word)) continue;
+    // Dictionary words, plus ✓ words the dictionary doesn't have (same as the editor).
+    const check = word => {
+        for (const ch of word) if (!ls.has(ch)) return;
+        if (!canSpellOnBoard(word)) return;
         if (gameWordSelections.has(word)) bonus.push(word);
         else words.push(word);
-    }
+    };
+    for (const word of dictionary) check(word);
+    for (const word of gameWordApprovals) if (!dictionary.has(word)) check(word);
     boardRows = savedR; boardCols = savedC; boardCells = savedCells;
     return { words, bonusWords: bonus };
 }
@@ -3938,16 +4203,42 @@ async function autoStartGame(data) {
 }
 
 async function _runAutoStartGame(data) {
-    // Any frozen participant may call this — ensure dictionary/word selections are
-    // loaded before board generation. The board is generated up front because it's
-    // expensive/random and a transaction's update fn may run several times.
-    if (!dictionary.size) await loadDictionary();
-    await loadGameWordSelections();
+    // Any frozen participant may call this. The board is built BEFORE taking the
+    // start lock: building takes a moment (each participant began it when the
+    // countdown started — vsStartPrebuild), and the lock winner must publish right
+    // away or the other phones' 8 s self-heal would cancel the start. So whoever
+    // has a board first takes the lock.
+    const stamp = data.countdownStartAt;
+    let board = null;
+    while (vsPrebuild && vsPrebuild.stamp === stamp) {
+        const job = vsPrebuild;
+        board = await job.promise;
+        if (vsPrebuild === job) break;         // replaced (size changed mid-countdown) → wait for the new one
+    }
 
-    // Bail early if the start is no longer valid (countdown cancelled at the buzzer).
+    // Bail early if the start is no longer valid (countdown cancelled at the buzzer,
+    // or another player already started the game).
     const snap = await roomRef.once('value');
-    const d0 = snap.val();
-    if (!d0 || (d0.state !== 'lobby' && d0.state !== 'finished') || d0.countdownStartAt == null) return;
+    let d0 = snap.val();
+    const startValid = d => d && (d.state === 'lobby' || d.state === 'finished') && d.countdownStartAt != null;
+    if (!startValid(d0)) return;
+
+    // No early board for the current size (size changed at the last second, or the
+    // early build was stopped by an out-of-date update): build it now. Stops only
+    // if a newer round has begun — a signal stale updates can't fake.
+    const size = vsBoardSize(d0.settings);
+    if (!board || board.rows !== size) {
+        if (!dictionary.size) await loadDictionary();
+        await loadGameWordSelections();
+        const round0 = d0.currentRound ?? -1;
+        board = await buildVersusBoard(size, () => (lastRoomData?.currentRound ?? -1) > round0);
+        if (!board) return;
+        d0 = (await roomRef.once('value')).val();
+        if (!startValid(d0)) return;
+    }
+    const { words, bonusWords: bonus } = computeRoomWords(board);
+    if (words.length) board.words = words;
+    if (bonus.length) board.bonusWords = bonus;
 
     // ── The start, in two steps (the proven "solid working copy" shape) ─────
     // STEP 1 — the mutex: a transaction on JUST the 'state' child. Live post-mortems
@@ -3961,12 +4252,12 @@ async function _runAutoStartGame(data) {
     // conflict with it, so it converges. applyLocally=false so losers (and a starved
     // attempt) never emit a local 'playing' — nothing renders until server truth.
     // Any frozen participant may fire at the buzzer (host-steps-away safety): the lock
-    // picks exactly one winner, everyone else aborts cleanly and cheaply (no board gen).
+    // picks exactly one winner, everyone else aborts cleanly (their board is dropped).
     roomRef.child('state').transaction(
         cur => (cur === 'lobby' || cur === 'finished') ? 'playing' : undefined,
         async (err, committed) => {
             if (err || !committed) return;
-            // STEP 2 — the WINNER ALONE generates the board and publishes everything
+            // STEP 2 — the WINNER ALONE publishes its board and everything else
             // in ONE plain update. Plain writes never re-run and never revert, so all
             // clients receive the same server-committed board. renderRoomPlaying needs
             // data.board + the new currentRound, which arrive together in this update —
@@ -3976,14 +4267,7 @@ async function _runAutoStartGame(data) {
             const roomSnap = await roomRef.once('value');
             const d = roomSnap.val();
             if (!d) return;
-            const s = d.settings || {rows:4,cols:4,minutes:3};
-            const rows = s.rows || s.size || 4;
-            const cols = s.cols || s.size || 4;
             const nextRound = (d.currentRound ?? -1) + 1;
-            const board = s.mode === 'random' ? generateProceduralBoard(20) : generateShapedBoard(rows, cols);
-            const { words, bonusWords: bonus } = computeRoomWords(board);
-            if (words.length) board.words = words;
-            if (bonus.length) board.bonusWords = bonus;
             // Participants = players frozen into countdownPlayers when the countdown
             // began, still online and not skipping. Only they get pulled onto the
             // board; late joiners / away / skipping players keep their old playingRound
@@ -4014,7 +4298,7 @@ function renderRoomPlaying(data) {
     if (roomPlayingInitialized) return;
     if (!data.board) return;
     // Ignore stale intermediate Firebase events where the round has already expired
-    const durationMs = (data.settings?.minutes || 3) * 60000;
+    const durationMs = (data.settings?.minutes || 5) * 60000;
     if (data.startedAt && (data.startedAt + durationMs) < serverNow()) return;
     roomPlayingInitialized = true;
 
@@ -4054,7 +4338,7 @@ function renderRoomPlaying(data) {
         else _buildCanonicalPaths();                // words already loaded, just build paths for tile hints
         updateTileHints();
         updateRoomScoreUI();
-        startRoomCountdown(data.startedAt + (data.settings?.minutes || 3) * 60000);
+        startRoomCountdown(data.startedAt + (data.settings?.minutes || 5) * 60000);
     }, 50);
 }
 
@@ -4073,6 +4357,38 @@ function startRoomCountdown(endAt) {
     }
     tick();
     roomCountdownInterval = setInterval(tick, 500);
+}
+
+// ── Early finish: everyone found every word ─────────────────────────────────
+// Finding the last word stamps doneRound on my player record. When every player
+// still in the round is done, the round ends right away (same path as the clock
+// running out), even with time left. Players who pressed Back to Lobby or Leave
+// don't count. A player who has dropped off ("away") holds the round up for
+// ROOM_AWAY_GRACE_MS, then stops counting — so a brief network blip can't cut a
+// slower player's game short, but a phone that's gone doesn't hold everyone up.
+const ROOM_AWAY_GRACE_MS = 20000;
+let roomAllDoneTimer = null;
+
+function markRoomDoneIfComplete() {
+    if (!roomRef || !roomPlayingInitialized || roomScoreSubmitted) return;
+    if (!validWords.size || roomFoundWords.size < validWords.size) return;
+    roomRef.child(`players/${playerId}`).update({ doneRound: roomCurrentRound });
+}
+
+function checkRoomAllDone(data, graceOver = false) {
+    if (!roomPlayingInitialized || roomScoreSubmitted || !data || data.state !== 'playing') return;
+    const round = data.currentRound ?? 0;
+    if (round !== roomCurrentRound) return;
+    const inRound = Object.values(data.players || {}).filter(p =>
+        p.playingRound === round && p.bailedRound !== round && !p.left);
+    const here = inRound.filter(p => p.online !== false);
+    if (!here.length || !here.every(p => p.doneRound === round)) return;
+    const awayNotDone = inRound.some(p => p.online === false && p.doneRound !== round);
+    if (!awayNotDone || graceOver) { endRoomGame(); return; }
+    if (!roomAllDoneTimer) roomAllDoneTimer = setTimeout(() => {
+        roomAllDoneTimer = null;
+        checkRoomAllDone(lastRoomData, true);   // still all done, still waiting only on away players?
+    }, ROOM_AWAY_GRACE_MS);
 }
 
 async function endRoomGame() {
