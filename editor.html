@@ -557,6 +557,11 @@
             .bt-words td.bt-info .wf-info { width: 24px; height: 24px; }
             .bt-words td.bt-len { margin-right: 0; }
         }
+        /* ── Pop-ups: the page behind never scrolls (see the pop-up script at the end) ── */
+        html.modal-lock, html.modal-lock body { overflow: hidden; }
+        html.modal-lock.modal-gutter { scrollbar-gutter: stable; }   /* no sideways jump when the scrollbar hides */
+        #word-select-modal, #word-select-modal *,
+        .ws-modal-shell, .ws-modal-shell * { overscroll-behavior: contain; }
     </style>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
@@ -4950,6 +4955,39 @@ async function btPush() {
 
 try { if (localStorage.getItem(BT_VIEW_KEY) === 'batch') edSetView('batch'); } catch {}
 
+</script>
+<script>
+// ── Pop-ups: the page behind never scrolls ─────────────────────────────────
+// While any pop-up is on screen, the page behind it is frozen, so the mouse
+// wheel or a finger only ever scrolls the pop-up. It watches pop-ups appear and
+// disappear, so every way of opening or closing one is covered.
+// Pop-ups on this page: #word-select-modal, .ws-modal-shell
+(() => {
+    const SEL = '#word-select-modal, .ws-modal-shell';
+    const shown = el => el.isConnected && el.getClientRects().length > 0;
+    const check = () => {
+        const root = document.documentElement;
+        const open = [...document.querySelectorAll(SEL)].some(shown);
+        if (open && !root.classList.contains('modal-lock')) root.classList.toggle('modal-gutter', innerWidth > root.clientWidth);
+        root.classList.toggle('modal-lock', open);
+        // The Found button stays orange exactly as long as its pop-up is open.
+        const wp = document.getElementById('word-popup'), sb = document.getElementById('score-btn');
+        if (sb) sb.classList.toggle('open', !!wp && shown(wp));
+    };
+    const relevant = n => n.nodeType === 1 && (n.matches(SEL) || !!n.querySelector(SEL));
+    let queued = false;
+    new MutationObserver(ms => {
+        if (queued) return;
+        for (const m of ms) {
+            if (m.type === 'attributes' ? m.target.matches(SEL) : [...m.addedNodes, ...m.removedNodes].some(relevant)) {
+                queued = true;
+                queueMicrotask(() => { queued = false; check(); });
+                return;
+            }
+        }
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    check();
+})();
 </script>
 </body>
 </html>

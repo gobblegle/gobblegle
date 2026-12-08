@@ -128,7 +128,10 @@
             padding: 5px 12px; border-radius: 8px; font-weight: 700;
             font-size: 0.95rem; cursor: pointer; font-family: inherit;
         }
-        .score-btn:hover { background: var(--cell-border-active); color: #fff; }
+        /* Orange while its pop-up is open (the pop-up script sets .open). Hover colour
+           only where there is a real mouse: on phones a tap leaves "hover" stuck. */
+        .score-btn.open { background: var(--cell-border-active); color: #fff; }
+        @media (hover: hover) { .score-btn:hover { background: var(--cell-border-active); color: #fff; } }
         .word-popup {
             /* Modal dialog. The huge first box-shadow ring dims the page behind it
                (no separate backdrop element needed); clicking that dimmed area
@@ -509,6 +512,17 @@
             cursor: pointer; font-family: inherit;
         }
         .tut-coach-ok:hover { background: var(--primary-hover); }
+        /* ── Pop-ups: the page behind never scrolls (see the pop-up script at the end) ── */
+        html.modal-lock, html.modal-lock body { overflow: hidden; }
+        html.modal-lock.modal-gutter { scrollbar-gutter: stable; }   /* no sideways jump when the scrollbar hides */
+        #word-popup, #word-popup *,
+        .player-modal-overlay, .player-modal-overlay *,
+        .share-modal-overlay, .share-modal-overlay *,
+        .start-countdown-overlay, .start-countdown-overlay *,
+        #tut-coach, #tut-coach *,
+        #burger-panel, #burger-panel *,
+        .room-overlay, .room-overlay *,
+        #tutorial-overlay, #tutorial-overlay * { overscroll-behavior: contain; }
     </style>
 </head>
 <body>
@@ -5580,6 +5594,39 @@ function showPanel(panel) {
 
   // ── boot ──────────────────────────────────────────────────────────────────
   window.addEventListener('DOMContentLoaded', () => { if (shouldShow()) start(); });
+})();
+</script>
+<script>
+// ── Pop-ups: the page behind never scrolls ─────────────────────────────────
+// While any pop-up is on screen, the page behind it is frozen, so the mouse
+// wheel or a finger only ever scrolls the pop-up. It watches pop-ups appear and
+// disappear, so every way of opening or closing one is covered.
+// Pop-ups on this page: #word-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay
+(() => {
+    const SEL = '#word-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay';
+    const shown = el => el.isConnected && el.getClientRects().length > 0;
+    const check = () => {
+        const root = document.documentElement;
+        const open = [...document.querySelectorAll(SEL)].some(shown);
+        if (open && !root.classList.contains('modal-lock')) root.classList.toggle('modal-gutter', innerWidth > root.clientWidth);
+        root.classList.toggle('modal-lock', open);
+        // The Found button stays orange exactly as long as its pop-up is open.
+        const wp = document.getElementById('word-popup'), sb = document.getElementById('score-btn');
+        if (sb) sb.classList.toggle('open', !!wp && shown(wp));
+    };
+    const relevant = n => n.nodeType === 1 && (n.matches(SEL) || !!n.querySelector(SEL));
+    let queued = false;
+    new MutationObserver(ms => {
+        if (queued) return;
+        for (const m of ms) {
+            if (m.type === 'attributes' ? m.target.matches(SEL) : [...m.addedNodes, ...m.removedNodes].some(relevant)) {
+                queued = true;
+                queueMicrotask(() => { queued = false; check(); });
+                return;
+            }
+        }
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    check();
 })();
 </script>
 </body>
