@@ -278,6 +278,29 @@
         .wf-empty { padding: 16px 18px; font-size: 0.85rem; color: var(--text-muted); }
         .ws-footer-note a { color: inherit; }
 
+        /* "related" tag: some word in this word's Forms list still needs a ✓ (or ✕) */
+        .ws-fam {
+            display: none; flex-shrink: 0; cursor: pointer;
+            font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
+            color: #b45309; background: #fef3c7; border: 1px solid #f59e0b;
+            border-radius: 4px; padding: 1px 5px;
+        }
+        .ws-fam.on { display: inline-block; }
+        .ws-fambar { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+        .ws-fambar .ws-fam { cursor: default; }
+        body.dark .ws-fam { color: #fbbf24; background: transparent; }
+
+        /* Validate Words popup */
+        #validate-modal .ws-panel { max-width: 520px; }
+        /* Long lists (thousands of rows): the browser skips laying out rows that
+           are scrolled out of view, so a ✓/✕ click repaints quickly. */
+        .ws-body .ws-row { content-visibility: auto; contain-intrinsic-size: auto 39px; }
+        .vw-summary { padding: 8px 18px; border-bottom: 1px solid var(--border); font-size: 0.78rem; color: var(--text-muted); }
+        .vw-summary b { color: var(--text); }
+        .vw-save { font-weight: 700; }
+        .vw-save.err { color: var(--error); }
+        .vw-save.ok { color: #16a34a; }
+
         /* ── Sign-in gate ──
            The editor stays hidden until an approved account signs in. The real
            lock is the database rules (database.rules.json); this just keeps
@@ -704,6 +727,7 @@
             <button class="btn btn-sec" onclick="openWordSelect()">Select Words in This Puzzle</button>
             <button class="btn btn-sec" onclick="openPuzzleCustomize()">Customize This Puzzle</button>
             <button class="btn btn-sec" onclick="openDictEdit()">Add/Remove Words to Dictionary</button>
+            <button class="btn btn-sec" onclick="openValidate()">Validate Words</button>
             <button class="btn btn-sec" onclick="testBoard()">Test</button>
         </div>
         <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px">
@@ -786,6 +810,13 @@
                         <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
                     </span>
                     <span class="ws-sort-hint">Click a word to see its other forms</span>
+                    <span class="ws-fambar">
+                        <span class="ws-fam on" title="A related word (one of its other forms) still needs checking">related</span> tag means a related word is
+                        <span class="ws-sort">
+                            <button type="button" data-fam="open" onclick="wsSetFamMode('open')">not ✓ or ✕ yet</button>
+                            <button type="button" data-fam="notok" onclick="wsSetFamMode('notok')">not ✓</button>
+                        </span>
+                    </span>
                 </div>
                 <div class="ws-col-labels">
                     <span>Word</span>
@@ -830,6 +861,13 @@
                 <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
             </span>
             <span class="ws-sort-hint">Click a word to see its other forms</span>
+            <span class="ws-fambar">
+                <span class="ws-fam on" title="A related word (one of its other forms) still needs checking">related</span> tag means a related word is
+                <span class="ws-sort">
+                    <button type="button" data-fam="open" onclick="wsSetFamMode('open')">not ✓ or ✕ yet</button>
+                    <button type="button" data-fam="notok" onclick="wsSetFamMode('notok')">not ✓</button>
+                </span>
+            </span>
         </div>
         <div class="ws-col-labels">
             <span>Word</span>
@@ -841,6 +879,49 @@
             <span class="ws-footer-note">✓ approved &nbsp;·&nbsp; ✕ excluded from valid list</span>
             <button class="btn btn-sec" onclick="closeWordSelect()">Cancel</button>
             <button class="btn" onclick="applyWordSelections()">Set</button>
+        </div>
+    </div>
+</div>
+
+<!-- Validate Words: one ✓/✕ list of every word in the saved FUTURE puzzles
+     (tomorrow on, Regular + Mini). Every ✓/✕ rewrites the word lists of the
+     puzzles that word is in. Today's and past puzzles are never touched. -->
+<div id="validate-modal" class="ws-modal-shell">
+    <div class="ws-panel">
+        <div class="ws-header">
+            <span>Validate Words · future puzzles</span>
+            <span style="display:flex;gap:6px">
+                <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="vwStart()" title="Read the saved puzzles again (picks up boards saved or pushed since this list was opened)">Refresh</button>
+                <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeValidate()">✕</button>
+            </span>
+        </div>
+        <div style="display:flex;flex-direction:column;min-height:0;flex:1">
+            <div class="vw-summary"><span id="vw-summary"></span> <span class="vw-save" id="vw-save"></span></div>
+            <div class="ws-sortbar">
+                Sort
+                <span class="ws-sort">
+                    <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
+                    <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
+                </span>
+                <span class="ws-sort-hint">Click a word to see its other forms</span>
+                <span class="ws-fambar">
+                    <span class="ws-fam on" title="A related word (one of its other forms) still needs checking">related</span> tag means a related word is
+                    <span class="ws-sort">
+                        <button type="button" data-fam="open" onclick="wsSetFamMode('open')">not ✓ or ✕ yet</button>
+                        <button type="button" data-fam="notok" onclick="wsSetFamMode('notok')">not ✓</button>
+                    </span>
+                </span>
+            </div>
+            <div class="ws-col-labels">
+                <span>Word</span>
+                <span style="width:28px;text-align:center;color:#16a34a">✓</span>
+                <span style="width:28px;text-align:center;color:#dc2626">✕</span>
+            </div>
+            <div class="ws-body" id="vw-body"></div>
+        </div>
+        <div class="ws-footer">
+            <span class="ws-footer-note">Regular + Mini puzzles from tomorrow on. Each ✓ or ✕ updates them automatically. ✕ = excluded from the valid list (it becomes a Linguist Bonus).</span>
+            <button class="btn" onclick="closeValidate()">Done</button>
         </div>
     </div>
 </div>
@@ -1867,6 +1948,7 @@ function wsSetSort(mode) {
     _wsPaintSortButtons();
     if (document.getElementById('word-select-modal').classList.contains('open')) renderWordSelectList();
     if (bt) btRenderReview();
+    if (_vw && _vw.words) vwRender();
 }
 
 // ✓ and ✕ are exclusive. The sets flip right away (Firebase saves follow), so
@@ -1878,18 +1960,62 @@ function wsToggle(word, kind) {
     const p1 = appr ? _toggleWordAppr(word) : _toggleWordSel(word);
     const p2 = turningOn && other.has(word) ? (appr ? _toggleWordSel(word) : _toggleWordAppr(word)) : null;
     wsPaintWord(word);
+    _wsPaintFamilyOf(word);   // the "related" tag on its other forms may change too
+    _vwWordChanged(word);     // Validate Words: rewrite the puzzles this word is in
     return Promise.all([p1, p2]);
 }
+
+// ── "related" tag ──────────────────────────────────────────────────────────
+// Shown on a word when some word in its Forms list (itself included) still
+// needs checking. 'open' = has no ✓ and no ✕ yet; 'notok' = isn't ✓.
+// One shared setting, remembered in localStorage.
+const WS_FAM_LS_KEY = 'G2_ws_fammark';
+let wsFamMode = 'open';
+try { if (localStorage.getItem(WS_FAM_LS_KEY) === 'notok') wsFamMode = 'notok'; } catch {}
+function _wsFamPending(word) {
+    if (!_wfIndex) { _wfWarm(); return null; }
+    const fam = (_wfIndex.get(word) || []).filter(w => !edDict || edDict.has(w));
+    if (fam.length < 2) return null;
+    const pending = fam.filter(w => wsFamMode === 'notok' ? !edWordApprovals.has(w)
+                                                           : !edWordApprovals.has(w) && !edWordSelections.has(w));
+    return pending.length ? pending : null;
+}
+function _wsPaintFamButtons() {
+    document.querySelectorAll('.ws-sort button[data-fam]').forEach(b => b.classList.toggle('on', b.dataset.fam === wsFamMode));
+}
+function wsSetFamMode(mode) {
+    wsFamMode = mode === 'notok' ? 'notok' : 'open';
+    try { localStorage.setItem(WS_FAM_LS_KEY, wsFamMode); } catch {}
+    _wsPaintFamButtons();
+    _wsRepaintAll();
+}
+function _wsPaintFam(row) {
+    const tag = row.querySelector('.ws-fam');
+    if (!tag) return;
+    const pending = _wsFamPending(row.dataset.word);
+    tag.classList.toggle('on', !!pending);
+    tag.title = pending
+        ? `Related word${pending.length > 1 ? 's' : ''} ${wsFamMode === 'notok' ? 'not ✓' : 'with no ✓ or ✕'}: ${pending.join(', ')}. Click to see them all.`
+        : '';
+}
+function _wsPaintFamilyOf(word) {
+    const fam = _wfIndex && _wfIndex.get(word);
+    if (fam) for (const w of fam) if (w !== word) wsPaintWord(w);
+}
+function _wsRepaintAll() { _wsPaintFamButtons(); document.querySelectorAll('.ws-row[data-word]').forEach(_wsPaintRow); }
+
 function _wsPaintRow(row) {
     const w = row.dataset.word;
     row.querySelector('.ws-btn-green')?.classList.toggle('active', edWordApprovals.has(w));
     row.querySelector('.ws-btn-red')?.classList.toggle('active', edWordSelections.has(w));
     _wsMarkUsed(row);
+    _wsPaintFam(row);
 }
 // Which big words count as "used" for a list: 'batch' = the batch's track (any
 // saved date); 'one' = the One-board track, not counting the date being edited.
 function _wsCtxNow() { return document.body.classList.contains('batch-view') && bt ? 'batch' : 'one'; }
 function _wsUsedOn(word, ctx) {
+    if (ctx === 'vw') return null;   // Validate Words covers both tracks: no "used" colouring
     return ctx === 'batch' ? (bt ? _usedDate(bt.track, word) : null) : _usedDate(_bbTrack(), word, edSelectedDate);
 }
 // A word that's already been a big word: black box, white letters (+ the date on hover).
@@ -1933,7 +2059,15 @@ function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked
     gbtn.setAttribute('aria-label', `Approve ${word}`); rbtn.setAttribute('aria-label', `Exclude ${word}`);
     gbtn.onclick = () => { const p = wsToggle(word, 'appr'); if (onChange) onChange(word); return p; };
     rbtn.onclick = () => { const p = wsToggle(word, 'sel'); if (onChange) onChange(word); return p; };
-    row.append(wspan, gbtn, rbtn);
+    row.append(wspan);
+    // "related" tag (lists only; the Forms popup is the related list itself).
+    if (link) {
+        const tag = document.createElement('span');
+        tag.className = 'ws-fam'; tag.textContent = 'related';
+        tag.onclick = () => openWordForms(word, onChange);
+        row.appendChild(tag);
+    }
+    row.append(gbtn, rbtn);
     _wsPaintRow(row);
     return row;
 }
@@ -2042,7 +2176,9 @@ function _wfLoad() {
     ])
         .then(([esdb, nation]) => {
             const esdbFams = new Set([..._wfParse(esdb, edDict).values()].flat());
-            return (_wfIndex = _wfCombine([...esdbFams, ..._wfParseNation(nation, edDict)]));
+            _wfIndex = _wfCombine([...esdbFams, ..._wfParseNation(nation, edDict)]);
+            setTimeout(_wsRepaintAll, 0);   // lists drawn before this can now show "related" tags
+            return _wfIndex;
         })
         .catch(e => { _wfLoading = null; throw e; });
     return _wfLoading;
@@ -2111,12 +2247,170 @@ function renderWordSelectList() {
     const computed = wsSortWords(_edCurrentWords.filter(w => !_edAddedWords.includes(w)));
     // Manually-added words stay at the bottom in the order they were added.
     const ordered = [...computed, ..._edAddedWords];
-    _wsPaintSortButtons();
+    _wsPaintSortButtons(); _wsPaintFamButtons();
     body.innerHTML = '';
     const frag = document.createDocumentFragment();
     for (const word of ordered) frag.appendChild(wsMakeRow(word, { custom: _isCustomWord(word) }));
     body.appendChild(frag);
     body.scrollTop = 0;
+}
+
+// ── Validate Words: every saved puzzle's words in one ✓/✕ list ──────────────
+// Reads the saved Regular + Mini puzzles from TOMORROW on (Tom: never today's or
+// past ones, so nobody's progress on a released puzzle changes), works out what
+// each board spells with the current dictionary + ✓ words, and keeps each
+// puzzle's saved word lists ("words" = valid, "bonusWords" = ✕'d → Linguist
+// Bonus) in step: right away when the list opens, then after every ✓/✕ (from
+// any list) for the puzzles that word is in. Per-puzzle customizations
+// (Customize This Puzzle) are kept, exactly as Save Board applies them.
+let _vw = null;   // { boards: [{ track, date, cfg, found }], words, dirty: Set, ... }
+const _VW_TRACKS = [
+    { track: 'daily', boards: 'dailyBoards' },
+    { track: 'mini',  boards: 'dailyMiniBoards' },
+];
+
+// The puzzles are read once per page visit (Refresh reads them again).
+function openValidate() {
+    document.getElementById('validate-modal').classList.add('open');
+    if (_vw && _vw.words) vwRender(); else if (!_vw) vwStart();
+}
+function closeValidate() { document.getElementById('validate-modal').classList.remove('open'); }
+
+// The word lists Save Board would store for this board right now.
+function _vwLists(b) {
+    const removed = new Set(b.cfg.puzzleRemoved || []), included = new Set(b.cfg.puzzleIncluded || []);
+    const custom = Array.isArray(b.cfg.puzzleCustom) ? b.cfg.puzzleCustom : [];
+    const isCustom = new Set(custom);
+    const words = [], bonus = [];
+    for (const w of b.found) {
+        if (isCustom.has(w)) continue;
+        if (!removed.has(w) && (!edWordSelections.has(w) || included.has(w))) words.push(w);
+        else if (edWordSelections.has(w)) bonus.push(w);
+    }
+    for (const w of custom) if (!removed.has(w)) words.push(w);
+    return { words: words.sort(), bonus: bonus.sort() };
+}
+const _vwSame = (a, b) => (a || []).slice().sort().join() === (b || []).slice().sort().join();
+function _vwCheck(b) {
+    const l = _vwLists(b);
+    if (!_vwSame(l.words, b.cfg.words) || !_vwSame(l.bonus, b.cfg.bonusWords)) _vw.dirty.add(b);
+}
+
+async function vwStart() {
+    const save = document.getElementById('vw-save');
+    if (!db) { alert("Firebase isn't connected, so the puzzles can't be read."); return; }
+    if (!edDict) { alert('The dictionary is still loading. Try again in a moment.'); return; }
+    if (_vw && _vw.flushing) { alert('Still saving the last changes. Try again in a moment.'); return; }
+    if (_vw) { clearTimeout(_vw.timer); if (_vw.dirty.size) await _vwFlush(); }   // don't drop unsaved changes
+    _vw = { boards: [], words: null, dirty: new Set(), timer: null, flushing: false, updated: new Set(), errors: 0 };
+    document.getElementById('vw-summary').textContent = 'Reading the puzzles…';
+    save.textContent = ''; save.className = 'vw-save';
+    document.getElementById('vw-body').innerHTML = '';
+    const today = _puzzleToday();
+    try {
+        const trie = _bbGetTrie();
+        for (const t of _VW_TRACKS) {
+            const all = (await db.ref(t.boards).once('value')).val() || {};
+            for (const date of Object.keys(all).sort()) {
+                const cfg = all[date];
+                if (!cfg || !cfg.rows || !cfg.cols) continue;
+                if (date <= today) continue;   // tomorrow on only
+                const R = cfg.rows, C = cfg.cols, grid = [];
+                for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const v = cfg.cells?.[r]?.[c]; grid.push(/^[A-Z]$/.test(v || '') ? v : null); }
+                _vw.boards.push({ track: t.track, t, date, cfg, found: _bbFindWords(grid, _bbNeighbors(R, C), trie) });
+            }
+        }
+    } catch (e) {
+        document.getElementById('vw-summary').textContent = `Couldn't read the puzzles: ${e.message}`;
+        _vw = null;
+        return;
+    }
+    const all = new Set();
+    for (const b of _vw.boards) {
+        const custom = new Set(b.cfg.puzzleCustom || []);
+        for (const w of b.found) if (!custom.has(w)) all.add(w);
+    }
+    _vw.words = [...all];
+    vwRender();
+    // Bring every puzzle up to the current dictionary + ✓/✕ straight away.
+    for (const b of _vw.boards) _vwCheck(b);
+    _vwFlush();
+}
+
+function vwRender() {
+    if (!_vw || !_vw.words) return;
+    const body = document.getElementById('vw-body');
+    _wsPaintSortButtons(); _wsPaintFamButtons();
+    const top = body.scrollTop;
+    body.innerHTML = '';
+    if (!_vw.words.length) {
+        body.innerHTML = `<div class="wf-empty">No puzzles are saved for tomorrow or later yet.</div>`;
+    } else {
+        const frag = document.createDocumentFragment();
+        for (const w of wsSortWords(_vw.words)) frag.appendChild(wsMakeRow(w, { onChange: wfChanged, ctx: 'vw' }));
+        body.appendChild(frag);
+        body.scrollTop = top;
+    }
+    _vwSummary();
+}
+function _vwSummary() {
+    if (!_vw || !_vw.words) return;
+    const el = document.getElementById('vw-summary'), words = _vw.words;
+    const n = { daily: 0, mini: 0 };
+    for (const b of _vw.boards) n[b.track]++;
+    const ok = words.filter(w => edWordApprovals.has(w)).length, x = words.filter(w => edWordSelections.has(w)).length;
+    el.innerHTML = '';
+    const B = t => { const b = document.createElement('b'); b.textContent = t; return b; };
+    el.append(B(words.length.toLocaleString()), ` words in ${n.daily} Regular + ${n.mini} Mini puzzle${n.daily + n.mini === 1 ? '' : 's'} · ${ok.toLocaleString()} ✓ · ${x.toLocaleString()} ✕ · `,
+              B(`${(words.length - ok - x).toLocaleString()} left`));
+}
+function _vwSaveNote(text, cls) {
+    const s = document.getElementById('vw-save');
+    if (s) { s.textContent = text; s.className = 'vw-save' + (cls ? ' ' + cls : ''); }
+}
+
+// A ✓/✕ was clicked (in any list): recheck the puzzles that spell this word.
+function _vwWordChanged(word) {
+    if (!_vw || !_vw.words) return;
+    for (const b of _vw.boards) if (b.found.has(word)) _vwCheck(b);
+    _vwSummary();
+    clearTimeout(_vw.timer);
+    if (_vw.dirty.size) { _vwSaveNote('Saving…'); _vw.timer = setTimeout(_vwFlush, 700); }
+}
+// Write every changed puzzle's word lists in one go.
+async function _vwFlush() {
+    const vw = _vw;
+    if (!vw || vw.flushing) return;
+    if (!vw.dirty.size) { if (!vw.updated.size && !vw.errors) _vwSaveNote('All these puzzles are up to date.', 'ok'); return; }
+    vw.flushing = true;
+    const boards = [...vw.dirty]; vw.dirty.clear();
+    const upd = {}, lists = new Map();
+    for (const b of boards) {
+        const l = _vwLists(b); lists.set(b, l);
+        const w = l.words.length ? l.words : null, bo = l.bonus.length ? l.bonus : null;
+        upd[`${b.t.boards}/${b.date}/words`] = w;
+        upd[`${b.t.boards}/${b.date}/bonusWords`] = bo;
+    }
+    _vwSaveNote('Saving…');
+    try {
+        await db.ref().update(upd);
+        for (const b of boards) {
+            const l = lists.get(b);
+            b.cfg.words = l.words.length ? l.words : undefined;
+            b.cfg.bonusWords = l.bonus.length ? l.bonus : undefined;
+            vw.updated.add(b);
+        }
+        vw.errors = 0;
+        if (_vw === vw) _vwSaveNote(`Saved. ${vw.updated.size} puzzle${vw.updated.size === 1 ? '' : 's'} updated so far.`, 'ok');
+    } catch (e) {
+        for (const b of boards) vw.dirty.add(b);   // try again on the next click
+        vw.errors++;
+        if (_vw === vw) _vwSaveNote(`Couldn't save (${e.message}). It will try again on your next ✓ or ✕.`, 'err');
+    }
+    vw.flushing = false;
+    if (vw.dirty.size && _vw === vw && !vw.errors) { clearTimeout(vw.timer); vw.timer = setTimeout(_vwFlush, 300); }
+    // The board open in One-board may be one of these: refresh its count.
+    scheduleWordCount();
 }
 
 // ── Add/Remove Words — general DICTIONARY editing ───────────────────────────
@@ -4493,7 +4787,7 @@ function btRenderReview() {
     for (const it of bt.items) if (it.found && it.found.size) { boards++; for (const w of it.found) all.add(w); }
     _btReviewWords = wsSortWords([...all]);
     _btReviewBoards = boards;
-    _wsPaintSortButtons();
+    _wsPaintSortButtons(); _wsPaintFamButtons();
     const top = body.scrollTop;
     body.innerHTML = '';
     const frag = document.createDocumentFragment();
