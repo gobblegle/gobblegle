@@ -61,7 +61,8 @@
             border-bottom: 1px solid var(--border); background: var(--surface);
             position: relative;
         }
-        .theme-toggle {
+        /* ☰ in the header: on the sign-in screen and in Batch (One board has its own in the top row). */
+        .hdr-btn {
             position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
             background: var(--cell-active); color: var(--primary);
             border: 1px solid var(--cell-border-active);
@@ -69,7 +70,8 @@
             font-size: 1.2rem; cursor: pointer; line-height: 1;
             display: flex; align-items: center; justify-content: center;
         }
-        .theme-toggle:hover { background: var(--cell-border-active); }
+        .hdr-btn:hover { background: var(--cell-border-active); }
+        body.ed-unlocked:not(.batch-view) .hdr-btn { display: none; }
         .header-title { display: flex; align-items: center; gap: 8px; }
         .header-title img { height: 38px; width: auto; display: block; }
         .editor-badge {
@@ -137,7 +139,6 @@
         .editor-table input.blocked { color: var(--text-muted); background: transparent; border-style: dashed; font-weight: 400; }
         .editor-table input:focus { border-color: var(--primary); background: var(--cell-active); }
 
-        .actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
         .btn {
             background: var(--primary); color: #fff; border: none;
             padding: 10px 20px; border-radius: 8px; font-weight: 600;
@@ -166,9 +167,9 @@
         }
         .gh-saved-indicator.visible { display: inline-block; }
 
+        /* Sits inside the "This puzzle's words" card, under its buttons. */
         #word-list-container {
-            background: var(--surface); border: 1px solid var(--border);
-            border-radius: 10px; padding: 14px 16px;
+            border-top: 1px solid var(--border); padding-top: 10px;
             display: flex; flex-direction: column; gap: 10px;
         }
         .word-chips { display: flex; flex-wrap: wrap; gap: 4px 10px; }
@@ -322,12 +323,6 @@
             color: var(--primary); font: inherit; font-weight: 600; text-decoration: underline;
         }
         .btn-sm { padding: 5px 12px; font-size: 0.8rem; }
-        #acct-bar {
-            display: flex; align-items: center; justify-content: space-between;
-            gap: 8px; flex-wrap: wrap; font-size: 0.82rem; color: var(--text-muted);
-            margin-bottom: -6px;
-        }
-        #acct-bar .acct-actions { display: flex; gap: 6px; }
         /* Approved-editors list (owner only) */
         #editors-input { text-transform: none; }
         .ed-email { flex: 1; font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -354,6 +349,112 @@
         body.batch-view #single-view { display: none; }
         body:not(.batch-view) #batch-view { display: none; }
         body.batch-view .page { max-width: 900px; }
+
+        /* ── One board ── */
+        #single-view [hidden] { display: none !important; }
+        /* Top row: Regular | Mini, the day, ☰. Stays at the top of the screen while scrolling. */
+        .ob-top {
+            position: sticky; top: 0; z-index: 30;
+            display: flex; align-items: center; gap: 8px;
+            margin: -6px -16px; padding: 6px 16px;
+            background: var(--bg);
+        }
+        .ob-top .bt-seg { flex: none; }
+        .ob-date {
+            flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 10px;
+            border: 1px solid var(--border); border-radius: 8px;
+            background: var(--surface); color: var(--text); cursor: pointer;
+            font: inherit; font-weight: 700; font-size: 0.86rem;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .ob-date:hover { border-color: var(--cell-border-active); }
+        .ob-date:disabled, .ob-top .bt-seg button:disabled { opacity: 0.5; cursor: default; }   /* while New Word / Mixup is searching */
+        .ob-date .ob-state { font-weight: 600; color: var(--text-muted); }
+        .ob-date .ob-state.saved { color: #16a34a; }
+        .ob-icon-btn {
+            flex: none; width: 38px; height: 36px; padding: 0; border-radius: 8px;
+            border: 1px solid var(--border); background: var(--surface); color: var(--text);
+            font-size: 1.15rem; line-height: 1; cursor: pointer;
+        }
+        .ob-icon-btn:hover { border-color: var(--cell-border-active); color: var(--primary); }
+        .ob-card { padding: 14px 16px; gap: 10px; }
+        .ob-head {
+            font-size: 0.78rem; font-weight: 700; color: var(--text-muted);
+            text-transform: uppercase; letter-spacing: 0.07em;
+        }
+        .ob-head #word-count { color: var(--primary); }
+        .ob-card .btn { padding: 8px 12px; font-size: 0.86rem; min-height: 36px; }
+        .ob-card .btn.btn-sm { padding: 6px 10px; font-size: 0.8rem; min-height: 34px; }
+        /* Thin line under the grid: size · status · ? */
+        .ob-line { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 10px; min-height: 30px; }
+        .ob-line .grid-size { grid-column: 1; font-size: 0.82rem; }
+        .ob-line .status { grid-column: 2; padding: 5px 9px; font-size: 0.78rem; }
+        .ob-line .ob-q { grid-column: 3; }
+        .ob-q {
+            width: 30px; height: 30px; padding: 0; border-radius: 50%;
+            border: 1.5px solid var(--border); background: var(--surface); color: var(--text-muted);
+            font: inherit; font-size: 0.9rem; font-weight: 800; line-height: 1; cursor: pointer;
+        }
+        .ob-q:hover, .ob-q.on { color: var(--primary); border-color: var(--primary); }
+        /* Build */
+        .ob-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+        .ob-lbl {
+            display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+            font-size: 0.82rem; font-weight: 600; color: var(--text-muted);
+        }
+        .ob-bigword { flex-wrap: nowrap; }
+        .ob-bigword .bt-alarm-wrap { flex: 0 1 230px; }
+        #bb-seed-input { width: 100%; padding: 7px 9px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
+        .ob-note { font-size: 0.78rem; font-weight: 600; color: var(--error); }
+        .ob-note:empty { display: none; }
+        .ob-btns3 { display: flex; gap: 8px; }
+        .ob-btns3 .btn { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; }
+        .field-input.ob-num { width: 66px; padding: 7px 8px; }
+        .ob-more-btn { margin-left: auto; }
+        /* This puzzle's words */
+        .ob-words-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+        .ob-words-head .ob-head { flex: 1 1 auto; }
+        .ob-words-btns { display: flex; gap: 6px; }
+        /* Test | Save, pinned to the bottom of the screen (One board only, signed in only:
+           it lives inside .page, which is hidden on the sign-in screen and in Batch). */
+        .ob-bar {
+            position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+            background: var(--surface); border-top: 1px solid var(--border);
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.06);
+            padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+        }
+        .ob-bar-in { max-width: 508px; margin: 0 auto; display: flex; gap: 10px; }
+        .ob-bar-in .btn { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 8px 10px; line-height: 1.2; }
+        body.ed-unlocked:not(.batch-view) .page { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+
+        /* ☰ menu (a pop-up, so it shares .ws-modal-shell: hidden until .open, page behind frozen) */
+        .ws-modal-shell.ed-menu-shell { background: rgba(0,0,0,0.18); }
+        .ed-menu {
+            position: absolute; min-width: 240px; max-width: calc(100vw - 16px);
+            display: flex; flex-direction: column; padding: 6px;
+            background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+            box-shadow: 0 8px 28px rgba(0,0,0,0.22);
+        }
+        .ed-menu-item {
+            display: block; width: 100%; min-height: 40px; padding: 10px 12px; border: 0; border-radius: 8px;
+            background: transparent; color: var(--text); text-align: left; cursor: pointer;
+            font: inherit; font-size: 0.9rem; font-weight: 600;
+        }
+        .ed-menu-item:hover, .ed-menu-item:focus-visible { background: var(--bg); outline: none; }
+        .ed-menu-sep { height: 1px; margin: 5px 6px; background: var(--border); }
+        .ed-menu-acct { padding: 6px 12px 2px; font-size: 0.78rem; color: var(--text-muted); }
+        body:not(.ed-unlocked) .ed-menu .ed-only { display: none; }
+
+        /* Calendar pop-up (opened from the day button) */
+        .ws-panel.cal-panel { max-width: 380px; }
+        .cal-body { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+        .cal-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .cal-nav #cal-month-label { font-weight: 700; font-size: 0.92rem; }
+        .cal-arrow {
+            min-width: 40px; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
+            background: none; color: var(--text); cursor: pointer; font: inherit; font-size: 1.15rem; line-height: 1;
+        }
+        .cal-arrow:hover { border-color: var(--cell-border-active); color: var(--primary); }
 
         /* ── Batch page ── */
         .bt-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
@@ -500,10 +601,24 @@
 
         /* ── Phones ── */
         @media (max-width: 600px) {
-            /* Logo + badge move left so the moon button never covers "Board Editor". */
-            header { justify-content: flex-start; padding-right: 62px; gap: 8px; }
+            /* Logo + badge move left so the ☰ button never covers "Board Editor". */
+            header { justify-content: flex-start; padding-top: 9px; padding-bottom: 9px; padding-right: 62px; gap: 8px; }
+            .view-tab { padding: 8px 6px; font-size: 0.82rem; }
             .editor-badge { font-size: 0.68rem; letter-spacing: 0.04em; padding: 3px 6px; white-space: nowrap; }
             .header-title img { height: 32px; }
+
+            /* One board: tighter spacing so a 4×4 board, Build, words and Test/Save fit one phone screen. */
+            body:not(.batch-view) .page { padding: 10px 10px; gap: 10px; }
+            .ob-top { margin: -4px -10px; padding: 4px 10px; gap: 6px; }
+            .ob-top .bt-seg button { padding: 8px 11px; }
+            .ob-date { padding: 0 8px; white-space: normal; line-height: 1.15; }   /* a long day wraps instead of hiding saved/empty */
+            .ob-card { padding: 10px 12px; gap: 8px; }
+            #editor-table td { padding: 2px; }
+            #editor-table input { width: 44px; height: 44px; }
+            .ob-line .status { grid-column: 1 / -1; grid-row: 2; }
+            .ob-words-btns { flex: 1 1 100%; }
+            .ob-words-btns .btn { flex: 1 1 0; min-width: 0; }
+            .ob-bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
 
             #batch-view .card { padding: 16px 14px; }
 
@@ -553,6 +668,9 @@
         @media (max-width: 340px) {
             .header-title img { height: 27px; }
             .editor-badge { font-size: 0.62rem; }
+            .ob-top .bt-seg button { padding: 8px 8px; font-size: 0.8rem; }
+            .ob-date { padding: 0 6px; font-size: 0.8rem; }
+            .ob-words-btns .btn.btn-sm { padding-left: 3px; padding-right: 3px; font-size: 0.76rem; }
             .bt-words td.bt-info { margin-left: 0; }
             .bt-words td.bt-info .wf-info { width: 24px; height: 24px; }
             .bt-words td.bt-len { margin-right: 0; }
@@ -579,7 +697,7 @@
         <img src="gobblegletitle.png" alt="Gobblegle">
     </div>
     <span class="editor-badge">Board Editor</span>
-    <button class="theme-toggle" id="theme-toggle-btn" onclick="toggleDarkMode()" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button>
+    <button class="hdr-btn" type="button" onclick="openEdMenu(this)" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false">☰</button>
 </header>
 
 <!-- Sign-in gate: shown until an approved account is signed in -->
@@ -662,99 +780,87 @@
 
 <div class="page">
 
-    <div id="acct-bar">
-        <span>Signed in as <span class="acct-email" id="acct-email"></span></span>
-        <span class="acct-actions">
-            <button class="btn btn-sec btn-sm" id="editors-btn" style="display:none" onclick="openEditors()">👥 Editors</button>
-            <button class="btn btn-sec btn-sm" onclick="edSignOut()">Sign out</button>
-        </span>
-    </div>
-
     <div class="view-tabs">
         <button class="view-tab active" id="view-tab-single" onclick="edSetView('single')">One board</button>
         <button class="view-tab" id="view-tab-batch" onclick="edSetView('batch')">📦 Batch (many boards)</button>
     </div>
 
     <div id="single-view">
-    <div class="card">
-        <div class="card-title">Grid</div>
-        <div class="grid-size">Size: <b id="ed-size">5 rows × 5 columns</b></div>
-        <div class="hint">Use the <b>+</b> buttons around the grid to insert a row or column at that spot, and <b>×</b> to delete one (up to 10 × 10). Leave cells blank to create gaps. Type <b>-</b> in a cell to block it: it's saved as a gap, and New Word, Mixup and Fill Random never put a letter there. All letter cells must be connected (including diagonals).</div>
+    <!-- Top row: which track, which day, ☰ menu. Stays at the top of the screen. -->
+    <div class="ob-top">
+        <div class="bt-seg" id="ob-track" role="group" aria-label="Regular or Mini puzzles">
+            <button type="button" data-t="daily" onclick="edSetTrack('daily')">Regular</button>
+            <button type="button" data-t="mini" onclick="edSetTrack('mini')">🧩 Mini</button>
+        </div>
+        <button type="button" class="ob-date" id="ob-date-btn" onclick="openCalendar()" title="Pick a day" aria-haspopup="dialog"></button>
+        <button type="button" class="ob-icon-btn" onclick="openEdMenu(this)" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false">☰</button>
+    </div>
+
+    <div class="card ob-card">
         <div class="table-wrap">
             <div class="grid-frame">
                 <table class="editor-table" id="editor-table"></table>
                 <div class="grid-ctrls" id="grid-ctrls"></div>
             </div>
         </div>
-        <div style="font-size:0.85rem;font-weight:600;color:var(--text-muted);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span>Valid words: <span id="word-count" style="color:var(--primary)">—</span></span>
-            <label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;font-size:0.82rem;">
-                <input type="checkbox" id="show-words-cb" onchange="renderWordList()" checked> Show words
-            </label>
+        <div class="ob-line">
+            <span class="grid-size">Size: <b id="ed-size">5 rows × 5 columns</b></span>
+            <div class="status" id="status"></div>
+            <button type="button" class="ob-q" id="ob-help-btn" onclick="edToggleHelp()" title="How the grid works" aria-label="How the grid works" aria-expanded="false" aria-controls="ob-help">?</button>
         </div>
-        <div class="status" id="status"></div>
-        <!-- Board Builder: one long "big word" packed compactly, rest filled to a word-count range -->
-        <div id="bb-box" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
-            <div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.07em">
-                Board Builder <span id="bb-track" style="text-transform:none;letter-spacing:0;font-weight:600">· Regular</span>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-                <label style="display:flex;flex-direction:column;gap:3px;font-size:0.78rem;font-weight:600;color:var(--text-muted)">
-                    Big word length
-                    <input type="text" id="bb-len" class="field-input" style="width:100px;padding:7px 9px" autocomplete="off" spellcheck="false" placeholder="9+" onchange="bbSaveSettings()">
-                </label>
-                <label style="display:flex;flex-direction:column;gap:3px;font-size:0.78rem;font-weight:600;color:var(--text-muted)">
-                    Word count
-                    <input type="text" id="bb-count" class="field-input" style="width:100px;padding:7px 9px" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="bbSaveSettings()">
-                </label>
-                <button class="btn" id="bb-new-btn" onclick="bbNewWord()">New Word</button>
-                <button class="btn btn-sec" id="bb-mix-btn" onclick="bbMixup()" title="Same big word, new layout on the current grid size">Mixup</button>
-                <button class="btn btn-sec" id="ed-back-btn" onclick="edBack()" disabled title="Undo the last New Word, Mixup, Generate Random, Fill Random or Clear">← Back</button>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px">
-                <!-- Box + "i" stay on one line; on a narrow phone the box gives up a little width. -->
-                <label style="display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;font-size:0.82rem;font-weight:600;color:var(--text-muted)">
-                    Big word
-                    <span class="bt-alarm-wrap" style="flex:0 1 190px;min-width:0">
-                    <input type="text" id="bb-seed-input" class="field-input" style="width:190px;min-width:0;padding:7px 9px;text-transform:uppercase;font-weight:700;letter-spacing:0.04em"
-                           autocomplete="off" spellcheck="false" placeholder="type one, or New Word" oninput="bbSeedTyped()"
-                           onkeydown="if(event.key==='Enter'){event.preventDefault();bbMixup();}"><span class="bt-alarm" aria-hidden="true">!</span></span>
-                    <button type="button" class="wf-info off" id="bb-seed-info" style="margin-left:-2px" onclick="if (_bbSeed) openWordForms(_bbSeed, wfChanged)"
-                            title="See this word's other forms, and ✓ or ✕ them" aria-label="See the big word's other forms">i</button>
-                </label>
-                <span id="bb-seed-note" style="font-size:0.78rem;font-weight:600"></span>
-            </div>
-        </div>
-        <div class="actions">
-            <button class="btn btn-sec" onclick="generateRandom()">Generate Random</button>
-            <button class="btn btn-sec" onclick="fillRandom()">Fill Random</button>
-            <button class="btn btn-sec" onclick="clearAll()">Clear</button>
-            <button class="btn btn-sec" onclick="openWordSelect()">Select Words in This Puzzle</button>
-            <button class="btn btn-sec" onclick="openPuzzleCustomize()">Customize This Puzzle</button>
-            <button class="btn btn-sec" onclick="openDictEdit()">Add/Remove Words to Dictionary</button>
-            <button class="btn btn-sec" onclick="openValidate()">Validate Words</button>
-            <button class="btn btn-sec" onclick="testBoard()">Test</button>
-        </div>
-        <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-                <div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.07em">Scheduled Boards</div>
-                <button class="btn" id="save-btn" onclick="saveBoard()">Save Board</button>
-            </div>
-            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;font-size:0.82rem;margin-bottom:8px">
-                <input type="checkbox" id="mini-mode-cb" onchange="onMiniModeToggle()"> 🧩 Daily Mini (edit the Mini/Wattle puzzles)
-            </label>
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-                <button onclick="calPrevMonth()" style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:1.1rem;padding:2px 10px;font-family:inherit;color:var(--text);line-height:1.4">‹</button>
-                <span id="cal-month-label" style="font-weight:700;font-size:0.9rem"></span>
-                <button onclick="calNextMonth()" style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:1.1rem;padding:2px 10px;font-family:inherit;color:var(--text);line-height:1.4">›</button>
-            </div>
-            <div id="sched-calendar"></div>
-            <div style="margin-top:6px;font-size:0.78rem;color:var(--text-muted);text-align:center">
-                Saving to: <span id="cal-selected-date" style="font-weight:700;color:var(--text)"></span>
-            </div>
-        </div>
+        <div class="hint" id="ob-help" hidden>Use the <b>+</b> buttons around the grid to insert a row or column at that spot, and <b>×</b> to delete one (up to 10 × 10). Leave cells blank to create gaps. Type <b>-</b> in a cell to block it: it's saved as a gap, and New Word, Mixup and Fill Random never put a letter there. All letter cells must be connected (including diagonals).</div>
+    </div>
 
+    <!-- Build: one long "big word" packed compactly, rest filled to a word-count range -->
+    <div class="card ob-card">
+        <div class="ob-row ob-bigword">
+            <label class="ob-lbl" for="bb-seed-input">Big word</label>
+            <span class="bt-alarm-wrap"><input type="text" id="bb-seed-input" class="field-input"
+                   autocomplete="off" spellcheck="false" placeholder="type one, or New Word" oninput="bbSeedTyped()"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();bbMixup();}"><span class="bt-alarm" aria-hidden="true">!</span></span>
+            <button type="button" class="wf-info off" id="bb-seed-info" onclick="if (_bbSeed) openWordForms(_bbSeed, wfChanged)"
+                    title="See this word's other forms, and ✓ or ✕ them" aria-label="See the big word's other forms">i</button>
+        </div>
+        <span class="ob-note" id="bb-seed-note"></span>
+        <div class="ob-btns3">
+            <button class="btn" id="bb-new-btn" onclick="bbNewWord()">New Word</button>
+            <button class="btn btn-sec" id="bb-mix-btn" onclick="bbMixup()" title="Same big word, new layout on the current grid size">Mixup</button>
+            <button class="btn btn-sec" id="ed-back-btn" onclick="edBack()" disabled title="Undo the last New Word, Mixup, Generate Random, Fill Random or Clear">← Back</button>
+        </div>
+        <div class="ob-row">
+            <label class="ob-lbl" title="Big word length, e.g. 9+ or 10-14">Length
+                <input type="text" id="bb-len" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="9+" onchange="bbSaveSettings()">
+            </label>
+            <label class="ob-lbl" title="Word count range, e.g. 35-60">Words
+                <input type="text" id="bb-count" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="bbSaveSettings()">
+            </label>
+            <button type="button" class="btn btn-sec btn-sm ob-more-btn" id="ob-more-btn" onclick="edToggleMore()" aria-expanded="false" aria-controls="ob-more">More ▾</button>
+        </div>
+        <div class="ob-btns3" id="ob-more" hidden>
+            <button class="btn btn-sec btn-sm" onclick="generateRandom()">Generate Random</button>
+            <button class="btn btn-sec btn-sm" onclick="fillRandom()">Fill Random</button>
+            <button class="btn btn-sec btn-sm" onclick="clearAll()">Clear</button>
+        </div>
+    </div>
+
+    <div class="card ob-card">
+        <div class="ob-words-head">
+            <span class="ob-head">This puzzle's words · <span id="word-count">—</span></span>
+            <span class="ob-words-btns">
+                <button class="btn btn-sec btn-sm" onclick="openWordSelect()">Validate ✓ ✕</button>
+                <button class="btn btn-sec btn-sm" onclick="openPuzzleCustomize()">Customize</button>
+                <button class="btn btn-sec btn-sm" id="ob-list-btn" onclick="edToggleWordList()" aria-expanded="false" aria-controls="word-list-container">List ▾</button>
+            </span>
+        </div>
         <div id="word-list-container" style="display:none;"></div>
+    </div>
+
+    <!-- Test | Save, pinned to the bottom of the screen -->
+    <div class="ob-bar">
+        <div class="ob-bar-in">
+            <button class="btn btn-sec" onclick="testBoard()">Test</button>
+            <button class="btn" id="save-btn" onclick="saveBoard()">Save</button>
+        </div>
     </div>
     </div><!-- /single-view -->
 
@@ -805,7 +911,7 @@
 
         <div class="card" id="bt-review-card">
             <div class="card-title">4 · Word review</div>
-            <div class="hint">Every word on every board above, in one list. Works just like Select Words in This Puzzle: <b style="color:#16a34a">✓</b> approved, <b style="color:#dc2626">✕</b> excluded from the valid list. Board word counts update as you go.</div>
+            <div class="hint">Every word on every board above, in one list. Works just like Validate This Puzzle's Words: <b style="color:#16a34a">✓</b> approved, <b style="color:#dc2626">✕</b> excluded from the valid list. Board word counts update as you go.</div>
             <div class="bt-section-note" id="bt-review-summary"></div>
             <div class="bt-review">
                 <div class="ws-sortbar">
@@ -856,7 +962,7 @@
 <div id="word-select-modal">
     <div class="ws-panel">
         <div class="ws-header">
-            <span>Select Words in This Puzzle</span>
+            <span>Validate This Puzzle's Words</span>
             <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeWordSelect()">✕</button>
         </div>
         <div class="ws-sortbar">
@@ -894,7 +1000,7 @@
 <div id="validate-modal" class="ws-modal-shell">
     <div class="ws-panel">
         <div class="ws-header">
-            <span>Validate Words · future puzzles</span>
+            <span>Validate All Future Puzzles</span>
             <span style="display:flex;gap:6px">
                 <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="vwStart()" title="Read the saved puzzles again (picks up boards saved or pushed since this list was opened)">Refresh</button>
                 <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeValidate()">✕</button>
@@ -1026,6 +1132,39 @@
     </div>
 </div>
 
+<!-- Calendar pop-up (One board's day button): tap a day to open its board, or start a new one -->
+<div id="cal-modal" class="ws-modal-shell" onclick="if (event.target === this) closeCalendar()">
+    <div class="ws-panel cal-panel" role="dialog" aria-labelledby="cal-title">
+        <div class="ws-header">
+            <span id="cal-title">Pick a day · Regular</span>
+            <button class="btn btn-sec btn-sm" onclick="closeCalendar()" aria-label="Close">✕</button>
+        </div>
+        <div class="cal-body">
+            <button class="btn btn-sec" onclick="edNextEmptyDay()">Next empty day</button>
+            <div class="cal-nav">
+                <button class="cal-arrow" onclick="calPrevMonth()" aria-label="Previous month">‹</button>
+                <span id="cal-month-label"></span>
+                <button class="cal-arrow" onclick="calNextMonth()" aria-label="Next month">›</button>
+            </div>
+            <div id="sched-calendar"></div>
+        </div>
+    </div>
+</div>
+
+<!-- ☰ menu (opened from the ☰ in One board's top row, or in the header) -->
+<div id="ed-menu" class="ws-modal-shell ed-menu-shell" onclick="if (event.target === this) closeEdMenu()">
+    <div class="ed-menu" role="menu">
+        <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openValidate()">Validate all future puzzles</button>
+        <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openDictEdit()">Add or remove dictionary words</button>
+        <button class="ed-menu-item ed-only" role="menuitem" id="editors-btn" style="display:none" onclick="closeEdMenu(); openEditors()">👥 Editors</button>
+        <div class="ed-menu-sep ed-only"></div>
+        <button class="ed-menu-item" role="menuitem" id="theme-toggle-btn" onclick="toggleDarkMode()">🌙 Dark mode</button>
+        <div class="ed-menu-sep ed-only"></div>
+        <div class="ed-menu-acct ed-only">Signed in as <span class="acct-email" id="acct-email"></span></div>
+        <button class="ed-menu-item ed-only" role="menuitem" onclick="edSignOut()">Sign out</button>
+    </div>
+</div>
+
 <script>
 let editorRows = 5, editorCols = 5;
 
@@ -1033,15 +1172,16 @@ let editorRows = 5, editorCols = 5;
 function setDarkMode(on) {
     document.body.classList.toggle('dark', on);
     try { localStorage.setItem('G2_dark_mode', on ? '1' : '0'); } catch {}
-    const btn = document.getElementById('theme-toggle-btn');
-    if (btn) btn.textContent = on ? '☀️' : '🌙';
+    _paintThemeBtn();
 }
 function toggleDarkMode() { setDarkMode(!document.body.classList.contains('dark')); }
-// Reflect the already-applied preference on the toggle icon at startup.
-document.addEventListener('DOMContentLoaded', () => {
+// The ☰ menu's item says what a tap switches to.
+function _paintThemeBtn() {
     const btn = document.getElementById('theme-toggle-btn');
-    if (btn) btn.textContent = document.body.classList.contains('dark') ? '☀️' : '🌙';
-});
+    if (btn) btn.textContent = document.body.classList.contains('dark') ? '☀️ Light mode' : '🌙 Dark mode';
+}
+// Reflect the already-applied preference on the toggle at startup.
+document.addEventListener('DOMContentLoaded', _paintThemeBtn);
 
 const firebaseConfig = {
     apiKey: "AIzaSyC5l8bUB0Yf4SofYtIl0l3vQY8qw3wVflA",
@@ -1058,6 +1198,10 @@ try { firebase.initializeApp(firebaseConfig); db = firebase.database(); auth = f
 // Loads the editor's data (word lists, calendar, today's board). Runs ONCE,
 // only after an approved account has signed in — see the sign-in gate below.
 async function edStartEditor() {
+    try { await _edOpenFirstBoard(); }
+    finally { _edMarkClean(); }   // whatever opens first counts as the unchanged board
+}
+async function _edOpenFirstBoard() {
     await loadWordSelections();
     await loadWordApprovals();
     // Awaited (was fire-and-forget) so edAvailDates is populated before we decide
@@ -1479,21 +1623,29 @@ let edSelectedDate  = _puzzleToday();
 let edCalendarYear  = +edSelectedDate.slice(0, 4);
 let edCalendarMonth = +edSelectedDate.slice(5, 7) - 1; // show the month that contains "today"
 let edAvailDates    = null; // cached after first fetch
-// When the "Daily Mini" toggle is on, the editor reads/writes the parallel mini
-// Firebase tree instead of the regular daily one.
+// The Regular | Mini switch in One board's top row reads/writes the parallel
+// mini Firebase tree instead of the regular daily one.
 let edMini = false;
 const EBOARDS = () => edMini ? 'dailyMiniBoards'     : 'dailyBoards';
 const EDATES  = () => edMini ? 'dailyMiniBoardDates' : 'dailyBoardDates';
 const ECONFIG = () => edMini ? 'boardConfigMini'     : 'boardConfig';
 
-async function onMiniModeToggle() {
-    edMini = document.getElementById('mini-mode-cb').checked;
-    document.getElementById('save-btn').textContent = edMini ? 'Save Mini Board' : 'Save Board';
+async function edSetTrack(t) {
+    const mini = t === 'mini';
+    if (mini === edMini) return;
+    if (_edSearchBusy()) return;
+    if (!_edConfirmDiscard()) return;   // Cancel: stay on this track, board untouched
+    edMini = mini;
+    _edPaintTrack();
     bbLoadSettings();           // Board Builder fields → this track's ranges
     await initSchedCalendar();  // refresh availability dots for the active (daily/mini) set
     // Reload the currently-selected date from the active set (or start a fresh board).
     const hasBoard = !!(edAvailDates && edAvailDates[edSelectedDate]);
     await selectCalendarDay(edSelectedDate, hasBoard);
+}
+function _edPaintTrack() {
+    document.querySelectorAll('#ob-track button').forEach(b => b.classList.toggle('active', (b.dataset.t === 'mini') === edMini));
+    _updateSelectedDateLabel();
 }
 
 async function initSchedCalendar() {
@@ -1540,7 +1692,7 @@ function renderSchedCalendar() {
         const isSelected = dateStr === edSelectedDate;
 
         const cell = document.createElement('div');
-        cell.style.cssText = 'text-align:center;border-radius:6px;padding:4px 2px;font-size:0.78rem;font-weight:600;min-height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;';
+        cell.style.cssText = 'text-align:center;border-radius:6px;padding:4px 2px;font-size:0.86rem;font-weight:600;min-height:38px;display:flex;align-items:center;justify-content:center;cursor:pointer;';
         cell.textContent = day;
 
         if (isSelected) {
@@ -1554,7 +1706,7 @@ function renderSchedCalendar() {
         }
         if (isToday && !isSelected) cell.style.outline = `2px solid ${hasBoard ? 'var(--primary)' : 'var(--text-muted)'}`;
 
-        cell.onclick = () => selectCalendarDay(dateStr, hasBoard);
+        cell.onclick = () => edPickDay(dateStr, hasBoard);
         grid.appendChild(cell);
     }
     container.appendChild(grid);
@@ -1571,11 +1723,113 @@ function calNextMonth() {
     renderSchedCalendar();
 }
 
+// The day button ("Dec 10 · saved") and the Save button ("Save Mini to Dec 10")
+// always name the day (and track) a Save would write to.
 function _updateSelectedDateLabel() {
-    const el = document.getElementById('cal-selected-date');
-    if (!el) return;
-    const d = new Date(edSelectedDate + 'T00:00:00');
-    el.textContent = d.toLocaleDateString('default', { month: 'long', day: 'numeric', year: 'numeric' });
+    const day = _btFmtDate(edSelectedDate, { month: 'short', day: 'numeric' });   // year only if not this year
+    const saved = !!(edAvailDates && edAvailDates[edSelectedDate]);
+    const btn = document.getElementById('ob-date-btn');
+    if (btn) {
+        const state = document.createElement('span');
+        state.className = 'ob-state' + (saved ? ' saved' : '');
+        state.textContent = saved ? 'saved' : 'empty';
+        btn.replaceChildren(`${day} · `, state);
+        btn.title = `${edMini ? 'Mini' : 'Regular'} puzzle for ${day}: ${saved ? 'a board is saved' : 'no board saved yet'}. Tap to pick another day.`;
+    }
+    const save = document.getElementById('save-btn');
+    if (save) save.textContent = `Save ${edMini ? 'Mini ' : ''}to ${day}`;
+}
+
+// ── Calendar pop-up ────────────────────────────────────────────────────────
+function openCalendar() {
+    // Open on the month of the day being edited.
+    edCalendarYear  = +edSelectedDate.slice(0, 4);
+    edCalendarMonth = +edSelectedDate.slice(5, 7) - 1;
+    renderSchedCalendar();
+    document.getElementById('cal-title').textContent = `Pick a day · ${edMini ? 'Mini' : 'Regular'}`;
+    document.getElementById('cal-modal').classList.add('open');
+}
+function closeCalendar() { document.getElementById('cal-modal').classList.remove('open'); }
+// A day tapped in the calendar.
+function edPickDay(dateStr, hasBoard) {
+    if (_edSearchBusy()) return;
+    if (!_edConfirmDiscard()) return;
+    closeCalendar();
+    selectCalendarDay(dateStr, hasBoard);
+}
+// First day from today on (this track) with no saved board.
+function edNextEmptyDay() {
+    let d = _puzzleToday();
+    for (let i = 0; i < 3660 && edAvailDates && edAvailDates[d]; i++) d = _btNextDay(d);
+    if (d === edSelectedDate) { closeCalendar(); return; }   // already on it: keep the board on screen
+    if (_edSearchBusy()) return;
+    if (!_edConfirmDiscard()) return;
+    closeCalendar();
+    selectCalendarDay(d, false);
+}
+
+// ── Unsaved-board warning ──────────────────────────────────────────────────
+// "Unsaved" = what Save would write differs from the board as it was loaded,
+// started or last saved: its letters and size, the big word, and Customize
+// (this puzzle only) changes. Changing something and changing it back is not
+// unsaved. ✓ / ✕ are saved on their own the moment they're clicked; only those
+// made in "Validate This Puzzle's Words" that change this board's word list
+// count, because only Save writes this board's list. (Validate All Future
+// Puzzles rewrites future puzzles itself and never touches today's or past ones.)
+let _edBase = null;          // _edBoardKey() at the last load / new board / save
+let _edListsDirty = false;   // this board's word list changed in Validate This Puzzle's Words
+function _edBoardKey() {
+    const { cells } = readCells();
+    return JSON.stringify([editorRows, editorCols, cells, _bbSeed || null,
+        [..._edPuzzleRemoved].sort(), [..._edPuzzleIncluded].sort(), _edPuzzleCustom.slice().sort()]);
+}
+function _edMarkClean(key = _edBoardKey()) { _edBase = key; _edListsDirty = false; }
+function _edIsDirty() { return _edBase !== null && (_edListsDirty || _edBoardKey() !== _edBase); }
+function _edConfirmDiscard() { return !_edIsDirty() || confirm("This board isn't saved. Switch anyway?"); }
+// New Word / Mixup still searching: its result would land on the board switched to.
+function _edSearchBusy() {
+    if (!_bbBusy) return false;
+    showStatus('Still building this board. Wait for it to finish, then switch.', 'info');
+    return true;
+}
+// The word lists Save would store for this board (valid | Linguist Bonus).
+function _edListsKey() { return _edActivePuzzleWords().slice().sort().join() + '|' + _edBonusPuzzleWords().slice().sort().join(); }
+
+// ── ☰ menu (one menu; opened from One board's top row or from the header) ──
+let _edMenuBtn = null;
+function openEdMenu(btn) {
+    const shell = document.getElementById('ed-menu'), menu = shell.querySelector('.ed-menu');
+    _edMenuBtn = btn || null;
+    shell.classList.add('open');
+    // Drop down from the button that opened it, lined up with its right edge.
+    const r = btn ? btn.getBoundingClientRect() : { bottom: 56, right: document.documentElement.clientWidth - 8 };
+    menu.style.top = `${Math.round(r.bottom + 6)}px`;
+    menu.style.right = `${Math.max(8, Math.round(document.documentElement.clientWidth - r.right))}px`;
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+}
+function closeEdMenu() {
+    document.getElementById('ed-menu').classList.remove('open');
+    if (_edMenuBtn) _edMenuBtn.setAttribute('aria-expanded', 'false');
+    _edMenuBtn = null;
+}
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (document.getElementById('ed-menu').classList.contains('open')) closeEdMenu();
+    else if (document.getElementById('cal-modal').classList.contains('open')) closeCalendar();
+});
+
+// "?" under the grid: the long how-to. "More ▾" in Build: the older fill tools.
+function edToggleHelp() {
+    const box = document.getElementById('ob-help'), btn = document.getElementById('ob-help-btn');
+    box.hidden = !box.hidden;
+    btn.classList.toggle('on', !box.hidden);
+    btn.setAttribute('aria-expanded', String(!box.hidden));
+}
+function edToggleMore() {
+    const box = document.getElementById('ob-more'), btn = document.getElementById('ob-more-btn');
+    box.hidden = !box.hidden;
+    btn.textContent = box.hidden ? 'More ▾' : 'More ▴';
+    btn.setAttribute('aria-expanded', String(!box.hidden));
 }
 
 async function selectCalendarDay(dateStr, hasBoard) {
@@ -1593,6 +1847,7 @@ async function selectCalendarDay(dateStr, hasBoard) {
         scheduleWordCount();
         showStatus(`New board for ${dateStr} — add letters and Save Board.`, 'info');
         renderSchedCalendar();
+        _edMarkClean();
     }
 }
 
@@ -1611,6 +1866,7 @@ async function _loadDailyBoardIntoEditor(dateStr) {
         scheduleWordCount();
         showStatus(`Loaded ${dateStr}. Edit and Save Board to update it.`, 'ok');
         renderSchedCalendar();
+        _edMarkClean();
     } catch(e) {
         showStatus(`Load failed: ${e.message}`, 'err');
     }
@@ -1627,6 +1883,7 @@ async function saveBoard() {
     }
     if (!db) { showStatus('Firebase not connected.', 'err'); return; }
     const btn = document.getElementById('save-btn');
+    const savedKey = _edBoardKey();   // the board as it is when Save is pressed
     btn.disabled = true;
     showStatus('Saving…', 'info');
     try {
@@ -1644,13 +1901,17 @@ async function saveBoard() {
         // again for this track. Saving over a date replaces (frees) its old one.
         const seedWord = _bbSeedForSave(cells);
         if (seedWord) payload.seedWord = seedWord;
+        _vwOutdated();   // Validate All's copy of this board is about to be out of date
         await db.ref(`${EBOARDS()}/${edSelectedDate}`).set(payload);
+        _vwOutdated();   // …and again, in case it was read while this was saving
         await db.ref(`${EDATES()}/${edSelectedDate}`).set(true);
         if (edAvailDates) edAvailDates[edSelectedDate] = true; // update local cache
         const today = _puzzleToday();
         if (edSelectedDate === today) await db.ref(ECONFIG()).set(payload);
         showStatus(`Saved ${edMini ? 'Mini ' : ''}board for ${edSelectedDate}!`, 'ok');
         renderSchedCalendar();
+        _updateSelectedDateLabel();
+        _edMarkClean(savedKey);
     } catch(e) {
         showStatus(`Save failed: ${e.message}`, 'err');
     }
@@ -1930,7 +2191,7 @@ async function _toggleWordAppr(word) {
     return !approved;
 }
 
-// ── Shared word rows (One-board Select Words + Batch Word review + popup) ───
+// ── Shared word rows (Validate This Puzzle's Words + Batch Word review + popup)
 // Sort: 'az' = A–Z, 'open' = words with no ✓/✕ first, then the rest, each A–Z.
 // The order is worked out when a list is drawn and stays put while you click
 // ✓/✕; flip the toggle (or reopen the list) to re-sort.
@@ -2235,12 +2496,19 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.getElementById('word-forms-modal').classList.contains('open')) closeWordForms();
 });
 
+let _edWsListsAtOpen = null;
 function openWordSelect() {
     if (!_edCurrentWords.length) { showStatus('No words yet — wait for word count to finish.', 'info'); return; }
     renderWordSelectList();
+    _edWsListsAtOpen = _edListsKey();
     document.getElementById('word-select-modal').classList.add('open');
 }
-function closeWordSelect() { document.getElementById('word-select-modal').classList.remove('open'); }
+function closeWordSelect() {
+    document.getElementById('word-select-modal').classList.remove('open');
+    // The ✓/✕ are already saved, but this board's stored word list only changes on Save.
+    if (_edWsListsAtOpen !== null && _edListsKey() !== _edWsListsAtOpen) _edListsDirty = true;
+    _edWsListsAtOpen = null;
+}
 
 function applyWordSelections() {
     updateWordCount(); // re-runs with red words excluded
@@ -2277,7 +2545,7 @@ const _VW_TRACKS = [
 // The puzzles are read once per page visit (Refresh reads them again).
 function openValidate() {
     document.getElementById('validate-modal').classList.add('open');
-    if (_vw && _vw.words) vwRender(); else if (!_vw) vwStart();
+    if (!_vw || _vw.stale) vwStart(); else if (_vw.words) vwRender();
 }
 function closeValidate() { document.getElementById('validate-modal').classList.remove('open'); }
 
@@ -2374,8 +2642,25 @@ function _vwSaveNote(text, cls) {
     if (s) { s.textContent = text; s.className = 'vw-save' + (cls ? ' ' + cls : ''); }
 }
 
+// A board is being saved or pushed from this page, so the copies read here are
+// out of date. Nothing is written from them again: the puzzles are read again
+// on the next ✓/✕, or the next time this list is opened (that read brings every
+// puzzle up to the current ✓/✕, so nothing is lost by dropping what was queued).
+function _vwOutdated() {
+    if (!_vw) return;
+    clearTimeout(_vw.timer);
+    _vw.dirty.clear();
+    _vw.stale = true;
+}
+function _vwReread() {
+    if (!_vw || !_vw.stale || !db || !edDict) return;
+    if (_vw.flushing) { clearTimeout(_vw.timer); _vw.timer = setTimeout(_vwReread, 300); return; }
+    vwStart();
+}
+
 // A ✓/✕ was clicked (in any list): recheck the puzzles that spell this word.
 function _vwWordChanged(word) {
+    if (_vw && _vw.stale) { _vwReread(); return; }
     if (!_vw || !_vw.words) return;
     for (const b of _vw.boards) if (b.found.has(word)) _vwCheck(b);
     _vwSummary();
@@ -2385,7 +2670,7 @@ function _vwWordChanged(word) {
 // Write every changed puzzle's word lists in one go.
 async function _vwFlush() {
     const vw = _vw;
-    if (!vw || vw.flushing) return;
+    if (!vw || vw.flushing || vw.stale) return;
     if (!vw.dirty.size) { if (!vw.updated.size && !vw.errors) _vwSaveNote('All these puzzles are up to date.', 'ok'); return; }
     vw.flushing = true;
     const boards = [...vw.dirty]; vw.dirty.clear();
@@ -2408,7 +2693,7 @@ async function _vwFlush() {
         vw.errors = 0;
         if (_vw === vw) _vwSaveNote(`Saved. ${vw.updated.size} puzzle${vw.updated.size === 1 ? '' : 's'} updated so far.`, 'ok');
     } catch (e) {
-        for (const b of boards) vw.dirty.add(b);   // try again on the next click
+        if (!vw.stale) for (const b of boards) vw.dirty.add(b);   // try again on the next click
         vw.errors++;
         if (_vw === vw) _vwSaveNote(`Couldn't save (${e.message}). It will try again on your next ✓ or ✕.`, 'err');
     }
@@ -2836,10 +3121,26 @@ function updateWordCount() {
     if (document.body.classList.contains('ed-unlocked')) _wfWarm();
 }
 
+// List ▾ in "This puzzle's words" shows / hides the list (closed by default, remembered).
+const ED_LIST_LS_KEY = 'G2_ed_wordlist';
+let _edListOpen = false;
+try { _edListOpen = localStorage.getItem(ED_LIST_LS_KEY) === '1'; } catch {}
+function edToggleWordList() {
+    _edListOpen = !_edListOpen;
+    try { localStorage.setItem(ED_LIST_LS_KEY, _edListOpen ? '1' : '0'); } catch {}
+    renderWordList();
+}
+function _edPaintListBtn() {
+    const b = document.getElementById('ob-list-btn');
+    if (!b) return;
+    b.textContent = _edListOpen ? 'List ▴' : 'List ▾';
+    b.setAttribute('aria-expanded', String(_edListOpen));
+}
+
 function renderWordList() {
     const container = document.getElementById('word-list-container');
-    const cb = document.getElementById('show-words-cb');
-    if (!cb?.checked) { container.style.display = 'none'; return; }
+    _edPaintListBtn();
+    if (!_edListOpen) { container.style.display = 'none'; return; }
     if (!_edCurrentWords.length) {
         container.innerHTML = '<div style="font-size:0.82rem;color:var(--text-muted)">No valid words yet</div>';
         container.style.display = '';
@@ -3465,7 +3766,6 @@ function bbLoadSettings() {
     const t = _bbTrack(), v = { ...BB_DEFAULTS[t], ...(_bbReadSettings()[t] || {}) };
     document.getElementById('bb-len').value = v.len;
     document.getElementById('bb-count').value = v.count;
-    document.getElementById('bb-track').textContent = edMini ? '· Mini' : '· Regular';
 }
 function bbSaveSettings() {
     const s = _bbReadSettings();
@@ -3650,6 +3950,9 @@ function _bbGetTrie() {
 
 function _bbButtons(enabled) {
     for (const id of ['bb-new-btn', 'bb-mix-btn', 'ed-back-btn']) { const b = document.getElementById(id); if (b) b.disabled = !enabled; }
+    // The search result lands on whatever board is open when it finishes, so the
+    // day and Regular | Mini can't change until it's done.
+    document.querySelectorAll('#ob-track button, #ob-date-btn').forEach(b => { b.disabled = !enabled; });
     if (enabled) _edRenderBackBtn();   // Back stays off when there's nothing to go back to
 }
 
@@ -3854,6 +4157,8 @@ function edBack() {
 }
 
 bbLoadSettings();
+_edPaintTrack();
+_edPaintListBtn();
 
 // ══ Batch: build many boards in one go ═════════════════════════════════════
 // One long page, top to bottom: 1 setup → 2 big words (fit checks) → 3 boards
@@ -4783,7 +5088,7 @@ function _btUpdateCardInfo(it, el) {
     });
 }
 
-// ── 4 · Word review: one combined "Select Words in This Puzzle" list ────────
+// ── 4 · Word review: one combined "Validate This Puzzle's Words" list ───────
 function btScheduleReview() { clearTimeout(_btReviewTimer); _btReviewTimer = setTimeout(btRenderReview, 300); }
 function btRenderReview() {
     clearTimeout(_btReviewTimer);
@@ -4808,7 +5113,7 @@ function _btReviewSummary() {
     $bt('bt-review-summary').textContent =
         `${words.length.toLocaleString()} words across ${_btReviewBoards} board${_btS(_btReviewBoards)} · ${ok} ✓ · ${x} ✕ · ${words.length - ok - x} not marked`;
 }
-// Rows come from wsMakeRow (shared with Select Words); each ✓/✕ recounts here.
+// Rows come from wsMakeRow (shared with Validate This Puzzle's Words); each ✓/✕ recounts here.
 function _btRescore(word) {
     for (const it of bt.items) if (it.found && it.found.has(word)) { _btScore(it); _btUpdateCardInfo(it); }
     if (bt.items.some(it => it.word === word)) _btUpdateWordRows();   // a ✕'d big word gets a warning
@@ -4924,6 +5229,9 @@ async function btPush() {
         const lines = [`Push ${okItems.length} ${_btTrackName(bt.track)} board${_btS(okItems.length)} to the calendar?`, '', _btDateRuns(targets)];
         if (targets.includes(today)) lines.push('', `${_btFmtDate(today)} is TODAY. That board goes live for players right away.`);
         if (past) lines.push('', `${past} of these day${_btS(past)} ${past > 1 ? 'are' : 'is'} in the past.`);
+        // One board reloads its open day after a push onto it, so an unsaved board there is lost.
+        if (_bbTrack() === bt.track && targets.includes(edSelectedDate) && _edIsDirty())
+            lines.push('', `${_btFmtDate(edSelectedDate)} is open in One board with a board you haven't saved. Pushing replaces it. To keep it, press Cancel and save it first.`);
         if (!confirm(lines.join('\n'))) { say(''); btRenderPush(); return; }
 
         const paths = _btPaths(bt.track), updates = {};
@@ -4935,8 +5243,10 @@ async function btPush() {
         });
         say(`Saving ${okItems.length} board${_btS(okItems.length)}…`, 'info');
         // One multi-path write: either every board lands or none do.
+        _vwOutdated();   // Validate All's copies are about to be out of date
         try { await db.ref().update(updates); }
         catch (e) { say(`Push failed, so nothing was saved: ${e.message}`, 'err'); return; }
+        _vwOutdated();   // …and again, in case they were read while this was saving
 
         const done = new Set(okItems.map(it => it.id));
         bt.items = bt.items.filter(it => !done.has(it.id));
@@ -4961,7 +5271,8 @@ try { if (localStorage.getItem(BT_VIEW_KEY) === 'batch') edSetView('batch'); } c
 // While any pop-up is on screen, the page behind it is frozen, so the mouse
 // wheel or a finger only ever scrolls the pop-up. It watches pop-ups appear and
 // disappear, so every way of opening or closing one is covered.
-// Pop-ups on this page: #word-select-modal, .ws-modal-shell
+// Pop-ups on this page: #word-select-modal, .ws-modal-shell (every other pop-up,
+// including the calendar #cal-modal and the ☰ menu #ed-menu, uses that class)
 (() => {
     const SEL = '#word-select-modal, .ws-modal-shell';
     const shown = el => el.isConnected && el.getClientRects().length > 0;

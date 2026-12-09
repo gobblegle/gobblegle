@@ -120,10 +120,10 @@
             padding: 5px 12px; border-radius: 8px; font-weight: 700;
             font-size: 0.95rem; cursor: pointer; font-family: inherit;
         }
-        /* Orange while its pop-up is open (the pop-up script sets .open). Hover colour
-           only where there is a real mouse: on phones a tap leaves "hover" stuck. */
+        /* Orange only while its pop-up is open (the pop-up script sets .open). No
+           hover colour: the mouse is still on the button after it closes the pop-up,
+           and a hover orange would look like the pop-up is still open. */
         .score-btn.open { background: var(--cell-border-active); color: #fff; }
-        @media (hover: hover) { .score-btn:hover { background: var(--cell-border-active); color: #fff; } }
         .word-popup {
             position: absolute; top: calc(100% + 6px); left: 0;
             background: var(--surface); border: 1px solid var(--border);
