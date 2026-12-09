@@ -277,9 +277,11 @@
         /* US flag slot in the related-words pop-up. Always the same width, flag or
            not, so the words stay lined up. */
         .ws-flag { flex: none; display: inline-block; width: 20px; height: 13px; border-radius: 2px; margin-right: 4px; }
-        .ws-flag.us { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 13'%3E%3Crect width='20' height='13' fill='%23fff'/%3E%3Cpath fill='%23b22234' d='M0 0h20v1H0zM0 2h20v1H0zM0 4h20v1H0zM0 6h20v1H0zM0 8h20v1H0zM0 10h20v1H0zM0 12h20v1H0z'/%3E%3Crect width='9' height='7' fill='%233c3b6e'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='1.8' cy='1.6' r='.55'/%3E%3Ccircle cx='4.5' cy='1.6' r='.55'/%3E%3Ccircle cx='7.2' cy='1.6' r='.55'/%3E%3Ccircle cx='3.15' cy='3.5' r='.55'/%3E%3Ccircle cx='5.85' cy='3.5' r='.55'/%3E%3Ccircle cx='1.8' cy='5.4' r='.55'/%3E%3Ccircle cx='4.5' cy='5.4' r='.55'/%3E%3Ccircle cx='7.2' cy='5.4' r='.55'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
+        /* United Nations flag = NOT an American spelling. American spellings show an empty slot of the same width. */
+        .ws-flag.un { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 13'%3E%3Crect width='20' height='13' fill='%234b92db'/%3E%3Cg fill='none' stroke='%23fff'%3E%3Ccircle cx='10' cy='6' r='2.6' stroke-width='.7'/%3E%3Ccircle cx='10' cy='6' r='1.2' stroke-width='.5'/%3E%3Cpath stroke-width='.5' d='M10 3.4v5.2M7.4 6h5.2'/%3E%3Cpath stroke-width='.9' stroke-linecap='round' d='M5.6 4.2a4.9 4.9 0 0 0 3.2 6.4M14.4 4.2a4.9 4.9 0 0 1-3.2 6.4'/%3E%3C/g%3E%3C/svg%3E") center / cover no-repeat; }
+        .word-chip.not-us::before { content: ''; display: inline-block; width: 17px; height: 11px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 13'%3E%3Crect width='20' height='13' fill='%234b92db'/%3E%3Cg fill='none' stroke='%23fff'%3E%3Ccircle cx='10' cy='6' r='2.6' stroke-width='.7'/%3E%3Ccircle cx='10' cy='6' r='1.2' stroke-width='.5'/%3E%3Cpath stroke-width='.5' d='M10 3.4v5.2M7.4 6h5.2'/%3E%3Cpath stroke-width='.9' stroke-linecap='round' d='M5.6 4.2a4.9 4.9 0 0 0 3.2 6.4M14.4 4.2a4.9 4.9 0 0 1-3.2 6.4'/%3E%3C/g%3E%3C/svg%3E") center / cover no-repeat; }
         .ws-footer-note .ws-flag { vertical-align: -2px; margin: 0 2px; }
-        #word-forms-modal .ws-col-labels span:first-child { padding-left: 30px; }   /* "Word" sits over the words, past the flag slot */
+        .ws-col-labels span:first-child { padding-left: 30px; }   /* "Word" sits over the words, past the flag slot */
         /* Definition pop-up (click a word in the related-words pop-up) */
         #define-modal { z-index: 1200; }
         .df-body { padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 12px; font-size: 0.86rem; line-height: 1.45; }
@@ -843,16 +845,6 @@
         </div>
     </div>
 
-    <div class="card ob-card">
-        <div class="ob-words-head">
-            <span class="ob-head">This puzzle's words · <span id="word-count">—</span></span>
-            <span class="ob-words-btns">
-                <button class="btn btn-sec btn-sm" onclick="openWordSelect()">Validate ✓ ✕</button>
-                <button class="btn btn-sec btn-sm" onclick="openPuzzleCustomize()">Customize</button>
-            </span>
-        </div>
-    </div>
-
     <!-- The board comes after the options, so the options don't move when its size changes -->
     <div class="card ob-card">
         <div class="table-wrap">
@@ -868,8 +860,15 @@
         <div class="hint" id="ob-help" hidden>Use the <b>+</b> buttons around the grid to insert a row or column at that spot, and <b>×</b> to delete one (up to 10 × 10). Leave cells blank to create gaps. Type <b>-</b> in a cell to block it: it's saved as a gap, and New Word, Mixup and Fill Random never put a letter there. All letter cells must be connected (including diagonals).</div>
     </div>
 
-    <!-- This puzzle's words, always listed, last on the page -->
+    <!-- This puzzle's words: count, Validate / Customize, then the list. Below the board, last on the page -->
     <div class="card ob-card">
+        <div class="ob-words-head">
+            <span class="ob-head">This puzzle's words · <span id="word-count">—</span></span>
+            <span class="ob-words-btns">
+                <button class="btn btn-sec btn-sm" onclick="openWordSelect()">Validate ✓ ✕</button>
+                <button class="btn btn-sec btn-sm" onclick="openPuzzleCustomize()">Customize</button>
+            </span>
+        </div>
         <div id="word-list-container"></div>
     </div>
 
@@ -1074,7 +1073,7 @@
         </div>
         <div class="ws-body" id="wf-body"></div>
         <div class="ws-footer">
-            <span class="ws-footer-note">Click a word for its definition. <span class="ws-flag us"></span> = American spelling; no flag = not an American spelling. Only words in your dictionary are shown. A combined list made from Paul Nation's BNC/COCA word family lists v1.3.0 (<a href="nation/README.txt" target="_blank" rel="noopener">source</a>) and the English Speller Database © Kevin Atkinson (<a href="esdb/Copyright.txt" target="_blank" rel="noopener">copyright</a>).</span>
+            <span class="ws-footer-note">Click a word for its definition. <span class="ws-flag un"></span> = not an American spelling. Only words in your dictionary are shown. A combined list made from Paul Nation's BNC/COCA word family lists v1.3.0 (<a href="nation/README.txt" target="_blank" rel="noopener">source</a>) and the English Speller Database © Kevin Atkinson (<a href="esdb/Copyright.txt" target="_blank" rel="noopener">copyright</a>).</span>
             <button class="btn" onclick="closeWordForms()">Done</button>
         </div>
     </div>
@@ -2344,7 +2343,27 @@ function wsPaintWord(word) {
 }
 // One word row: the word (click → its other forms), ✓ and ✕.
 // onChange(word) runs after each toggle (Batch uses it to recount boards).
-function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked = false, ctx = null, flag = false, define = false } = {}) {
+// Every word row starts with a same-width slot, so the words stay lined up. The
+// slot shows the United Nations flag when the word is NOT an American spelling,
+// and stays empty when it is.
+function wsFlagSlot(word) {
+    const fl = document.createElement('span');
+    fl.className = 'ws-flag'; fl.dataset.word = word;
+    _wsPaintFlag(fl);
+    return fl;
+}
+function _wsPaintFlag(fl) {
+    const un = !wfIsUS(fl.dataset.word);
+    fl.classList.toggle('un', un);
+    if (un) { fl.title = 'Not an American spelling'; fl.setAttribute('role', 'img'); fl.setAttribute('aria-label', 'Not an American spelling'); }
+    else { fl.removeAttribute('title'); fl.removeAttribute('role'); fl.removeAttribute('aria-label'); }
+}
+// Once the spelling data has loaded, lists drawn before it get their flags.
+function _wsPaintFlags() {
+    document.querySelectorAll('.ws-flag[data-word]').forEach(_wsPaintFlag);
+    document.querySelectorAll('.word-chip[data-word]').forEach(c => c.classList.toggle('not-us', !wfIsUS(c.dataset.word)));
+}
+function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked = false, ctx = null, define = false } = {}) {
     const row = document.createElement('div');
     row.className = 'ws-row' + (clicked ? ' wf-clicked' : '');
     row.dataset.word = word;
@@ -2376,13 +2395,7 @@ function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked
     gbtn.setAttribute('aria-label', `Approve ${word}`); rbtn.setAttribute('aria-label', `Exclude ${word}`);
     gbtn.onclick = () => { const p = wsToggle(word, 'appr'); if (onChange) onChange(word); return p; };
     rbtn.onclick = () => { const p = wsToggle(word, 'sel'); if (onChange) onChange(word); return p; };
-    if (flag) {
-        // Same-width slot on every row; the flag is drawn only for American spellings.
-        const fl = document.createElement('span'); fl.className = 'ws-flag';
-        if (wfIsUS(word)) { fl.classList.add('us'); fl.title = 'American spelling'; fl.setAttribute('role', 'img'); fl.setAttribute('aria-label', 'American spelling'); }
-        row.append(fl);
-    }
-    row.append(wspan);
+    row.append(wsFlagSlot(word), wspan);
     // "related" tag (lists only; the Forms popup is the related list itself).
     if (link) {
         const tag = document.createElement('span');
@@ -2538,7 +2551,7 @@ function _wfLoad() {
             const esdbFams = new Set([..._wfParse(esdb, edDict).values()].flat());
             _wfIndex = _wfCombine([...esdbFams, ..._wfParseNation(nation, edDict)]);
             // Lists drawn before this can now show "related" tags (and the Related list its words).
-            setTimeout(() => { _wsRepaintAll(); if (wsSort === 'fam') _wsRedrawLists(); }, 0);
+            setTimeout(() => { _wsRepaintAll(); _wsPaintFlags(); if (wsSort === 'fam') _wsRedrawLists(); }, 0);
             return _wfIndex;
         })
         .catch(e => { _wfLoading = null; throw e; });
@@ -2562,11 +2575,11 @@ async function openWordForms(word, onChange) {
     if (list.length < 2) {
         const note = document.createElement('div'); note.className = 'wf-empty';
         note.textContent = `${word} has no other forms in your dictionary.`;
-        body.append(note, wsMakeRow(word, { onChange: _wfOnChange, link: false, clicked: true, flag: true, define: true }));
+        body.append(note, wsMakeRow(word, { onChange: _wfOnChange, link: false, clicked: true, define: true }));
         return;
     }
     const frag = document.createDocumentFragment();
-    for (const w of list) frag.appendChild(wsMakeRow(w, { onChange: _wfOnChange, link: false, clicked: w === word, flag: true, define: true }));
+    for (const w of list) frag.appendChild(wsMakeRow(w, { onChange: _wfOnChange, link: false, clicked: w === word, define: true }));
     body.appendChild(frag);
     body.scrollTop = 0;
 }
@@ -2716,13 +2729,13 @@ function _dfSpelling(word, box) {
         if (s[k] === undefined || (k === 'Z' && s.B !== undefined && s.B === s.Z)) continue;
         where.push(name + (_DF_LEVEL[s[k]] ? ` (${_DF_LEVEL[s[k]]})` : ''));
     }
-    if (!where.length) { line('Spelled the same everywhere.').prepend(_dfFlag(), ' '); return; }
+    if (!where.length) { line('Spelled the same everywhere.'); return; }
     const first = line((s.u ? 'Also a word spelled the same everywhere. As a regional spelling: ' : '') + where.join(' · '));
-    if (wfIsUS(word)) first.prepend(_dfFlag(), ' ');
+    if (!wfIsUS(word)) first.prepend(_dfFlag(), ' ');
     const not = [['American', s.A], ['British', s.B !== undefined ? s.B : s.Z], ['Canadian', s.C], ['Australian', s.D]].filter(x => x[1] === undefined).map(x => x[0]);
     if (not.length && !s.u) line(`Not listed as a spelling in: ${not.join(', ')}.`, 'df-muted');
 }
-function _dfFlag() { const f = document.createElement('span'); f.className = 'ws-flag us'; f.title = 'American spelling'; return f; }
+function _dfFlag() { const f = document.createElement('span'); f.className = 'ws-flag un'; f.title = 'Not an American spelling'; return f; }
 async function openDefine(word) {
     _dfWord = word;
     const body = document.getElementById('df-body');
@@ -3013,6 +3026,7 @@ function renderDictEditList() {
     for (const word of _dictEditWords) {
         const row = document.createElement('div');
         row.className = 'ws-row';
+        row.appendChild(wsFlagSlot(word));
 
         const wspan = document.createElement('span');
         wspan.className = 'ws-word' + (_isCustomWord(word) ? ' is-custom' : '');
@@ -3133,6 +3147,7 @@ function renderPuzzleCustomList() {
         const custom = _isCustomWord(word);
         const row = document.createElement('div');
         row.className = 'ws-row';
+        row.appendChild(wsFlagSlot(word));
 
         const wspan = document.createElement('span');
         wspan.className = 'ws-word' + (custom ? ' is-custom' : '');
@@ -3412,6 +3427,7 @@ function renderWordList() {
             const c = document.createElement('span');
             c.className = 'word-chip wf-link' + (_isCustomWord(w) ? ' is-custom' : '');
             c.textContent = w; c.dataset.word = w;
+            if (!wfIsUS(w)) c.classList.add('not-us');
             c.tabIndex = 0; c.setAttribute('role', 'button'); c.title = `See the other forms of ${w}`;
             // Strike + mute anything not in the saved puzzle (excluded or removed here).
             if (!_isCustomWord(w) && !_edPuzzleHas(w)) {
