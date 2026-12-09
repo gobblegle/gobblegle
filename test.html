@@ -306,10 +306,49 @@
         }
         #test-banner a { color: #93c5fd; text-decoration: none; font-weight: 600; }
         #test-banner a:hover { text-decoration: underline; }
+        /* ── The word above the board ──
+           A found word (and the Linguist Bonus message) hops letter by letter; a
+           wrong word's message fades in. The word never spills out of its box:
+           the script at the end shrinks the letters to fit. */
+        .current-word { white-space: nowrap; overflow-x: clip; padding: 0 8px; }
+        .cw-hop { display: inline-block; white-space: pre; animation: cw-hop 0.42s cubic-bezier(.3,.7,.3,1) both; }
+        @keyframes cw-hop {
+            0%   { transform: none; }
+            40%  { transform: translateY(-0.16em) scale(1.12); }
+            75%  { transform: translateY(0.03em); }
+            100% { transform: none; }
+        }
+        .current-word.error.small { animation: cw-fade 0.35s ease-out; }
+        @keyframes cw-fade { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .cw-hop, .current-word.error.small { animation: none; } }
+
+        /* ── Definition pop-up: tap the word above the board after finding it ── */
+        .current-word.found, .current-word.already:not(.small), .current-word.bonus:not(.small) { cursor: pointer; }
+        .def-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.35);
+            z-index: 250; display: flex; align-items: center; justify-content: center; padding: 20px;
+        }
+        .def-card {
+            background: var(--surface); color: var(--text); border-radius: 16px; padding: 18px 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.25); width: 100%; max-width: 340px;
+            max-height: 70vh; display: flex; flex-direction: column; gap: 10px;
+        }
+        .def-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+        .def-title { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.08em; }
+        .def-body { overflow-y: auto; flex: 1; font-size: 0.92rem; line-height: 1.45; }
+        .def-body.muted { color: var(--text-muted); }
+        .def-note { font-weight: 700; margin-bottom: 4px; }
+        .def-pos { font-style: italic; font-weight: 700; color: var(--text-muted); margin-top: 8px; }
+        .def-pos:first-child { margin-top: 0; }
+        .def-list { margin: 2px 0 0; padding-left: 20px; }
+        .def-list li { margin: 3px 0; }
+        .def-credit { font-size: 0.7rem; color: var(--text-muted); flex-shrink: 0; }
+
         /* ── Pop-ups: the page behind never scrolls (see the pop-up script at the end) ── */
         html.modal-lock, html.modal-lock body { overflow: hidden; }
         html.modal-lock.modal-gutter { scrollbar-gutter: stable; }   /* no sideways jump when the scrollbar hides */
         #word-popup, #word-popup *,
+        #def-popup, #def-popup *,
         .player-modal-overlay, .player-modal-overlay *,
         .room-overlay, .room-overlay * { overscroll-behavior: contain; }
     </style>
@@ -1268,7 +1307,31 @@ function startSelection(r, c) {
 function handleHover(r, c) {
     const last = currentPath[currentPath.length-1];
     if (last.r===r && last.c===c) return;
+    if (currentPath.length >= MAX_PATH) return;   // a swipe stops growing at 20 letters
     if (Math.abs(last.r-r)<=1 && Math.abs(last.c-c)<=1) { currentPath.push({r,c}); updatePathUI(); }
+}
+
+const MAX_PATH = 20;   // most letters one swipe can hold
+
+// The text now in the preview hops letter by letter (a small wave, left to
+// right). Returns how long the wave takes, in ms.
+function previewHop(p) {
+    const text = p.textContent, step = Math.min(30, 300 / Math.max(text.length, 1));
+    p.textContent = '';
+    [...text].forEach((ch, i) => {
+        const s = document.createElement('span');
+        s.className = 'cw-hop'; s.textContent = ch;
+        s.style.animationDelay = `${Math.round(i * step)}ms`;
+        p.appendChild(s);
+    });
+    return Math.round((text.length - 1) * step) + 450;
+}
+// A newly found word: hop, then dim to its resting look.
+function previewFound(p) {
+    p._fadeTimer = setTimeout(() => {
+        p.classList.add('settling');
+        requestAnimationFrame(() => { p.style.opacity = '0.5'; });
+    }, previewHop(p));
 }
 
 function endSelection() {
@@ -1294,8 +1357,8 @@ function endSelection() {
                 myWords.add(word);
                 roomMode ? updateRoomScoreUI() : (saveProgress(), updateScoreUI());
                 updateTileHints();
-                preview.classList.add('found','settling');
-                requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
+                preview.classList.add('found');
+                previewFound(preview);
             } else {
                 preview.textContent = 'Already found';
                 preview.classList.add('already','small');
@@ -1316,6 +1379,7 @@ function endSelection() {
             }
             preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
             preview.classList.add('bonus','small');
+            if (!alreadyBonus) previewHop(preview);
             preview._fadeTimer = setTimeout(() => {
                 preview.textContent = word;
                 preview.classList.remove('small');
@@ -2298,14 +2362,173 @@ function showPanel(panel) {
     }
 }
 </script>
+<!-- Definition pop-up: tap the word above the board after finding it -->
+<div id="def-popup" class="def-overlay" style="display:none" onclick="if (event.target === this) closeDefPopup()">
+    <div class="def-card" role="dialog" aria-modal="true" aria-labelledby="def-title">
+        <div class="def-head">
+            <div class="def-title" id="def-title"></div>
+            <button class="btn btn-outline btn-sm" onclick="closeDefPopup()" aria-label="Close">✕</button>
+        </div>
+        <div class="def-body" id="def-body"></div>
+        <div class="def-credit">Definitions from Wiktionary</div>
+    </div>
+</div>
+<script>
+// ── Live definitions ────────────────────────────────────────────────────────
+// Looked up when a word is tapped; nothing is stored with the puzzles. Tried in
+// order: the Free Dictionary API (dictionaryapi.dev), then Wiktionary's own
+// definition endpoint. Both serve Wiktionary text (CC BY-SA); see credits.txt.
+// Each word is fetched once per page visit.
+const _defCache = new Map();
+// "plural of tarn", "simple past of run": follow it to the base word's meaning.
+const _DEF_FORM = /^(?:plural|simple past|past participle|present participle|third-person|comparative|superlative|alternative|inflection|gerund)\b[^.;]{0,80}? of ([a-z]+)\.?$/i;
+// Senses the dictionary itself labels as rude are left out.
+const _DEF_RUDE = /^\([^)]*\b(?:vulgar|offensive|derogatory|pejorative|slur|obscene)\b[^)]*\)/i;
+async function _defFetch(url) {
+    const r = await fetch(url);
+    if (r.status === 404) return null;            // the word isn't in that dictionary
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+}
+// Each source returns [{ pos, defs: [text, …] }], or null when it doesn't have the word.
+async function _defFreeDict(w) {
+    const j = await _defFetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    if (!Array.isArray(j)) return null;
+    const out = [];
+    for (const e of j) for (const m of (e && e.meanings) || []) {
+        const defs = (m.definitions || []).map(d => String((d && d.definition) || '').trim()).filter(Boolean);
+        if (defs.length) out.push({ pos: String(m.partOfSpeech || ''), defs });
+    }
+    return out.length ? out : null;
+}
+async function _defWiktionary(w) {
+    const j = await _defFetch('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(w));
+    const en = j && j.en;
+    if (!Array.isArray(en)) return null;
+    // Its definitions arrive as HTML: keep the words only (parsed inertly, never added to the page).
+    const text = html => {
+        const d = new DOMParser().parseFromString(String(html || ''), 'text/html');
+        d.querySelectorAll('style, script, sup').forEach(n => n.remove());
+        return d.body.textContent.replace(/\s+/g, ' ').trim();
+    };
+    const out = [];
+    for (const e of en) {
+        const defs = (e.definitions || []).map(d => text(d && d.definition)).filter(Boolean);
+        if (defs.length) out.push({ pos: String(e.partOfSpeech || ''), defs });
+    }
+    return out.length ? out : null;
+}
+// → { word, note, senses: [{ pos, defs }] }. senses is empty when no dictionary has
+// the word; note is set ("plural of tarn") when the meaning shown is the base word's.
+// Throws only when no dictionary could be reached.
+async function defLookup(word, hop = 0) {
+    const w = word.toLowerCase();
+    if (_defCache.has(w)) return _defCache.get(w);
+    let found = null, answered = false, err = null;
+    for (const src of [_defFreeDict, _defWiktionary]) {
+        try { found = await src(w); answered = true; } catch (e) { err = e; }
+        if (found) break;
+    }
+    if (!found && !answered) throw err || new Error('no dictionary reached');
+    const senses = [];
+    for (const s of found || []) {
+        const defs = s.defs.filter(d => !_DEF_RUDE.test(d));
+        if (!defs.length) continue;
+        const pos = s.pos.toLowerCase();
+        let m = senses.find(x => x.pos === pos);
+        if (!m) senses.push(m = { pos, defs: [] });
+        for (const d of defs) if (!m.defs.includes(d)) m.defs.push(d);
+    }
+    let res = { word: word.toUpperCase(), note: null, senses };
+    const all = senses.flatMap(s => s.defs);
+    const form = all.length && all.length <= 2 ? _DEF_FORM.exec(all[0]) : null;
+    if (form && hop === 0 && form[1].toLowerCase() !== w) {
+        try {
+            const base = await defLookup(form[1], 1);
+            if (base.senses.length) res = { word: res.word, note: all[0].replace(/\.$/, ''), senses: base.senses };
+        } catch {}
+    }
+    _defCache.set(w, res);
+    return res;
+}
+// Draws a lookup result into box: at most maxPos kinds of word, maxDefs meanings each.
+function defRender(box, res, maxPos, maxDefs) {
+    box.textContent = '';
+    if (!res.senses.length) { box.textContent = `No definition found for ${res.word}.`; return; }
+    if (res.note) {
+        const n = document.createElement('div'); n.className = 'def-note';
+        n.textContent = `${res.word}: ${res.note}`;
+        box.appendChild(n);
+    }
+    for (const s of res.senses.slice(0, maxPos)) {
+        if (s.pos) { const p = document.createElement('div'); p.className = 'def-pos'; p.textContent = s.pos; box.appendChild(p); }
+        const ol = document.createElement('ol'); ol.className = 'def-list';
+        for (const d of s.defs.slice(0, maxDefs)) { const li = document.createElement('li'); li.textContent = d; ol.appendChild(li); }
+        box.appendChild(ol);
+    }
+}
+
+// ── Definition pop-up ───────────────────────────────────────────────────────
+// After a word is found (one that counts, or a Linguist Bonus), it stays shown
+// above the board; tapping it there opens its definition.
+let _defOpenWord = null;
+async function openDefPopup(word) {
+    _defOpenWord = word;
+    const body = document.getElementById('def-body');
+    document.getElementById('def-title').textContent = word;
+    body.className = 'def-body muted'; body.textContent = 'Looking it up…';
+    document.getElementById('def-popup').style.display = '';
+    try {
+        const res = await defLookup(word);
+        if (_defOpenWord !== word) return;
+        body.className = 'def-body' + (res.senses.length ? '' : ' muted');
+        defRender(body, res, 3, 3);
+        body.scrollTop = 0;
+    } catch {
+        if (_defOpenWord === word) body.textContent = "Couldn't reach the dictionary. Check your connection and try again.";
+    }
+}
+function closeDefPopup() {
+    _defOpenWord = null;
+    document.getElementById('def-popup').style.display = 'none';
+}
+document.getElementById('word-preview').addEventListener('click', e => {
+    const p = e.currentTarget, w = p.textContent.trim();
+    // Only a found word: green, "already found", or a Linguist Bonus, once the word itself is showing.
+    if (!(p.classList.contains('found') || p.classList.contains('already') || p.classList.contains('bonus'))) return;
+    if (p.classList.contains('small') || !/^[A-Z]{4,}$/.test(w)) return;
+    openDefPopup(w);
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('def-popup').style.display !== 'none') closeDefPopup();
+});
+
+// ── The word above the board never spills out of its box ────────────────────
+// Whenever its text changes, the letters shrink just enough to fit the width.
+(() => {
+    const p = document.getElementById('word-preview');
+    const fit = () => {
+        p.style.fontSize = '';
+        if (!p.firstChild) return;
+        const cs = getComputedStyle(p);
+        const room = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        let w;
+        if (p.children.length) w = [...p.children].reduce((a, c) => a + c.offsetWidth, 0);   // hopping letters: sizes without the hop
+        else { const r = document.createRange(); r.selectNodeContents(p); w = r.getBoundingClientRect().width; }
+        if (room > 0 && w > room) p.style.fontSize = Math.max(10, Math.floor(parseFloat(cs.fontSize) * room / w * 10) / 10) + 'px';
+    };
+    new MutationObserver(fit).observe(p, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    addEventListener('resize', fit);
+})();
+</script>
 <script>
 // ── Pop-ups: the page behind never scrolls ─────────────────────────────────
 // While any pop-up is on screen, the page behind it is frozen, so the mouse
 // wheel or a finger only ever scrolls the pop-up. It watches pop-ups appear and
 // disappear, so every way of opening or closing one is covered.
-// Pop-ups on this page: #word-popup, .player-modal-overlay, .room-overlay
+// Pop-ups on this page: #word-popup, #def-popup, .player-modal-overlay, .room-overlay
 (() => {
-    const SEL = '#word-popup, .player-modal-overlay, .room-overlay';
+    const SEL = '#word-popup, #def-popup, .player-modal-overlay, .room-overlay';
     const shown = el => el.isConnected && el.getClientRects().length > 0;
     const check = () => {
         const root = document.documentElement;

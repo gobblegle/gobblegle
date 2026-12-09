@@ -167,11 +167,8 @@
         }
         .gh-saved-indicator.visible { display: inline-block; }
 
-        /* Sits inside the "This puzzle's words" card, under its buttons. */
-        #word-list-container {
-            border-top: 1px solid var(--border); padding-top: 10px;
-            display: flex; flex-direction: column; gap: 10px;
-        }
+        /* This puzzle's words: its own card, last on the One-board page. */
+        #word-list-container { display: flex; flex-direction: column; gap: 10px; }
         .word-chips { display: flex; flex-wrap: wrap; gap: 4px 10px; }
         .word-chip  { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text); }
         /* Click a word → its "Forms of" popup. */
@@ -253,7 +250,7 @@
         .ws-btn-blue { border-color: #bfdbfe; color: #bfdbfe; }
         .ws-btn-blue.active { border-color: #2563eb; background: #2563eb; color: #fff; }
 
-        /* Sort toggle above the word lists (A–Z / Unchecked first) */
+        /* List choice above the word lists (A–Z / Unchecked first / Related) */
         .ws-sortbar {
             display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
             padding: 8px 18px; border-bottom: 1px solid var(--border);
@@ -277,6 +274,23 @@
         .ws-row.wf-clicked { background: var(--bg); }
         .ws-row.wf-clicked .ws-word { color: var(--primary); }
         .wf-empty { padding: 16px 18px; font-size: 0.85rem; color: var(--text-muted); }
+        /* US flag slot in the related-words pop-up. Always the same width, flag or
+           not, so the words stay lined up. */
+        .ws-flag { flex: none; display: inline-block; width: 20px; height: 13px; border-radius: 2px; margin-right: 4px; }
+        .ws-flag.us { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 13'%3E%3Crect width='20' height='13' fill='%23fff'/%3E%3Cpath fill='%23b22234' d='M0 0h20v1H0zM0 2h20v1H0zM0 4h20v1H0zM0 6h20v1H0zM0 8h20v1H0zM0 10h20v1H0zM0 12h20v1H0z'/%3E%3Crect width='9' height='7' fill='%233c3b6e'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='1.8' cy='1.6' r='.55'/%3E%3Ccircle cx='4.5' cy='1.6' r='.55'/%3E%3Ccircle cx='7.2' cy='1.6' r='.55'/%3E%3Ccircle cx='3.15' cy='3.5' r='.55'/%3E%3Ccircle cx='5.85' cy='3.5' r='.55'/%3E%3Ccircle cx='1.8' cy='5.4' r='.55'/%3E%3Ccircle cx='4.5' cy='5.4' r='.55'/%3E%3Ccircle cx='7.2' cy='5.4' r='.55'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
+        .ws-footer-note .ws-flag { vertical-align: -2px; margin: 0 2px; }
+        #word-forms-modal .ws-col-labels span:first-child { padding-left: 30px; }   /* "Word" sits over the words, past the flag slot */
+        /* Definition pop-up (click a word in the related-words pop-up) */
+        #define-modal { z-index: 1200; }
+        .df-body { padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 12px; font-size: 0.86rem; line-height: 1.45; }
+        .df-sec-title { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 3px; }
+        .df-muted { color: var(--text-muted); }
+        .df-body .ws-flag { vertical-align: -2px; }
+        .def-note { font-weight: 700; margin-bottom: 4px; }
+        .def-pos { font-style: italic; font-weight: 700; color: var(--text-muted); margin-top: 8px; }
+        .def-pos:first-child { margin-top: 0; }
+        .def-list { margin: 2px 0 0; padding-left: 20px; }
+        .def-list li { margin: 2px 0; }
         .ws-footer-note a { color: inherit; }
 
         /* "related" tag: some word in this word's Forms list still needs a ✓ (or ✕) */
@@ -388,7 +402,6 @@
         /* Thin line under the grid: size · status · ? */
         .ob-line { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 10px; min-height: 30px; }
         .ob-line .grid-size { grid-column: 1; font-size: 0.82rem; }
-        .ob-line .status { grid-column: 2; padding: 5px 9px; font-size: 0.78rem; }
         .ob-line .ob-q { grid-column: 3; }
         .ob-q {
             width: 30px; height: 30px; padding: 0; border-radius: 50%;
@@ -410,7 +423,9 @@
         .ob-btns3 { display: flex; gap: 8px; }
         .ob-btns3 .btn { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; }
         .field-input.ob-num { width: 66px; padding: 7px 8px; }
-        .ob-more-btn { margin-left: auto; }
+        /* Generate Random | Fill Random | Clear: each as wide as its label needs */
+        .ob-btns-fit { display: flex; gap: 8px; }
+        .ob-btns-fit .btn { flex: 1 1 auto; min-width: 0; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
         /* This puzzle's words */
         .ob-words-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
         .ob-words-head .ob-head { flex: 1 1 auto; }
@@ -423,9 +438,10 @@
             box-shadow: 0 -2px 10px rgba(0,0,0,0.06);
             padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
         }
+        .ob-bar .status { max-width: 508px; margin: 0 auto 8px; padding: 5px 9px; font-size: 0.78rem; }
         .ob-bar-in { max-width: 508px; margin: 0 auto; display: flex; gap: 10px; }
         .ob-bar-in .btn { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 8px 10px; line-height: 1.2; }
-        body.ed-unlocked:not(.batch-view) .page { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+        body.ed-unlocked:not(.batch-view) .page { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }   /* bar + a message of up to three lines */
 
         /* ☰ menu (a pop-up, so it shares .ws-modal-shell: hidden until .open, page behind frozen) */
         .ws-modal-shell.ed-menu-shell { background: rgba(0,0,0,0.18); }
@@ -613,9 +629,9 @@
             .ob-top .bt-seg button { padding: 8px 11px; }
             .ob-date { padding: 0 8px; white-space: normal; line-height: 1.15; }   /* a long day wraps instead of hiding saved/empty */
             .ob-card { padding: 10px 12px; gap: 8px; }
+            .ws-sort-hint { flex-basis: 100%; text-align: left; }   /* three list choices fill the row: the hint gets its own line */
             #editor-table td { padding: 2px; }
             #editor-table input { width: 44px; height: 44px; }
-            .ob-line .status { grid-column: 1 / -1; grid-row: 2; }
             .ob-words-btns { flex: 1 1 100%; }
             .ob-words-btns .btn { flex: 1 1 0; min-width: 0; }
             .ob-bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
@@ -796,21 +812,6 @@
         <button type="button" class="ob-icon-btn" onclick="openEdMenu(this)" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false">☰</button>
     </div>
 
-    <div class="card ob-card">
-        <div class="table-wrap">
-            <div class="grid-frame">
-                <table class="editor-table" id="editor-table"></table>
-                <div class="grid-ctrls" id="grid-ctrls"></div>
-            </div>
-        </div>
-        <div class="ob-line">
-            <span class="grid-size">Size: <b id="ed-size">5 rows × 5 columns</b></span>
-            <div class="status" id="status"></div>
-            <button type="button" class="ob-q" id="ob-help-btn" onclick="edToggleHelp()" title="How the grid works" aria-label="How the grid works" aria-expanded="false" aria-controls="ob-help">?</button>
-        </div>
-        <div class="hint" id="ob-help" hidden>Use the <b>+</b> buttons around the grid to insert a row or column at that spot, and <b>×</b> to delete one (up to 10 × 10). Leave cells blank to create gaps. Type <b>-</b> in a cell to block it: it's saved as a gap, and New Word, Mixup and Fill Random never put a letter there. All letter cells must be connected (including diagonals).</div>
-    </div>
-
     <!-- Build: one long "big word" packed compactly, rest filled to a word-count range -->
     <div class="card ob-card">
         <div class="ob-row ob-bigword">
@@ -834,9 +835,8 @@
             <label class="ob-lbl" title="Word count range, e.g. 35-60">Words
                 <input type="text" id="bb-count" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="bbSaveSettings()">
             </label>
-            <button type="button" class="btn btn-sec btn-sm ob-more-btn" id="ob-more-btn" onclick="edToggleMore()" aria-expanded="false" aria-controls="ob-more">More ▾</button>
         </div>
-        <div class="ob-btns3" id="ob-more" hidden>
+        <div class="ob-btns-fit">
             <button class="btn btn-sec btn-sm" onclick="generateRandom()">Generate Random</button>
             <button class="btn btn-sec btn-sm" onclick="fillRandom()">Fill Random</button>
             <button class="btn btn-sec btn-sm" onclick="clearAll()">Clear</button>
@@ -849,14 +849,34 @@
             <span class="ob-words-btns">
                 <button class="btn btn-sec btn-sm" onclick="openWordSelect()">Validate ✓ ✕</button>
                 <button class="btn btn-sec btn-sm" onclick="openPuzzleCustomize()">Customize</button>
-                <button class="btn btn-sec btn-sm" id="ob-list-btn" onclick="edToggleWordList()" aria-expanded="false" aria-controls="word-list-container">List ▾</button>
             </span>
         </div>
-        <div id="word-list-container" style="display:none;"></div>
+    </div>
+
+    <!-- The board comes after the options, so the options don't move when its size changes -->
+    <div class="card ob-card">
+        <div class="table-wrap">
+            <div class="grid-frame">
+                <table class="editor-table" id="editor-table"></table>
+                <div class="grid-ctrls" id="grid-ctrls"></div>
+            </div>
+        </div>
+        <div class="ob-line">
+            <span class="grid-size">Size: <b id="ed-size">5 rows × 5 columns</b></span>
+            <button type="button" class="ob-q" id="ob-help-btn" onclick="edToggleHelp()" title="How the grid works" aria-label="How the grid works" aria-expanded="false" aria-controls="ob-help">?</button>
+        </div>
+        <div class="hint" id="ob-help" hidden>Use the <b>+</b> buttons around the grid to insert a row or column at that spot, and <b>×</b> to delete one (up to 10 × 10). Leave cells blank to create gaps. Type <b>-</b> in a cell to block it: it's saved as a gap, and New Word, Mixup and Fill Random never put a letter there. All letter cells must be connected (including diagonals).</div>
+    </div>
+
+    <!-- This puzzle's words, always listed, last on the page -->
+    <div class="card ob-card">
+        <div id="word-list-container"></div>
     </div>
 
     <!-- Test | Save, pinned to the bottom of the screen -->
     <div class="ob-bar">
+        <!-- Messages show here, so they are always in view and nothing above moves when they change -->
+        <div class="status" id="status"></div>
         <div class="ob-bar-in">
             <button class="btn btn-sec" onclick="testBoard()">Test</button>
             <button class="btn" id="save-btn" onclick="saveBoard()">Save</button>
@@ -919,6 +939,7 @@
                     <span class="ws-sort">
                         <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
                         <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
+                        <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Only the words wearing the related tag">Related</button>
                     </span>
                     <span class="ws-sort-hint">Click a word to see its other forms</span>
                     <span class="ws-fambar">
@@ -970,6 +991,7 @@
             <span class="ws-sort">
                 <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
                 <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
+                <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Only the words wearing the related tag">Related</button>
             </span>
             <span class="ws-sort-hint">Click a word to see its other forms</span>
             <span class="ws-fambar">
@@ -1013,6 +1035,7 @@
                 <span class="ws-sort">
                     <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
                     <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
+                    <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Only the words wearing the related tag">Related</button>
                 </span>
                 <span class="ws-sort-hint">Click a word to see its other forms</span>
                 <span class="ws-fambar">
@@ -1051,8 +1074,23 @@
         </div>
         <div class="ws-body" id="wf-body"></div>
         <div class="ws-footer">
-            <span class="ws-footer-note">Only words in your dictionary are shown. A combined list made from Paul Nation's BNC/COCA word family lists v1.3.0 (<a href="nation/README.txt" target="_blank" rel="noopener">source</a>) and the English Speller Database © Kevin Atkinson (<a href="esdb/Copyright.txt" target="_blank" rel="noopener">copyright</a>).</span>
+            <span class="ws-footer-note">Click a word for its definition. <span class="ws-flag us"></span> = American spelling; no flag = not an American spelling. Only words in your dictionary are shown. A combined list made from Paul Nation's BNC/COCA word family lists v1.3.0 (<a href="nation/README.txt" target="_blank" rel="noopener">source</a>) and the English Speller Database © Kevin Atkinson (<a href="esdb/Copyright.txt" target="_blank" rel="noopener">copyright</a>).</span>
             <button class="btn" onclick="closeWordForms()">Done</button>
+        </div>
+    </div>
+</div>
+
+<!-- Definition popup: click a word in the related-words popup -->
+<div id="define-modal" class="ws-modal-shell" onclick="if (event.target === this) closeDefine()">
+    <div class="ws-panel">
+        <div class="ws-header">
+            <span id="df-title"></span>
+            <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeDefine()">✕</button>
+        </div>
+        <div class="ws-body df-body" id="df-body"></div>
+        <div class="ws-footer">
+            <span class="ws-footer-note">Definitions are looked up live (Wiktionary text, CC BY-SA). Spelling: ESDB. How common: Nation's lists, Google Books, ESDB.</span>
+            <button class="btn" onclick="closeDefine()">Done</button>
         </div>
     </div>
 </div>
@@ -1825,12 +1863,6 @@ function edToggleHelp() {
     btn.classList.toggle('on', !box.hidden);
     btn.setAttribute('aria-expanded', String(!box.hidden));
 }
-function edToggleMore() {
-    const box = document.getElementById('ob-more'), btn = document.getElementById('ob-more-btn');
-    box.hidden = !box.hidden;
-    btn.textContent = box.hidden ? 'More ▾' : 'More ▴';
-    btn.setAttribute('aria-expanded', String(!box.hidden));
-}
 
 async function selectCalendarDay(dateStr, hasBoard) {
     edSelectedDate = dateStr;
@@ -2196,11 +2228,12 @@ async function _toggleWordAppr(word) {
 // The order is worked out when a list is drawn and stays put while you click
 // ✓/✕; flip the toggle (or reopen the list) to re-sort.
 const WS_SORT_LS_KEY = 'G2_ws_sort';
-let wsSort = 'az';
-try { if (localStorage.getItem(WS_SORT_LS_KEY) === 'open') wsSort = 'open'; } catch {}
+let wsSort = 'az';   // 'az' | 'open' (unchecked first) | 'fam' (only words wearing the "related" tag)
+try { const v = localStorage.getItem(WS_SORT_LS_KEY); if (v === 'open' || v === 'fam') wsSort = v; } catch {}
 
 function wsSortWords(words) {
     const az = (a, b) => a.localeCompare(b);
+    if (wsSort === 'fam') return words.filter(w => _wsFamPending(w)).sort(az);
     if (wsSort !== 'open') return words.slice().sort(az);
     const marked = w => (edWordApprovals.has(w) || edWordSelections.has(w)) ? 1 : 0;
     return words.slice().sort((a, b) => marked(a) - marked(b) || az(a, b));
@@ -2209,12 +2242,22 @@ function _wsPaintSortButtons() {
     document.querySelectorAll('.ws-sort button').forEach(b => b.classList.toggle('on', b.dataset.sort === wsSort));
 }
 function wsSetSort(mode) {
-    wsSort = mode === 'open' ? 'open' : 'az';
+    wsSort = mode === 'open' || mode === 'fam' ? mode : 'az';
     try { localStorage.setItem(WS_SORT_LS_KEY, wsSort); } catch {}
+    _wsRedrawLists();
+}
+function _wsRedrawLists() {
     _wsPaintSortButtons();
     if (document.getElementById('word-select-modal').classList.contains('open')) renderWordSelectList();
     if (bt) btRenderReview();
     if (_vw && _vw.words) vwRender();
+}
+// "Related" shows only tagged words, so an empty list needs a line saying why.
+function _wsRelatedNote(body) {
+    if (wsSort !== 'fam' || body.querySelector('.ws-row')) return;
+    const note = document.createElement('div'); note.className = 'wf-empty';
+    note.textContent = _wfIndex ? 'No words here have the related tag right now.' : 'Reading the word lists (the first time takes a few seconds)…';
+    body.appendChild(note);
 }
 
 // ✓ and ✕ are exclusive. The sets flip right away (Firebase saves follow), so
@@ -2254,6 +2297,7 @@ function wsSetFamMode(mode) {
     try { localStorage.setItem(WS_FAM_LS_KEY, wsFamMode); } catch {}
     _wsPaintFamButtons();
     _wsRepaintAll();
+    if (wsSort === 'fam') _wsRedrawLists();   // which words wear the tag just changed
 }
 function _wsPaintFam(row) {
     const tag = row.querySelector('.ws-fam');
@@ -2300,7 +2344,7 @@ function wsPaintWord(word) {
 }
 // One word row: the word (click → its other forms), ✓ and ✕.
 // onChange(word) runs after each toggle (Batch uses it to recount boards).
-function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked = false, ctx = null } = {}) {
+function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked = false, ctx = null, flag = false, define = false } = {}) {
     const row = document.createElement('div');
     row.className = 'ws-row' + (clicked ? ' wf-clicked' : '');
     row.dataset.word = word;
@@ -2318,6 +2362,13 @@ function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked
         wspan.title = `See the other forms of ${word}`;
         wspan.onclick = () => openWordForms(word, onChange);
         wspan.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openWordForms(word, onChange); } };
+    } else if (define) {
+        // Related-words pop-up: a click shows the word's definition.
+        wspan.classList.add('ws-link');
+        wspan.tabIndex = 0; wspan.setAttribute('role', 'button');
+        wspan.title = `See what ${word} means`;
+        wspan.onclick = () => openDefine(word);
+        wspan.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDefine(word); } };
     }
     const gbtn = document.createElement('button'), rbtn = document.createElement('button');
     gbtn.className = 'ws-btn ws-btn-green'; rbtn.className = 'ws-btn ws-btn-red';
@@ -2325,6 +2376,12 @@ function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked
     gbtn.setAttribute('aria-label', `Approve ${word}`); rbtn.setAttribute('aria-label', `Exclude ${word}`);
     gbtn.onclick = () => { const p = wsToggle(word, 'appr'); if (onChange) onChange(word); return p; };
     rbtn.onclick = () => { const p = wsToggle(word, 'sel'); if (onChange) onChange(word); return p; };
+    if (flag) {
+        // Same-width slot on every row; the flag is drawn only for American spellings.
+        const fl = document.createElement('span'); fl.className = 'ws-flag';
+        if (wfIsUS(word)) { fl.classList.add('us'); fl.title = 'American spelling'; fl.setAttribute('role', 'img'); fl.setAttribute('aria-label', 'American spelling'); }
+        row.append(fl);
+    }
     row.append(wspan);
     // "related" tag (lists only; the Forms popup is the related list itself).
     if (link) {
@@ -2361,14 +2418,42 @@ function wsMakeRow(word, { custom = false, onChange = null, link = true, clicked
 // where LEMMA "-" repeats the group's word and FORMS look like
 // "pandas, panda's" or "(cacti | ~: cactus | ~: cactuses)".
 const _WF_VARIANT = String.raw`(?:\+|[ABZCD_][.=?v~V@x-]?(?: [ABZCD_][.=?v~V@x-]?)*(?: \{\d+\})?)`;
-const _WF_LINE = new RegExp(String.raw`^(?:${_WF_VARIANT}: )?(.+?)(?: <[^>]*>)?(?: \{[^}]*\})?(?: \([^)|]*\))?(?:: (.*))?$`);
+const _WF_LINE = new RegExp(String.raw`^(?:(${_WF_VARIANT}): )?(.+?)(?: <[^>]*>)?(?: \{[^}]*\})?(?: \([^)|]*\))?(?:: (.*))?$`);
 let _wfIndex = null, _wfLoading = null, _wfWord = null, _wfOnChange = null;
+// Read from the same two data sets, for the US flag and the definition pop-up:
+let _wfSpell = new Map();   // WORD → { u: true when not tied to a region, A/B/Z/C/D: variant level there }
+let _wfSize  = new Map();   // WORD → smallest ESDB size it's listed at (35 everyday … 85 rare)
+let _wfBand  = new Map();   // WORD → Nation list number (1 = the most common thousand families … 30)
+// ESDB spelling codes: A American, B British, Z British -ize (Oxford), C Canadian,
+// D Australian. After a code, a variant level; in order from "the normal spelling":
+const _WF_LEVELS = ['', '.', '=', '?', 'v', '~', 'V', '@', '-', 'x'];   // v common · ~ variant · V less common · @ archaic · - uncommon · x misspelling
+function _wfNoteSpelling(W, spec, codes) {
+    let rec = _wfSpell.get(W); if (!rec) _wfSpell.set(W, rec = {});
+    const t = {};
+    if (spec) for (const tok of spec.split(' ')) { const m = /^([ABZCD])([.=?v~V@x-]?)$/.exec(tok); if (m) t[m[1]] = m[2]; }
+    if (!Object.keys(t).length) { rec.u = true; return; }   // no code, "_" (other) or a bare level: not a regional spelling
+    // ESDB README: in a group with no Z line, B implies Z; with no C, Z implies C; with no D, B implies D.
+    if (t.B !== undefined && t.Z === undefined && !codes.has('Z')) t.Z = t.B;
+    if (t.Z !== undefined && t.C === undefined && !codes.has('C')) t.C = t.Z;
+    if (t.B !== undefined && t.D === undefined && !codes.has('D')) t.D = t.B;
+    for (const k in t) if (rec[k] === undefined || _WF_LEVELS.indexOf(t[k]) < _WF_LEVELS.indexOf(rec[k])) rec[k] = t[k];
+}
+// American spelling? Yes unless ESDB lists this spelling only for other regions
+// (COLOUR), or as archaic / uncommon / a misspelling in American. Words ESDB
+// doesn't mark by region at all (TABLE), or doesn't list, count as American.
+function wfIsUS(word) {
+    const s = _wfSpell.get(word);
+    if (!s || s.u) return true;
+    return s.A !== undefined && _WF_LEVELS.indexOf(s.A) <= _WF_LEVELS.indexOf('V');
+}
 
 function _wfParse(text, dict) {
     const bare = s => s.trim().replace(/^[-@!]+/, '').replace(/[*\-@~!†]+$/, '');
     const fams = new Map();   // base word → Set of dictionary words
+    _wfSpell = new Map(); _wfSize = new Map();
     for (const block of text.split(/\r?\n[ \t]*\r?\n/)) {
         let base = null;
+        const seen = [], codes = new Set();   // [WORD, its spelling codes] and every code used in this group
         for (let line of block.split(/\r?\n/)) {
             const hash = line.indexOf(' #'); if (hash >= 0) line = line.slice(0, hash);
             line = line.trim();
@@ -2376,22 +2461,27 @@ function _wfParse(text, dict) {
             const i = line.indexOf(': ');
             const m = (i < 0 ? '' : line.slice(i + 2)).match(_WF_LINE);   // drop the sizes/sources part
             if (!m) continue;
-            const lemma = m[1].trim() === '-' ? null : bare(m[1]);
+            const size = parseInt(line, 10) || 0, lineSpec = m[1] || null;
+            const lemma = m[2].trim() === '-' ? null : bare(m[2]);
             if (base === null) { if (!lemma) continue; base = lemma; }
-            const words = lemma ? [lemma] : [];
-            if (m[2]) for (const part of m[2].split(/[,|()]/)) {
-                const k = part.lastIndexOf(': ');
-                words.push(k >= 0 ? part.slice(k + 2) : part);
+            const words = lemma ? [[lemma, lineSpec]] : [];
+            if (m[3]) for (const part of m[3].split(/[,|()]/)) {
+                const k = part.lastIndexOf(': ');   // "(A: traveled | B: travelled)": a form can carry its own codes
+                words.push(k >= 0 ? [part.slice(k + 2), part.slice(0, k).trim()] : [part, lineSpec]);
             }
-            for (const w0 of words) {
+            for (const [w0, spec] of words) {
+                if (spec) for (const tok of spec.split(' ')) if (/^[ABZCD]/.test(tok)) codes.add(tok[0]);
                 const w = bare(w0);
                 if (!/^[a-z]+$/.test(w)) continue;       // capitals = names; spaces, ' and . aren't game words
                 const W = w.toUpperCase();
                 if (!dict.has(W)) continue;              // only words in the game dictionary
                 let f = fams.get(base); if (!f) fams.set(base, f = new Set());
                 f.add(W);
+                seen.push([W, spec]);
+                if (size && !(size >= _wfSize.get(W))) _wfSize.set(W, size);
             }
         }
+        for (const [W, spec] of seen) _wfNoteSpelling(W, spec, codes);
     }
     const idx = new Map();    // word → its families (each: base word first if it's a game word, then A–Z)
     for (const [base, set] of fams) {
@@ -2407,11 +2497,15 @@ const _WF_NATION_FILES = Array.from({ length: 35 }, (_, i) => `basewrd${i + 1}.t
 function _wfParseNation(texts, dict) {
     const fams = [];          // each family: its words that are in the game dictionary
     const add = fam => { if (fam) { const d = fam.filter(w => dict.has(w)); if (d.length > 1) fams.push(d); } };
+    _wfBand = new Map();
+    let band = 0;             // file number: lists 1–30 run from the most common families down
     for (const text of texts) {
+        band++;
         let fam = null;
         for (const line of text.split(/\r?\n/)) {
             if (!line.trim()) continue;
             const w = line.trim().split(/\s+/)[0].toUpperCase();
+            if (band <= 30 && dict.has(w) && !_wfBand.has(w)) _wfBand.set(w, band);
             if (/^\s/.test(line) && fam) fam.push(w);
             else { add(fam); fam = [w]; }
         }
@@ -2443,7 +2537,8 @@ function _wfLoad() {
         .then(([esdb, nation]) => {
             const esdbFams = new Set([..._wfParse(esdb, edDict).values()].flat());
             _wfIndex = _wfCombine([...esdbFams, ..._wfParseNation(nation, edDict)]);
-            setTimeout(_wsRepaintAll, 0);   // lists drawn before this can now show "related" tags
+            // Lists drawn before this can now show "related" tags (and the Related list its words).
+            setTimeout(() => { _wsRepaintAll(); if (wsSort === 'fam') _wsRedrawLists(); }, 0);
             return _wfIndex;
         })
         .catch(e => { _wfLoading = null; throw e; });
@@ -2467,11 +2562,11 @@ async function openWordForms(word, onChange) {
     if (list.length < 2) {
         const note = document.createElement('div'); note.className = 'wf-empty';
         note.textContent = `${word} has no other forms in your dictionary.`;
-        body.append(note, wsMakeRow(word, { onChange: _wfOnChange, link: false, clicked: true }));
+        body.append(note, wsMakeRow(word, { onChange: _wfOnChange, link: false, clicked: true, flag: true, define: true }));
         return;
     }
     const frag = document.createDocumentFragment();
-    for (const w of list) frag.appendChild(wsMakeRow(w, { onChange: _wfOnChange, link: false, clicked: w === word }));
+    for (const w of list) frag.appendChild(wsMakeRow(w, { onChange: _wfOnChange, link: false, clicked: w === word, flag: true, define: true }));
     body.appendChild(frag);
     body.scrollTop = 0;
 }
@@ -2493,8 +2588,177 @@ function wfInfoBtn(getWord, small = false) {
     return b;
 }
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && document.getElementById('word-forms-modal').classList.contains('open')) closeWordForms();
+    if (e.key !== 'Escape') return;
+    // The definition pop-up sits on top of the related-words one: close it first.
+    if (document.getElementById('define-modal').classList.contains('open')) closeDefine();
+    else if (document.getElementById('word-forms-modal').classList.contains('open')) closeWordForms();
 });
+
+// ── Live definitions ────────────────────────────────────────────────────────
+// Looked up when a word is tapped; nothing is stored with the puzzles. Tried in
+// order: the Free Dictionary API (dictionaryapi.dev), then Wiktionary's own
+// definition endpoint. Both serve Wiktionary text (CC BY-SA); see credits.txt.
+// Each word is fetched once per page visit.
+const _defCache = new Map();
+// "plural of tarn", "simple past of run": follow it to the base word's meaning.
+const _DEF_FORM = /^(?:plural|simple past|past participle|present participle|third-person|comparative|superlative|alternative|inflection|gerund)\b[^.;]{0,80}? of ([a-z]+)\.?$/i;
+// Senses the dictionary itself labels as rude are left out.
+const _DEF_RUDE = /^\([^)]*\b(?:vulgar|offensive|derogatory|pejorative|slur|obscene)\b[^)]*\)/i;
+async function _defFetch(url) {
+    const r = await fetch(url);
+    if (r.status === 404) return null;            // the word isn't in that dictionary
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+}
+// Each source returns [{ pos, defs: [text, …] }], or null when it doesn't have the word.
+async function _defFreeDict(w) {
+    const j = await _defFetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    if (!Array.isArray(j)) return null;
+    const out = [];
+    for (const e of j) for (const m of (e && e.meanings) || []) {
+        const defs = (m.definitions || []).map(d => String((d && d.definition) || '').trim()).filter(Boolean);
+        if (defs.length) out.push({ pos: String(m.partOfSpeech || ''), defs });
+    }
+    return out.length ? out : null;
+}
+async function _defWiktionary(w) {
+    const j = await _defFetch('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(w));
+    const en = j && j.en;
+    if (!Array.isArray(en)) return null;
+    // Its definitions arrive as HTML: keep the words only (parsed inertly, never added to the page).
+    const text = html => {
+        const d = new DOMParser().parseFromString(String(html || ''), 'text/html');
+        d.querySelectorAll('style, script, sup').forEach(n => n.remove());
+        return d.body.textContent.replace(/\s+/g, ' ').trim();
+    };
+    const out = [];
+    for (const e of en) {
+        const defs = (e.definitions || []).map(d => text(d && d.definition)).filter(Boolean);
+        if (defs.length) out.push({ pos: String(e.partOfSpeech || ''), defs });
+    }
+    return out.length ? out : null;
+}
+// → { word, note, senses: [{ pos, defs }] }. senses is empty when no dictionary has
+// the word; note is set ("plural of tarn") when the meaning shown is the base word's.
+// Throws only when no dictionary could be reached.
+async function defLookup(word, hop = 0) {
+    const w = word.toLowerCase();
+    if (_defCache.has(w)) return _defCache.get(w);
+    let found = null, answered = false, err = null;
+    for (const src of [_defFreeDict, _defWiktionary]) {
+        try { found = await src(w); answered = true; } catch (e) { err = e; }
+        if (found) break;
+    }
+    if (!found && !answered) throw err || new Error('no dictionary reached');
+    const senses = [];
+    for (const s of found || []) {
+        const defs = s.defs.filter(d => !_DEF_RUDE.test(d));
+        if (!defs.length) continue;
+        const pos = s.pos.toLowerCase();
+        let m = senses.find(x => x.pos === pos);
+        if (!m) senses.push(m = { pos, defs: [] });
+        for (const d of defs) if (!m.defs.includes(d)) m.defs.push(d);
+    }
+    let res = { word: word.toUpperCase(), note: null, senses };
+    const all = senses.flatMap(s => s.defs);
+    const form = all.length && all.length <= 2 ? _DEF_FORM.exec(all[0]) : null;
+    if (form && hop === 0 && form[1].toLowerCase() !== w) {
+        try {
+            const base = await defLookup(form[1], 1);
+            if (base.senses.length) res = { word: res.word, note: all[0].replace(/\.$/, ''), senses: base.senses };
+        } catch {}
+    }
+    _defCache.set(w, res);
+    return res;
+}
+// Draws a lookup result into box: at most maxPos kinds of word, maxDefs meanings each.
+function defRender(box, res, maxPos, maxDefs) {
+    box.textContent = '';
+    if (!res.senses.length) { box.textContent = `No definition found for ${res.word}.`; return; }
+    if (res.note) {
+        const n = document.createElement('div'); n.className = 'def-note';
+        n.textContent = `${res.word}: ${res.note}`;
+        box.appendChild(n);
+    }
+    for (const s of res.senses.slice(0, maxPos)) {
+        if (s.pos) { const p = document.createElement('div'); p.className = 'def-pos'; p.textContent = s.pos; box.appendChild(p); }
+        const ol = document.createElement('ol'); ol.className = 'def-list';
+        for (const d of s.defs.slice(0, maxDefs)) { const li = document.createElement('li'); li.textContent = d; ol.appendChild(li); }
+        box.appendChild(ol);
+    }
+}
+
+// ── Definition pop-up ───────────────────────────────────────────────────────
+// Opened by clicking a word in the related-words pop-up. Shows where the
+// spelling is used (ESDB), how common the word is (Nation list, Google Books
+// rank, ESDB size) and its definition (looked up live).
+let _dfWord = null, _gbRank = null, _gbLoading = null;
+// Google Books rank of every game word = its line number in the list. Read once.
+function _gbLoad() {
+    if (_gbRank) return Promise.resolve(_gbRank);
+    if (!_gbLoading) _gbLoading = fetch('./googlebooks/top_english_words_lower_500000.txt')
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(t => {
+            const m = new Map(); let n = 0;
+            for (const line of t.split(/\r?\n/)) { n++; const W = line.trim().toUpperCase(); if (W && edDict.has(W) && !m.has(W)) m.set(W, n); }
+            return _gbRank = m;
+        })
+        .catch(e => { _gbLoading = null; throw e; });
+    return _gbLoading;
+}
+const _DF_LEVEL = { v: 'common variant', '~': 'variant', V: 'less common variant', '@': 'archaic', '-': 'uncommon', x: 'misspelling' };
+function _dfSpelling(word, box) {
+    const s = _wfSpell.get(word);
+    const line = (text, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; box.appendChild(d); return d; };
+    if (!s) { line("ESDB doesn't list this word, so there's no spelling information.", 'df-muted'); return; }
+    const where = [];
+    for (const [k, name] of [['A', 'American'], ['B', 'British'], ['Z', 'British (-ize spelling)'], ['C', 'Canadian'], ['D', 'Australian']]) {
+        if (s[k] === undefined || (k === 'Z' && s.B !== undefined && s.B === s.Z)) continue;
+        where.push(name + (_DF_LEVEL[s[k]] ? ` (${_DF_LEVEL[s[k]]})` : ''));
+    }
+    if (!where.length) { line('Spelled the same everywhere.').prepend(_dfFlag(), ' '); return; }
+    const first = line((s.u ? 'Also a word spelled the same everywhere. As a regional spelling: ' : '') + where.join(' · '));
+    if (wfIsUS(word)) first.prepend(_dfFlag(), ' ');
+    const not = [['American', s.A], ['British', s.B !== undefined ? s.B : s.Z], ['Canadian', s.C], ['Australian', s.D]].filter(x => x[1] === undefined).map(x => x[0]);
+    if (not.length && !s.u) line(`Not listed as a spelling in: ${not.join(', ')}.`, 'df-muted');
+}
+function _dfFlag() { const f = document.createElement('span'); f.className = 'ws-flag us'; f.title = 'American spelling'; return f; }
+async function openDefine(word) {
+    _dfWord = word;
+    const body = document.getElementById('df-body');
+    document.getElementById('df-title').textContent = word;
+    body.textContent = '';
+    const sec = title => {
+        const box = document.createElement('div'), h = document.createElement('div');
+        h.className = 'df-sec-title'; h.textContent = title;
+        box.appendChild(h); body.appendChild(box);
+        return box;
+    };
+    const def = document.createElement('div'); def.className = 'df-muted'; def.textContent = 'Looking it up…';
+    sec('Definition').appendChild(def);
+    _dfSpelling(word, sec('Spelling'));
+    const common = sec('How common');
+    const row = text => { const d = document.createElement('div'); d.textContent = text; common.appendChild(d); return d; };
+    const band = _wfBand.get(word), size = _wfSize.get(word);
+    row(band ? `Nation list ${band} of 30 (1 = the most common words)` : "Not in Nation's 30 frequency lists");
+    const gb = row('Google Books: reading the list…');
+    row(size ? `ESDB size ${size} (35 = everyday, 85 = rare)` : 'Not in ESDB');
+    document.getElementById('define-modal').classList.add('open');
+    _gbLoad().then(m => { if (_dfWord === word) gb.textContent = m.has(word) ? `Google Books: number ${m.get(word).toLocaleString()} of the 333,333 most used words` : 'Google Books: not in the list'; })
+             .catch(() => { if (_dfWord === word) gb.textContent = "Google Books: couldn't read the list"; });
+    try {
+        const res = await defLookup(word);
+        if (_dfWord !== word) return;
+        def.className = '';
+        defRender(def, res, 6, 5);
+    } catch {
+        if (_dfWord === word) def.textContent = "Couldn't reach the dictionary. Check your connection and try again.";
+    }
+}
+function closeDefine() {
+    _dfWord = null;
+    document.getElementById('define-modal').classList.remove('open');
+}
 
 let _edWsListsAtOpen = null;
 function openWordSelect() {
@@ -2519,12 +2783,13 @@ function renderWordSelectList() {
     const body = document.getElementById('ws-body');
     const computed = wsSortWords(_edCurrentWords.filter(w => !_edAddedWords.includes(w)));
     // Manually-added words stay at the bottom in the order they were added.
-    const ordered = [...computed, ..._edAddedWords];
+    const ordered = [...computed, ...(wsSort === 'fam' ? _edAddedWords.filter(w => _wsFamPending(w)) : _edAddedWords)];
     _wsPaintSortButtons(); _wsPaintFamButtons();
     body.innerHTML = '';
     const frag = document.createDocumentFragment();
     for (const word of ordered) frag.appendChild(wsMakeRow(word, { custom: _isCustomWord(word) }));
     body.appendChild(frag);
+    _wsRelatedNote(body);
     body.scrollTop = 0;
 }
 
@@ -2622,6 +2887,7 @@ function vwRender() {
         const frag = document.createDocumentFragment();
         for (const w of wsSortWords(_vw.words)) frag.appendChild(wsMakeRow(w, { onChange: wfChanged, ctx: 'vw' }));
         body.appendChild(frag);
+        _wsRelatedNote(body);
         body.scrollTop = top;
     }
     _vwSummary();
@@ -3121,29 +3387,11 @@ function updateWordCount() {
     if (document.body.classList.contains('ed-unlocked')) _wfWarm();
 }
 
-// List ▾ in "This puzzle's words" shows / hides the list (closed by default, remembered).
-const ED_LIST_LS_KEY = 'G2_ed_wordlist';
-let _edListOpen = false;
-try { _edListOpen = localStorage.getItem(ED_LIST_LS_KEY) === '1'; } catch {}
-function edToggleWordList() {
-    _edListOpen = !_edListOpen;
-    try { localStorage.setItem(ED_LIST_LS_KEY, _edListOpen ? '1' : '0'); } catch {}
-    renderWordList();
-}
-function _edPaintListBtn() {
-    const b = document.getElementById('ob-list-btn');
-    if (!b) return;
-    b.textContent = _edListOpen ? 'List ▴' : 'List ▾';
-    b.setAttribute('aria-expanded', String(_edListOpen));
-}
-
+// This puzzle's words, always listed (last on the One-board page).
 function renderWordList() {
     const container = document.getElementById('word-list-container');
-    _edPaintListBtn();
-    if (!_edListOpen) { container.style.display = 'none'; return; }
     if (!_edCurrentWords.length) {
         container.innerHTML = '<div style="font-size:0.82rem;color:var(--text-muted)">No valid words yet</div>';
-        container.style.display = '';
         return;
     }
     const groups = {};
@@ -3175,7 +3423,6 @@ function renderWordList() {
         sec.appendChild(chips);
         container.appendChild(sec);
     });
-    container.style.display = '';
 }
 
 // Words in the list open their "Forms of" popup (one listener for every chip).
@@ -4158,7 +4405,6 @@ function edBack() {
 
 bbLoadSettings();
 _edPaintTrack();
-_edPaintListBtn();
 
 // ══ Batch: build many boards in one go ═════════════════════════════════════
 // One long page, top to bottom: 1 setup → 2 big words (fit checks) → 3 boards
@@ -5095,14 +5341,15 @@ function btRenderReview() {
     const body = $bt('bt-review-body');
     const all = new Set(); let boards = 0;
     for (const it of bt.items) if (it.found && it.found.size) { boards++; for (const w of it.found) all.add(w); }
-    _btReviewWords = wsSortWords([...all]);
+    _btReviewWords = [...all];
     _btReviewBoards = boards;
     _wsPaintSortButtons(); _wsPaintFamButtons();
     const top = body.scrollTop;
     body.innerHTML = '';
     const frag = document.createDocumentFragment();
-    for (const w of _btReviewWords) frag.appendChild(wsMakeRow(w, { onChange: _btRescore, ctx: 'batch' }));
+    for (const w of wsSortWords(_btReviewWords)) frag.appendChild(wsMakeRow(w, { onChange: _btRescore, ctx: 'batch' }));
     body.appendChild(frag);
+    if (_btReviewWords.length) _wsRelatedNote(body);
     body.scrollTop = top;
     _btReviewSummary();
 }

@@ -55,6 +55,27 @@ http://www.victoria.ac.nz/lals/staff/paul-nation.aspx
 The version 1.3.0 files come from Laurence Anthony's Word Family Finder:
 https://laurenceanthony.net/software/wordfamilyfinder/
 
+The board editor also uses these two sources, and the Google Books list
+above, to show where a spelling is used (the American flag) and how common
+a word is.
+
+
+DEFINITIONS
+-----------
+When you tap a word you found in the game, or click a word in the board
+editor's related-words list, its definition is looked up at that moment.
+Nothing is stored.
+
+The lookup uses the Free Dictionary API by meetDeveloper
+https://dictionaryapi.dev/
+and, if that can't be reached, Wiktionary's own definition service
+https://en.wiktionary.org/
+
+Either way the text comes from Wiktionary, the free dictionary, written by
+its contributors and available under the Creative Commons
+Attribution-ShareAlike License:
+https://en.wiktionary.org/wiki/Wiktionary:Copyrights
+
 
 ======================================================================
 AGID COPYRIGHT NOTICE (applies to 2of12inf)
