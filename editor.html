@@ -938,7 +938,7 @@
                     <span class="ws-sort">
                         <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
                         <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
-                        <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Only the words wearing the related tag">Related</button>
+                        <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Words wearing the related tag first, then all the rest">Related first</button>
                     </span>
                     <span class="ws-sort-hint">Click a word to see its other forms</span>
                     <span class="ws-fambar">
@@ -990,7 +990,7 @@
             <span class="ws-sort">
                 <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
                 <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
-                <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Only the words wearing the related tag">Related</button>
+                <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Words wearing the related tag first, then all the rest">Related first</button>
             </span>
             <span class="ws-sort-hint">Click a word to see its other forms</span>
             <span class="ws-fambar">
@@ -1034,7 +1034,7 @@
                 <span class="ws-sort">
                     <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
                     <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
-                    <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Only the words wearing the related tag">Related</button>
+                    <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Words wearing the related tag first, then all the rest">Related first</button>
                 </span>
                 <span class="ws-sort-hint">Click a word to see its other forms</span>
                 <span class="ws-fambar">
@@ -2259,12 +2259,12 @@ async function _toggleWordAppr(word) {
 // The order is worked out when a list is drawn and stays put while you click
 // ✓/✕; flip the toggle (or reopen the list) to re-sort.
 const WS_SORT_LS_KEY = 'G2_ws_sort';
-let wsSort = 'az';   // 'az' | 'open' (unchecked first) | 'fam' (only words wearing the "related" tag)
+let wsSort = 'az';   // 'az' | 'open' (unchecked first) | 'fam' (words wearing the "related" tag first, then the rest)
 try { const v = localStorage.getItem(WS_SORT_LS_KEY); if (v === 'open' || v === 'fam') wsSort = v; } catch {}
 
 function wsSortWords(words) {
     const az = (a, b) => a.localeCompare(b);
-    if (wsSort === 'fam') return words.filter(w => _wsFamPending(w)).sort(az);
+    if (wsSort === 'fam') { const tag = w => _wsFamPending(w) ? 0 : 1; return words.slice().sort((a, b) => tag(a) - tag(b) || az(a, b)); }
     if (wsSort !== 'open') return words.slice().sort(az);
     const marked = w => (edWordApprovals.has(w) || edWordSelections.has(w)) ? 1 : 0;
     return words.slice().sort((a, b) => marked(a) - marked(b) || az(a, b));
@@ -2282,13 +2282,6 @@ function _wsRedrawLists() {
     if (document.getElementById('word-select-modal').classList.contains('open')) renderWordSelectList();
     if (bt) btRenderReview();
     if (_vw && _vw.words) vwRender();
-}
-// "Related" shows only tagged words, so an empty list needs a line saying why.
-function _wsRelatedNote(body) {
-    if (wsSort !== 'fam' || body.querySelector('.ws-row')) return;
-    const note = document.createElement('div'); note.className = 'wf-empty';
-    note.textContent = _wfIndex ? 'No words here have the related tag right now.' : 'Reading the word lists (the first time takes a few seconds)…';
-    body.appendChild(note);
 }
 
 // ✓ and ✕ are exclusive. The sets flip right away (Firebase saves follow), so
@@ -2828,13 +2821,12 @@ function renderWordSelectList() {
     const body = document.getElementById('ws-body');
     const computed = wsSortWords(_edCurrentWords.filter(w => !_edAddedWords.includes(w)));
     // Manually-added words stay at the bottom in the order they were added.
-    const ordered = [...computed, ...(wsSort === 'fam' ? _edAddedWords.filter(w => _wsFamPending(w)) : _edAddedWords)];
+    const ordered = [...computed, ..._edAddedWords];
     _wsPaintSortButtons(); _wsPaintFamButtons();
     body.innerHTML = '';
     const frag = document.createDocumentFragment();
     for (const word of ordered) frag.appendChild(wsMakeRow(word, { custom: _isCustomWord(word) }));
     body.appendChild(frag);
-    _wsRelatedNote(body);
     body.scrollTop = 0;
 }
 
@@ -2932,7 +2924,6 @@ function vwRender() {
         const frag = document.createDocumentFragment();
         for (const w of wsSortWords(_vw.words)) frag.appendChild(wsMakeRow(w, { onChange: wfChanged, ctx: 'vw' }));
         body.appendChild(frag);
-        _wsRelatedNote(body);
         body.scrollTop = top;
     }
     _vwSummary();
@@ -5426,7 +5417,6 @@ function btRenderReview() {
     const frag = document.createDocumentFragment();
     for (const w of wsSortWords(_btReviewWords)) frag.appendChild(wsMakeRow(w, { onChange: _btRescore, ctx: 'batch' }));
     body.appendChild(frag);
-    if (_btReviewWords.length) _wsRelatedNote(body);
     body.scrollTop = top;
     _btReviewSummary();
 }
