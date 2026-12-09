@@ -832,10 +832,10 @@
         </div>
         <div class="ob-row">
             <label class="ob-lbl" title="Big word length, e.g. 9+ or 10-14">Length
-                <input type="text" id="bb-len" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="9+" onchange="bbSaveSettings()">
+                <input type="text" id="bb-len" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="9+" oninput="bbSaveSettings()" onchange="bbSaveSettings()">
             </label>
             <label class="ob-lbl" title="Word count range, e.g. 35-60">Words
-                <input type="text" id="bb-count" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="bbSaveSettings()">
+                <input type="text" id="bb-count" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="35-60" oninput="bbSaveSettings()" onchange="bbSaveSettings()">
             </label>
         </div>
         <div class="ob-btns-fit">
@@ -1667,18 +1667,50 @@ const EBOARDS = () => edMini ? 'dailyMiniBoards'     : 'dailyBoards';
 const EDATES  = () => edMini ? 'dailyMiniBoardDates' : 'dailyBoardDates';
 const ECONFIG = () => edMini ? 'boardConfigMini'     : 'boardConfig';
 
+// Regular ⇄ Mini never asks and never forgets: a board you haven't saved is set
+// aside (with its day and its ← Back steps) and is back on screen when you
+// return to that side, exactly as it was left: no message, no marker. Kept
+// until the page is closed or reloaded.
+const _edStash = { daily: null, mini: null };   // track → the unsaved board left there
+let _edSwitching = false;
+function _edSnapshot() {
+    return { date: edSelectedDate, rows: editorRows, cols: editorCols, cells: _edGridValues(), seed: _bbSeed,
+        removed: [..._edPuzzleRemoved], included: [..._edPuzzleIncluded],
+        custom: _edPuzzleCustom.slice(), added: _edAddedWords.slice(),
+        listsDirty: _edListsDirty, history: _edHistory,
+        status: [document.getElementById('status').textContent, document.getElementById('status').className] };
+}
 async function edSetTrack(t) {
     const mini = t === 'mini';
-    if (mini === edMini) return;
+    if (mini === edMini || _edSwitching) return;
     if (_edSearchBusy()) return;
-    if (!_edConfirmDiscard()) return;   // Cancel: stay on this track, board untouched
-    edMini = mini;
-    _edPaintTrack();
-    bbLoadSettings();           // Board Builder fields → this track's ranges
-    await initSchedCalendar();  // refresh availability dots for the active (daily/mini) set
-    // Reload the currently-selected date from the active set (or start a fresh board).
-    const hasBoard = !!(edAvailDates && edAvailDates[edSelectedDate]);
-    await selectCalendarDay(edSelectedDate, hasBoard);
+    _edSwitching = true;
+    try {
+        bbSaveSettings();                                         // this side's Length / Words, as typed
+        _edStash[_bbTrack()] = _edIsDirty() ? _edSnapshot() : null;
+        edMini = mini;
+        const back = _edStash[_bbTrack()]; _edStash[_bbTrack()] = null;
+        _edPaintTrack();
+        bbLoadSettings();           // Board Builder fields → this track's ranges
+        await initSchedCalendar();  // refresh availability dots for the active (daily/mini) set
+        // An unsaved board left on this side comes back, on its own day. Otherwise
+        // load the currently-selected date from this side (or start a fresh board).
+        const day = back ? back.date : edSelectedDate;
+        await selectCalendarDay(day, !!(edAvailDates && edAvailDates[day]));
+        if (back) {
+            // The saved board (if any) was just loaded as the "saved" baseline; put the unsaved one over it.
+            editorRows = back.rows; editorCols = back.cols;
+            _edPuzzleRemoved = new Set(back.removed); _edPuzzleIncluded = new Set(back.included);
+            _edPuzzleCustom = back.custom.slice(); _edAddedWords = back.added.slice();
+            buildEditorTable(false, back.cells);
+            _bbSetSeed(back.seed);
+            updateWordCount();
+            _edListsDirty = back.listsDirty;
+            _edHistory = back.history; _edRenderBackBtn();
+            const st = document.getElementById('status');   // the message line as it was left, too
+            st.textContent = back.status[0]; st.className = back.status[1];
+        }
+    } finally { _edSwitching = false; }
 }
 function _edPaintTrack() {
     document.querySelectorAll('#ob-track button').forEach(b => b.classList.toggle('active', (b.dataset.t === 'mini') === edMini));
@@ -4487,17 +4519,34 @@ function _btClearStatuses() {
 
 // ── Draft (survives a reload / accidental Back) ─────────────────────────────
 function _btSave() { clearTimeout(_btSaveTimer); _btSaveTimer = setTimeout(_btSaveNow, 250); }
+function _btDraft(b) {
+    return { v: 1, track: b.track, count: b.count, len: b.len, range: b.range, fillFrom: b.fillFrom,
+        items: b.items.map(it => ({ word: it.word, rows: it.rows, cols: it.cols, cells: it.cells, state: it.state, ok: it.ok })) };
+}
 function _btSaveNow() {
     clearTimeout(_btSaveTimer);
     if (!bt) return;
-    const d = { v: 1, track: bt.track, count: bt.count, len: bt.len, range: bt.range, fillFrom: bt.fillFrom,
-        items: bt.items.map(it => ({ word: it.word, rows: it.rows, cols: it.cols, cells: it.cells, state: it.state, ok: it.ok })) };
-    try { localStorage.setItem(BT_DRAFT_KEY, JSON.stringify(d)); } catch {}
+    try { localStorage.setItem(BT_DRAFT_KEY, JSON.stringify(_btDraft(bt))); } catch {}
+}
+// The batch on the side you're NOT looking at (Regular ⇄ Mini each keep their
+// own). Held here with its ← Back steps, and in localStorage so a reload keeps it.
+const BT_PARKED_KEY = 'G2_batch_parked_v1';
+const _btParked = { daily: null, mini: null };
+function _btReadParked() {
+    try { const o = JSON.parse(localStorage.getItem(BT_PARKED_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+}
+function _btWriteParked(track, draft) {
+    const o = _btReadParked();
+    if (draft) o[track] = draft; else delete o[track];
+    try { localStorage.setItem(BT_PARKED_KEY, JSON.stringify(o)); } catch {}
 }
 function _btLoad() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(BT_DRAFT_KEY) || 'null'); } catch {}
-    if (!d || (d.track !== 'daily' && d.track !== 'mini') || !Array.isArray(d.items)) return _btFresh('daily');
+    return _btParse(d) || _btFresh('daily');
+}
+function _btParse(d) {
+    if (!d || (d.track !== 'daily' && d.track !== 'mini') || !Array.isArray(d.items)) return null;
     const b = _btFresh(d.track, Math.min(BT_MAX_COUNT, Math.max(1, +d.count || 10)));
     if (typeof d.len === 'string' && d.len) b.len = d.len;
     if (typeof d.range === 'string' && d.range) b.range = d.range;
@@ -4529,6 +4578,7 @@ function edSetView(v) {
         // Boards were just pushed: refresh the One-board calendar, and reload the
         // open date if it was one of them, so a Save there can't overwrite it blind.
         const p = _btPushed; _btPushed = null;
+        if (_edStash[p.track] && p.dates.has(_edStash[p.track].date)) _edStash[p.track] = null;
         if (p.track === _bbTrack())
             initSchedCalendar().then(() => { if (p.dates.has(edSelectedDate)) _loadDailyBoardIntoEditor(edSelectedDate); });
     }
@@ -4651,12 +4701,23 @@ function btSetField(name, value) {
     }
     btRenderSetup(); _btSave();
 }
+// Regular ⇄ Mini: each side keeps its own batch (words, boards, OK ticks, Length
+// and Words), so switching asks nothing and loses nothing.
 function btSetTrack(t) {
-    if (_btBusy || !bt || t === bt.track) return;
-    if (bt.items.length && !confirm(`Switch to ${_btTrackName(t)}? This clears the ${bt.items.length} word${_btS(bt.items.length)} and boards in this batch. Nothing on the calendar changes.`)) return;
-    bt = _btFresh(t, bt.count);
+    if (_btBusy || !bt || t === bt.track || (t !== 'daily' && t !== 'mini')) return;
+    // Boxes still being typed in (a phone tap on the switch doesn't "finish" them).
+    bt.len = $bt('bt-len').value.trim() || bt.len;
+    bt.range = $bt('bt-range').value.trim() || bt.range;
+    bt.count = Math.min(BT_MAX_COUNT, Math.max(1, parseInt($bt('bt-count').value, 10) || bt.count));
+    const from = bt;
+    _btParked[from.track] = from; _btWriteParked(from.track, _btDraft(from));
+    let to = _btParked[t];
+    if (!to) { to = _btParse(_btReadParked()[t]); if (to && to.track !== t) to = null; }
+    bt = to || _btFresh(t, from.count);
+    _btParked[t] = null; _btWriteParked(t, null);
+    for (const it of bt.items) if (it.cells) _btEval(it);   // ✓ / ✕ may have changed while it was set aside
     _btDateTree = null; _btDatesErr = false;
-    _btSaveNow(); _btClearStatuses(); btRenderAll(); _btWatchTrack();
+    _btSaveNow(); _btClearStatuses(); btRenderAll(); _btComputeFits(); _btWatchTrack();
 }
 function btStartOver() {
     if (_btBusy || !bt) return;
@@ -5495,6 +5556,9 @@ async function btPush() {
         // One board reloads its open day after a push onto it, so an unsaved board there is lost.
         if (_bbTrack() === bt.track && targets.includes(edSelectedDate) && _edIsDirty())
             lines.push('', `${_btFmtDate(edSelectedDate)} is open in One board with a board you haven't saved. Pushing replaces it. To keep it, press Cancel and save it first.`);
+        const aside = _edStash[bt.track];   // an unsaved One-board board left on this side (Regular ⇄ Mini)
+        if (aside && targets.includes(aside.date))
+            lines.push('', `${_btFmtDate(aside.date)} has a board in One board you haven't saved. Pushing replaces it. To keep it, press Cancel and save it first.`);
         if (!confirm(lines.join('\n'))) { say(''); btRenderPush(); return; }
 
         const paths = _btPaths(bt.track), updates = {};
