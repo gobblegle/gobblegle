@@ -255,6 +255,14 @@
             position: relative; z-index: 2; cursor: default;
         }
         .grid-cell.active { background: var(--cell-active); border-color: var(--cell-border-active); transform: scale(0.93); }
+        /* Board tiles while swiping (tileFx): the magnify sets their size every frame and takes the place of the picked-tile shrink */
+        @media (prefers-reduced-motion: no-preference) {
+            #board-container .grid-cell, #tut-board .grid-cell { transition: background 0.1s, border-color 0.1s; }
+            #board-container .grid-cell.active, #tut-board .grid-cell.active { transform: none; }
+        }
+        #tile-fx { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+        body.tutorial-active #tile-fx { z-index: 85; }   /* over the tutorial's board */
+        #tile-fx > * { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform, opacity; }
         .grid-cell.empty  { background: transparent; border: none; pointer-events: none; }
         .grid-cell.exhausted:not(.active) { color: var(--exhausted-text); border-color: var(--exhausted-border); }
         .tile-hint-start { position:absolute; bottom:3px; left:4px; font-size:calc(var(--cell-font) * 0.3); font-weight:700; color:#fb923c; line-height:1; pointer-events:none; }
@@ -2614,14 +2622,20 @@ function renderBoard() {
 }
 
 // ── Hit detection ──────────────────────────────────────────────────────────
+// Where a tile sits on screen, leaving out its own animations (magnify, swell, shake).
+function tileHome(el) {
+    const p = el.offsetParent;
+    if (!p) { const b = el.getBoundingClientRect(); return { x: b.left + b.width/2, y: b.top + b.height/2, w: b.width }; }
+    const b = p.getBoundingClientRect();
+    return { x: b.left + p.clientLeft + el.offsetLeft + el.offsetWidth/2, y: b.top + p.clientTop + el.offsetTop + el.offsetHeight/2, w: el.offsetWidth };
+}
 function getCellAtPoint(px, py) {
     for (let r = 0; r < boardRows; r++)
         for (let c = 0; c < boardCols; c++) {
             const el = cellElements[r]?.[c];
             if (!el) continue;
-            const rect = el.getBoundingClientRect();
-            const cx = rect.left + rect.width/2, cy = rect.top + rect.height/2;
-            if ((px-cx)**2 + (py-cy)**2 <= (rect.width * 0.45)**2) return {r,c};
+            const h = tileHome(el);
+            if ((px-h.x)**2 + (py-h.y)**2 <= (h.w * 0.45)**2) return {r,c};
         }
     return null;
 }
@@ -2650,6 +2664,7 @@ function startSelection(r, c) {
     clearTimeout(p._fadeTimer); wordFx?.stop();
     p.classList.remove('found','already','bonus','error','small','settling');
     p.style.transition = ''; p.style.opacity = '';
+    tileFx?.start();
     updatePathUI();
 }
 
@@ -2910,11 +2925,176 @@ function previewFound(p) {
     }, ms || 450);
 }
 
+// ── Board tiles: magnify while swiping, and what they do when you let go ───
+// Tom's design, picked 2026-12-10 after six demos (tile-animations 1–6).
+// While swiping: the tiles around the last letter picked grow a little (up to
+// 8%, fading out about a tile away), but that tile itself grows only as much as
+// the tiles right next to it (Tom: "the center tile caps its growth to that of
+// … the surrounding tiles"), with a soft lift shadow under it. Tiles only change
+// size: they never move or stretch. The swell slides from tile to tile (70 ms)
+// as letters are picked, and settles when the finger lifts. While this runs,
+// picked tiles don't shrink (the CSS keeps that shrink for reduced motion).
+// Swipe hits are judged where the tiles normally sit (tileHome).
+// The same runs on the first-run tutorial's board: it hands its own tiles to
+// start() and letGo() (Tom: "Do it on the tutorial page… and versus mode too";
+// Versus plays on the game's own board).
+// Letting go: each effect grows with the word's length, 4 → 12 letters, and the
+// longest word in the puzzle gets full strength.
+//   right word     → green flash, the swiped tiles swell (level 2), green shards fly off them (level 3)
+//   wrong word     → red flash, each swiped tile shakes on its own (earthquake level 4)
+//   Linguist Bonus → the same as a right word, in grey
+//   already found, or under 4 letters → nothing
+// Reduced motion: no magnify, swell, shake or shards, just the flash.
+var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line has run
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+
+    // ── Magnify while swiping ──
+    const A_MAX = 0.08, REACH = 0.9;             // level 1: growth at the middle, reach in tiles
+    const CAP = Math.exp(-1 / (REACH * REACH));  // the share a tile right next to the middle gets (its growth = the cap)
+    // The board being swiped: the game's (Daily, Mini, Versus) unless start() is handed another one.
+    const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting };
+    let board = GAME;
+    let A = 0, cx = 0, cy = 0, snap = false, raf = 0, last = 0;
+    const eachTile = (b, fn) => { for (const row of b.cells() || []) for (const el of row || []) if (el) fn(el); };
+    function frame() {
+        raf = 0;
+        const now = performance.now(), dt = Math.min(50, now - (last || now)); last = now;
+        const path = board.path() || [], live = board.live() && path.length > 0 && !reduce.matches;
+        const goal = live ? A_MAX : 0;
+        A += (goal - A) * (1 - Math.exp(-dt / (live ? 60 : 90)));
+        if (Math.abs(goal - A) < 0.0005) A = goal;
+        const tiles = [];   // read every position first, then write
+        eachTile(board, el => tiles.push({ el, h: tileHome(el) }));
+        let moving = false;
+        if (live) {   // the middle slides to the last letter picked
+            const q = path[path.length - 1], el = board.cells()?.[q.r]?.[q.c];
+            if (el) {
+                const h = tileHome(el), e = snap ? 1 : 1 - Math.exp(-dt / 70);
+                cx += (h.x - cx) * e; cy += (h.y - cy) * e;
+                moving = Math.hypot(h.x - cx, h.y - cy) > 0.3;
+            }
+            snap = false;
+        }
+        const reach = REACH * ((tiles[0]?.h.w || 54) + 8);   // a tile plus the 8px gap
+        for (const { el, h } of tiles) {
+            const d = Math.hypot(h.x - cx, h.y - cy), g = Math.exp(-(d / reach) * (d / reach));
+            const s = 1 + A * Math.min(g, CAP), lift = g * A / 0.14;
+            el.style.transform = s > 1.0005 ? `scale(${s.toFixed(4)})` : '';   // one size: never stretched
+            el.style.boxShadow = lift > 0.02 ? `0 ${(3 * lift).toFixed(1)}px ${(10 * lift).toFixed(1)}px rgba(90,45,15,${(0.16 * Math.min(1.2, lift)).toFixed(3)})` : '';
+            el.style.zIndex = A > 0.0005 ? String(2 + Math.round(g * 20)) : '';
+        }
+        if (live || A > 0 || moving) raf = requestAnimationFrame(frame); else last = 0;
+    }
+    const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    // A swipe begins on `on` ({ cells, path, live }), or on the game's board when left out.
+    function start(on) {
+        const next = on || GAME;
+        if (next !== board) { eachTile(board, el => { el.style.transform = el.style.boxShadow = el.style.zIndex = ''; }); board = next; A = 0; }
+        snap = true; kick();
+    }
+
+    // ── Letting go ──
+    const QUAKE   = { amp: [2.4, 8.0], rot: [1.5, 5.0], dur: [300, 620] };   // earthquake level 4 ([4 letters, 12 letters])
+    const SWELL   = { size: [1.06, 1.12], dur: [440, 540] };                 // enlarge level 2
+    const SHATTER = { count: [14, 50], speed: [190, 330], size: [5, 8], life: [0.42, 0.62] };   // shatter level 3
+    const GREEN = ['#22c55e', '#16a34a', '#4ade80', '#bbf7d0', '#facc15'];
+    const GREY  = ['#94a3b8', '#64748b', '#cbd5e1', '#7c8799', '#b6bfcc'];
+    const FLASH = {
+        good:  { line: '#22c55e', fill: '#dcfce7', dark: '#1f3d29', ring: '34,197,94',   grow: 8, ms: 560 },
+        bonus: { line: '#94a3b8', fill: '#eef1f5', dark: '#3a3a3e', ring: '148,163,184', grow: 8, ms: 560 },
+        bad:   { line: '#c9605a', fill: '#f9e3e1', dark: '#4a2724', ring: '201,96,90',   grow: 5, ms: 420 },
+    };
+    const TRIS = ['polygon(50% 0,100% 100%,0 80%)', 'polygon(0 0,100% 30%,40% 100%)', 'polygon(20% 0,100% 60%,0 100%)'];
+    let layer = null;
+    const fxLayer = () => {
+        if (!layer || !layer.isConnected) { layer = document.createElement('div'); layer.id = 'tile-fx'; document.body.appendChild(layer); }
+        return layer;
+    };
+    function flash(el, kind) {
+        const c = FLASH[kind], cs = getComputedStyle(el);
+        const fill = document.body.classList.contains('dark') ? c.dark : c.fill;
+        const bg = cs.getPropertyValue('--tile-bg').trim() || '#ffffff';
+        const bd = cs.getPropertyValue(el.classList.contains('exhausted') ? '--exhausted-border' : '--border').trim() || '#e8d5c4';
+        el.animate([
+            { borderColor: c.line, backgroundColor: fill, boxShadow: `0 0 0 0 rgba(${c.ring},.55)` },
+            { borderColor: c.line, backgroundColor: fill, boxShadow: `0 0 0 ${c.grow}px rgba(${c.ring},0)`, offset: 0.55 },
+            { borderColor: bd, backgroundColor: bg, boxShadow: `0 0 0 0 rgba(${c.ring},0)` },
+        ], { duration: c.ms, easing: 'ease-out' });
+    }
+    function quake(el, t, k) {
+        const amp = lerp(QUAKE.amp[0], QUAKE.amp[1], t) * k, rot = lerp(QUAKE.rot[0], QUAKE.rot[1], t), dur = lerp(QUAKE.dur[0], QUAKE.dur[1], t);
+        const steps = Math.max(4, Math.round(dur / 30)), frames = [];
+        for (let i = 0; i <= steps; i++) {
+            const u = i / steps, e = i === 0 || i === steps ? 0 : Math.pow(1 - u, 1.4);
+            frames.push({ translate: `${(rand(-1, 1) * amp * e).toFixed(2)}px ${(rand(-1, 1) * amp * e).toFixed(2)}px`,
+                          rotate: `${(rand(-1, 1) * rot * e).toFixed(2)}deg`, offset: u });
+        }
+        el.animate(frames, { duration: dur, easing: 'linear' });
+    }
+    function swell(el, t) {
+        const s = lerp(SWELL.size[0], SWELL.size[1], t);
+        el.animate([
+            { scale: '1', offset: 0, easing: 'cubic-bezier(.2,.9,.3,1)' },
+            { scale: `${s}`, offset: 0.3, easing: 'cubic-bezier(.45,0,.55,1)' },
+            { scale: `${1 - (s - 1) * 0.15}`, offset: 0.72, easing: 'ease-out' },
+            { scale: '1', offset: 1 },
+        ], { duration: lerp(SWELL.dur[0], SWELL.dur[1], t) });
+    }
+    function shard(x, y, vx, vy, size, life, pal) {
+        const el = document.createElement('div'), h = size * rand(0.8, 1.3);
+        Object.assign(el.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: h + 'px', marginLeft: (-size / 2) + 'px',
+            marginTop: (-h / 2) + 'px', background: pick(pal), clipPath: pick(TRIS) });
+        fxLayer().appendChild(el);
+        const dt = 1 / 60, steps = Math.max(2, Math.round(life / dt)), spin = rand(-500, 500), rot0 = rand(0, 360), frames = [];
+        let px = 0, py = 0;
+        for (let i = 0; i <= steps; i++) {
+            const off = i / steps, op = off < 0.35 ? 1 : Math.max(0, 1 - (off - 0.35) / 0.65);
+            if (i % 2 === 0 || i === steps) frames.push({ transform: `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${(rot0 + spin * i * dt).toFixed(1)}deg) scale(${(1 - 0.7 * off).toFixed(3)})`, opacity: +op.toFixed(3), offset: off });
+            const dr = Math.exp(-4 * dt); vx *= dr; vy *= dr; vy += 260 * dt; px += vx * dt; py += vy * dt;
+        }
+        el.animate(frames, { duration: life * 1000, fill: 'forwards' }).onfinish = () => el.remove();
+    }
+    function shatter(els, t, k, pal) {   // shards leave from the edges of the swiped tiles
+        const total = Math.round(lerp(SHATTER.count[0], SHATTER.count[1], t)), speed = lerp(SHATTER.speed[0], SHATTER.speed[1], t) * k;
+        const size = lerp(SHATTER.size[0], SHATTER.size[1], t), life = lerp(SHATTER.life[0], SHATTER.life[1], t);
+        for (let j = 0; j < total; j++) {
+            const b = els[j % els.length].getBoundingClientRect();
+            const a = rand(0, Math.PI * 2), x = b.left + b.width / 2, y = b.top + b.height / 2, half = b.width / 2;
+            const s = 1 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+            const out = a + rand(-0.45, 0.45), v = speed * rand(0.6, 1.1);
+            setTimeout(() => shard(x + Math.cos(a) * half * s * 0.9, y + Math.sin(a) * half * s * 0.9,
+                Math.cos(out) * v, Math.sin(out) * v - 40 * k, size, life * rand(0.85, 1.1), pal), rand(0, 50));
+        }
+    }
+    // kind: 'good' (new word), 'bonus' (new Linguist Bonus word) or 'bad' (not a word)
+    // cells: the board's tiles (the game's unless handed another board's)
+    function letGo(path, word, kind, longest, cells = cellElements) {
+        try {
+            const els = [...new Set(path.map(({ r, c }) => cells[r]?.[c]).filter(Boolean))];
+            if (!els.length) return;
+            const t = longest ? 1 : clamp01((word.length - 4) / 8);
+            const k = Math.max(0.8, Math.min(1.4, (els[0].offsetWidth || 72) / 72));   // bigger tiles, bigger moves
+            els.forEach(el => {
+                flash(el, kind);
+                if (reduce.matches) return;
+                if (kind === 'bad') quake(el, t, k); else swell(el, t);
+            });
+            if (kind !== 'bad' && !reduce.matches) shatter(els, t, k, kind === 'bonus' ? GREY : GREEN);
+        } catch (e) { /* an older browser without these animations: the word still counts */ }
+    }
+    return { start, kick, letGo };
+})();
+
 function endSelection() {
     if (!isSelecting) return;
     isSelecting = false;
-    const word = currentPath.map(({r,c}) => boardCells[r][c]).join('');
+    const path = currentPath, word = path.map(({r,c}) => boardCells[r][c]).join('');
     currentPath = [];
+    tileFx?.kick();
 
     for (let r=0;r<boardRows;r++) for (let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
     const svg = document.getElementById('svg-overlay');
@@ -2937,6 +3117,7 @@ function endSelection() {
                 if (!roomMode && typeof tutProgressCheck === 'function') tutProgressCheck();
                 preview.classList.add('found');
                 previewFound(preview);
+                tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
             } else {
                 preview.textContent = 'Already found';
                 preview.classList.add('already','small');
@@ -2958,6 +3139,7 @@ function endSelection() {
             preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
             preview.classList.add('bonus','small');
             const fxMs = alreadyBonus ? 0 : wordFx.play(preview, false, { len: word.length, grey: true });
+            if (!alreadyBonus) tileFx?.letGo(path, word, 'bonus', false);
             preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
                 wordFx.stop();
                 preview.textContent = word;
@@ -2968,6 +3150,7 @@ function endSelection() {
         } else {
             preview.textContent = 'Invalid word';
             preview.classList.add('error','small');
+            tileFx?.letGo(path, word, 'bad', false);
             if (!roomMode && typeof tutWrongCheck === 'function') tutWrongCheck();
             preview._fadeTimer = setTimeout(() => {
                 preview.textContent = word;
@@ -2987,6 +3170,7 @@ function updatePathUI() {
     for (let r=0;r<boardRows;r++)
         for (let c=0;c<boardCols;c++)
             cellElements[r]?.[c]?.classList.toggle('active', currentPath.some(p=>p.r===r&&p.c===c));
+    tileFx?.kick();
 
     const svg = document.getElementById('svg-overlay');
     while (svg.firstChild) svg.removeChild(svg.firstChild);
@@ -2994,13 +3178,13 @@ function updatePathUI() {
 
     const cRect = document.getElementById('board-container').getBoundingClientRect();
     const pts = currentPath.map(({r,c}) => {
-        const rect = cellElements[r][c].getBoundingClientRect();
-        return { x: rect.left+rect.width/2-cRect.left, y: rect.top+rect.height/2-cRect.top };
+        const h = tileHome(cellElements[r][c]);
+        return { x: h.x-cRect.left, y: h.y-cRect.top };
     });
 
     const NS = 'http://www.w3.org/2000/svg';
     let cellRadius = 27;
-    outer: for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) if(cellElements[r]?.[c]){cellRadius=cellElements[r][c].getBoundingClientRect().width/2;break outer;}
+    outer: for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) if(cellElements[r]?.[c]){cellRadius=cellElements[r][c].offsetWidth/2;break outer;}
 
     const lastP=pts[pts.length-1], prevP=pts[pts.length-2];
     const dx=lastP.x-prevP.x, dy=lastP.y-prevP.y, dist=Math.sqrt(dx*dx+dy*dy)||1;
@@ -3037,6 +3221,7 @@ function clearPathUI() {
     for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
     const svg=document.getElementById('svg-overlay');
     while(svg.firstChild) svg.removeChild(svg.firstChild);
+    tileFx?.kick();
 }
 
 // ── Solo timer ─────────────────────────────────────────────────────────────
@@ -5611,30 +5796,34 @@ function showPanel(panel) {
   }
 
   // ── geometry / hit detection (circle, matches the main game) ──────────────
+  // Like the game, tiles are judged where they normally sit (tileHome), so the
+  // magnify, swell and shake never move a hit.
   function cellAtPoint(px, py) {
     const step = STEPS[stepIndex];
     for (let r = 0; r < step.rows; r++)
       for (let c = 0; c < step.cols; c++) {
         const el = cellEls[r]?.[c];
         if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
-        if ((px - cx) ** 2 + (py - cy) ** 2 <= (rect.width * 0.45) ** 2) return { r, c };
+        const h = tileHome(el);
+        if ((px - h.x) ** 2 + (py - h.y) ** 2 <= (h.w * 0.45) ** 2) return { r, c };
       }
     return null;
   }
 
   function cellCenter(r, c) {
     const cRect = $('tut-board').getBoundingClientRect();
-    const rect = cellEls[r][c].getBoundingClientRect();
-    return { x: rect.left + rect.width / 2 - cRect.left, y: rect.top + rect.height / 2 - cRect.top };
+    const h = tileHome(cellEls[r][c]);
+    return { x: h.x - cRect.left, y: h.y - cRect.top };
   }
 
   function cellRadiusPx() {
     const step = STEPS[stepIndex];
-    for (let r = 0; r < step.rows; r++) for (let c = 0; c < step.cols; c++) if (cellEls[r]?.[c]) return cellEls[r][c].getBoundingClientRect().width / 2;
+    for (let r = 0; r < step.rows; r++) for (let c = 0; c < step.cols; c++) if (cellEls[r]?.[c]) return cellEls[r][c].offsetWidth / 2;
     return 27;
   }
+
+  // The game's tile effects (magnify while swiping, flash/shake/swell/shards on let go) on this board
+  const TUT_TILES = { cells: () => cellEls, path: () => path, live: () => selecting };
 
   // ── pointer handling ──────────────────────────────────────────────────────
   function bindListeners() {
@@ -5655,6 +5844,7 @@ function showPanel(panel) {
     path = [{ r, c }];
     stopDemo();   // the player is attempting → drop the demo
     clearIdle();  // and stop the idle countdown while they interact
+    window.tileFx?.start(TUT_TILES);
     drawPath();
   }
 
@@ -5668,11 +5858,14 @@ function showPanel(panel) {
     if (!selecting) return;
     selecting = false;
     const step = STEPS[stepIndex];
-    const word = path.map(({ r, c }) => step.cells[r][c]).join('');
+    const picked = path, word = picked.map(({ r, c }) => step.cells[r][c]).join('');
     const ok = word === step.target;
     for (let r = 0; r < step.rows; r++) for (let c = 0; c < step.cols; c++) cellEls[r]?.[c]?.classList.remove('active');
     clearSvg();
     path = [];
+    window.tileFx?.kick();
+    // the target word = a right word; any other 4+ letters = a wrong word (strength from its length)
+    if (ok || word.length >= 4) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
     if (ok) { onSolved(); return; }
     $('tut-word').textContent = '';
     if (step.animate) {
@@ -5703,6 +5896,7 @@ function showPanel(panel) {
     for (let r = 0; r < step.rows; r++)
       for (let c = 0; c < step.cols; c++)
         cellEls[r]?.[c]?.classList.toggle('active', path.some(p => p.r === r && p.c === c));
+    window.tileFx?.kick();
     drawLines(path.map(p => cellCenter(p.r, p.c)), null);
   }
 
