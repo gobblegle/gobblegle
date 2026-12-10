@@ -307,20 +307,17 @@
         #test-banner a { color: #93c5fd; text-decoration: none; font-weight: 600; }
         #test-banner a:hover { text-decoration: underline; }
         /* ── The word above the board ──
-           A found word (and the Linguist Bonus message) hops letter by letter; a
-           wrong word's message fades in. The word never spills out of its box:
+           A found word gets the Shatter + Warp animation (wordFx, in the script), and
+           the Linguist Bonus message the same in grey; a wrong word's message fades in. The word never spills out of its box:
            the script at the end shrinks the letters to fit. */
         .current-word { white-space: nowrap; overflow-x: clip; padding: 0 8px; }
-        .cw-hop { display: inline-block; white-space: pre; animation: cw-hop 0.42s cubic-bezier(.3,.7,.3,1) both; }
-        @keyframes cw-hop {
-            0%   { transform: none; }
-            40%  { transform: translateY(-0.16em) scale(1.12); }
-            75%  { transform: translateY(0.03em); }
-            100% { transform: none; }
-        }
         .current-word.error.small { animation: cw-fade 0.35s ease-out; }
         @keyframes cw-fade { from { opacity: 0; } to { opacity: 1; } }
-        @media (prefers-reduced-motion: reduce) { .cw-hop, .current-word.error.small { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .current-word.error.small { animation: none; } }
+        /* Found-word animation layer: shards, the ring and the bending word fly over the page, under pop-ups */
+        #word-fx { position: fixed; inset: 0; pointer-events: none; z-index: 45; overflow: hidden; }
+        #word-fx > * { position: absolute; left: 0; top: 0; pointer-events: none; }
+        #word-fx .pt { will-change: transform, opacity; }
 
         /* ── Definition pop-up: tap the word above the board after finding it ── */
         .current-word.found, .current-word.already:not(.small), .current-word.bonus:not(.small) { cursor: pointer; }
@@ -1298,7 +1295,7 @@ function startSelection(r, c) {
     currentPath = [{r,c}];
     if (!roomMode) startTimer();
     const p = document.getElementById('word-preview');
-    clearTimeout(p._fadeTimer);
+    clearTimeout(p._fadeTimer); wordFx?.stop();
     p.classList.remove('found','already','bonus','error','small','settling');
     p.style.transition = ''; p.style.opacity = '';
     updatePathUI();
@@ -1313,25 +1310,252 @@ function handleHover(r, c) {
 
 const MAX_PATH = 20;   // most letters one swipe can hold
 
-// The text now in the preview hops letter by letter (a small wave, left to
-// right). Returns how long the wave takes, in ms.
-function previewHop(p) {
-    const text = p.textContent, step = Math.min(30, 300 / Math.max(text.length, 1));
-    p.textContent = '';
-    [...text].forEach((ch, i) => {
-        const s = document.createElement('span');
-        s.className = 'cw-hop'; s.textContent = ch;
-        s.style.animationDelay = `${Math.round(i * step)}ms`;
-        p.appendChild(s);
-    });
-    return Math.round((text.length - 1) * step) + 450;
-}
-// A newly found word: hop, then dim to its resting look.
+// ── A newly found word: Shatter + Warp ─────────────────────────────────────
+// Tom's design, picked 2026-12-09. One bulge slides left to right across the
+// word and bends it like a picture. It lingers on the first letters (two
+// thirds of the pause) and the last ones (one third) and rushes through the
+// middle. Little green and gold shards fly off each letter as the bulge
+// reaches it. Everything grows with each extra letter, from 4 (smallest) to
+// 12; a green glow rides the bulge from 8 letters (full at 11+). The longest
+// word(s) in the puzzle get the full-strength version, at their own normal
+// speed, plus a ring, a burst of shards and a quick blow-up of the whole word.
+// No glow afterwards, no shake, no sound. The Linguist Bonus message gets the
+// same animation in grey, sized by the bonus word's length (no ring).
+// While it moves, the word is drawn on
+// a canvas in a layer over the page (so the box can't clip it); then the real
+// text comes back, ready to tap for its definition.
+var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line has run
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    const more = X => Math.max(0, X - 1);            // extra for words past 12 letters
+
+    let layer = null;
+    const fxLayer = () => {
+        if (!layer) { layer = document.createElement('div'); layer.id = 'word-fx'; document.body.appendChild(layer); }
+        return layer;
+    };
+
+    // ── Shards: simple physics, baked into keyframes ──
+    function launch(o) {
+        const el = document.createElement('div');
+        el.className = 'pt';
+        Object.assign(el.style, { left: o.x + 'px', top: o.y + 'px', width: o.w + 'px', height: o.h + 'px',
+            marginLeft: (-o.w / 2) + 'px', marginTop: (-o.h / 2) + 'px' }, o.style || {});
+        fxLayer().appendChild(el);
+        const dt = 1 / 60, steps = Math.max(2, Math.round(o.life / dt));
+        const fade = o.fade ?? 0.5, shrink = o.shrink ?? 1, drag = o.drag ?? 0, g = o.g ?? 0;
+        const rot0 = rand(0, 360);
+        let px = 0, py = 0, vx = o.vx, vy = o.vy;
+        const frames = [];
+        for (let i = 0; i <= steps; i++) {
+            const tau = i * dt, off = i / steps;
+            if (i % 2 === 0 || i === steps) {
+                const op = off < fade ? 1 : Math.max(0, 1 - (off - fade) / (1 - fade));
+                frames.push({ transform: `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${(rot0 + (o.spin || 0) * tau).toFixed(1)}deg) scale(${(1 + (shrink - 1) * off).toFixed(3)})`,
+                              opacity: +op.toFixed(3), offset: off });
+            }
+            const dr = Math.exp(-drag * dt);
+            vx *= dr; vy *= dr; vy += g * dt; px += vx * dt; py += vy * dt;
+        }
+        el.animate(frames, { duration: o.life * 1000, fill: 'forwards' }).onfinish = () => el.remove();
+    }
+    const GREEN = ['#22c55e', '#16a34a', '#4ade80', '#bbf7d0', '#facc15'];
+    const GREY  = ['#94a3b8', '#64748b', '#cbd5e1', '#7c8799', '#b6bfcc'];   // Linguist Bonus
+    const TRIS  = ['polygon(50% 0,100% 100%,0 80%)', 'polygon(0 0,100% 30%,40% 100%)', 'polygon(20% 0,100% 60%,0 100%)'];
+    function shard(x, y, a, v, t, life, pal) {
+        const s = 5 + 4 * t;
+        launch({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 40, drag: 5.5, life,
+            w: s, h: s * rand(0.8, 1.3), fade: 0.3, shrink: 0.25, spin: rand(-500, 500),
+            style: { background: pick(pal), clipPath: pick(TRIS) } });
+    }
+    function letterShards(x, y, t, X, scale, pal) {   // scale: fewer per letter when the text is longer than the word
+        const count = Math.floor((1.5 + 4 * t + 2 * more(X)) * scale + Math.random());
+        for (let j = 0; j < count; j++)
+            shard(x, y, rand(0, Math.PI * 2), (170 + 270 * t) * rand(0.6, 1.1), t, (0.42 + 0.25 * t) * rand(0.85, 1.1), pal);
+    }
+    function ringPop(r, t, X) {   // longest word: a ring plus a big burst of shards
+        const ring = document.createElement('div'), D = 70 + r.width * 0.5;
+        ring.className = 'pt';
+        Object.assign(ring.style, { left: r.cx + 'px', top: r.cy + 'px', width: D + 'px', height: D + 'px',
+            marginLeft: (-D / 2) + 'px', marginTop: (-D / 2) + 'px', borderRadius: '50%', border: '3px solid #4ade80' });
+        fxLayer().appendChild(ring);
+        ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: `scale(${1.6 + 0.8 * X})`, opacity: 0 }],
+            { duration: 650, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => ring.remove();
+        const n = Math.round(14 + 52 * (t - 0.5) + 16 * more(X));
+        for (let i = 0; i < n; i++) shard(r.left + rand(0, r.width), r.cy, rand(0, Math.PI * 2), (300 + 300 * t) * rand(0.5, 1.1), t, rand(0.5, 0.7), GREEN);
+    }
+
+    // ── The bulge. Pairs are [4-letter word, 12-letter word]; lengths between are in between. ──
+    const SWEEP = [450, 1300];   // ms for the bulge to cross the word
+    const EASE  = [2.2, 2.6];    // how much it pauses on the first and last letters altogether
+    const START_SHARE = 2 / 3;   // share of that pause spent at the start
+    const BLOW_MS = 560, BLOW_SIZE = 1.22;   // longest word: whole-word blow-up with the ring
+    // Bulge position (0 = first letter, 1 = last) at time u (0..1); m is where it moves fastest.
+    const splitPoint = (k, share) => { const r = Math.pow(share / (1 - share), k / (k - 1)); return r / (1 + r); };
+    const easeIO    = (u, k, m) => u < m ? m * Math.pow(u / m, k) : 1 - (1 - m) * Math.pow((1 - u) / (1 - m), k);
+    const easeIOinv = (p, k, m) => p < m ? m * Math.pow(p / m, 1 / k) : 1 - (1 - m) * Math.pow((1 - p) / (1 - m), 1 / k);
+    function planFor(n, longest) {
+        const ts = clamp01((n - 4) / 8), Xs = Math.max(0, (n - 4) / 8);     // speed: from the word's real length
+        const t = longest ? 1 : ts, X = longest ? Math.max(Xs, 1) : Xs;     // strength: full for the longest word
+        const sweep = lerp(SWEEP[0], SWEEP[1], ts) + 0.4 * (SWEEP[1] - SWEEP[0]) * more(Xs);
+        const k = lerp(EASE[0], EASE[1], ts);
+        return { n, t, X, sweep, k, m: splitPoint(k, START_SHARE),
+            g: longest ? 1 : clamp01((n - 7) / 4),   // glow: faint at 8 letters, full at 11+
+            amp: 0.12 + 0.30 * t,                     // how much bigger the letters get under the bulge
+            dip: 0.05 + 0.05 * t,                     // how much they shrink as it lets go
+            rise: 0.22 * sweep + 60,                  // the bulge swells up on the first letters
+            fall: 300 + 200 * ts,                     // ...and lets go on the last ones
+            width: lerp(1.2, 1.6, t) };               // bulge width, in letters
+    }
+    function ampAt(P, tau) {   // swell up, hold, shrink a little below normal, settle
+        let a;
+        if (tau < P.rise) a = 1 - Math.pow(1 - tau / P.rise, 3);
+        else if (tau <= P.sweep) a = 1;
+        else {
+            const u = Math.min(1, (tau - P.sweep) / P.fall), low = -P.dip / P.amp;
+            if (u < 0.55) { const v = u / 0.55; a = 1 + (low - 1) * v * v * (3 - 2 * v); }
+            else { const v = (u - 0.55) / 0.45; a = low * (1 - v) * (1 - v); }
+        }
+        return a * P.amp;
+    }
+    // At distance d (px) from the bulge's centre: shift sideways (D), stretch across (sx) and up-down (sy).
+    function field(d, A, w) {
+        const q = d / w, gs = Math.exp(-q * q);
+        const behind = A > 0 ? 0.18 * Math.exp(-Math.pow((d + 1.8 * w) / (1.2 * w), 2)) : 0;   // slight shrink just behind it
+        return { D: A * d * gs, sx: 1 + A * (1 - 2 * q * q) * gs, sy: 1 + A * (gs - behind) };
+    }
+
+    let cur = null;   // the animation now running
+    function stop() {
+        if (!cur) return;
+        cancelAnimationFrame(cur.raf);
+        cur.timers.forEach(clearTimeout);
+        cur.cv.remove();
+        cur.p.style.color = '';
+        cur = null;
+    }
+
+    // Plays on the text now showing in p. Returns how long it runs, in ms (0 = nothing to play).
+    // opt.len: the word length that sets its size and speed (default: the text's length);
+    // opt.grey: the Linguist Bonus colours.
+    function play(p, longest, opt = {}) {
+        stop();
+        const text = p.firstChild, word = p.textContent, n = word.length;
+        if (reduce.matches || n < 2 || !text || text.nodeType !== 3 || p.childNodes.length !== 1) return 0;
+        window.fitWordPreview?.();   // new text: shrink it to fit the box now, before measuring
+        const size = opt.len || n, P = planFor(size, longest);
+        const pal = opt.grey ? GREY : GREEN, glow = opt.grey ? 'rgba(148,163,184,.9)' : 'rgba(74,222,128,.95)';
+        const scale = size / [...word].filter(ch => ch.trim()).length;
+
+        // Where the box and each letter sit right now.
+        const range = document.createRange();
+        const chars = [...word].map((_, i) => { range.setStart(text, i); range.setEnd(text, i + 1); return range.getBoundingClientRect(); });
+        range.selectNodeContents(text);
+        const wr = range.getBoundingClientRect(), br = p.getBoundingClientRect();
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const padX = 28, padY = 30, W = br.width + padX * 2, H = br.height + padY * 2;
+        const ox = br.left - padX, oy = br.top - padY;   // canvas corner, in screen terms
+
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+        cv.style.cssText = `width:${W}px;height:${H}px;left:${ox}px;top:${oy}px`;
+        const make = () => { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; return [c, c.getContext('2d')]; };
+        const [src, sctx] = make(), [tcv, tctx] = make(), [gcv, gctx] = make();
+
+        // Paint the word exactly where it sits, then hide the real text while the canvas shows it.
+        const cs = getComputedStyle(p);
+        sctx.scale(dpr, dpr);
+        sctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        sctx.fillStyle = cs.color;
+        const m = sctx.measureText(word);
+        const fa = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent, fd = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent;
+        chars.forEach((r, i) => sctx.fillText(word[i], r.left - ox, r.top - oy + (r.height - (fa + fd)) / 2 + fa));
+        fxLayer().appendChild(cv);
+        p.style.color = 'transparent';
+
+        const ctx = cv.getContext('2d'), Hd = cv.height;
+        const mid = (wr.top + wr.height / 2 - oy) * dpr;
+        const xs = chars.map(r => r.left + r.width / 2 - ox);
+        const w = (xs[n - 1] - xs[0]) / (n - 1) * P.width;
+        const left = Math.max(0, Math.floor((wr.left - ox - 24) * dpr)), right = Math.min(cv.width, Math.ceil((wr.right - ox + 24) * dpr));
+        const draw = tau => {
+            const A = ampAt(P, tau), on = clamp01(A / P.amp);
+            const c = xs[0] + easeIO(Math.min(1, tau / P.sweep), P.k, P.m) * (xs[n - 1] - xs[0]);
+            // the word, redrawn one thin strip at a time, each strip moved and stretched by the bulge
+            tctx.clearRect(0, 0, cv.width, Hd);
+            for (let X = left; X < right; X++) {
+                const x = (X + 0.5) / dpr, f = field(x - c, A, w);
+                tctx.drawImage(src, X, 0, 1, Hd, (x + f.D) * dpr - f.sx / 2, mid - mid * f.sy, f.sx + 0.4, Hd * f.sy);
+            }
+            ctx.clearRect(0, 0, cv.width, Hd);
+            if (P.g > 0 && on > 0.02) {   // glow: a soft shadow of the bent word, only around the bulge
+                gctx.globalCompositeOperation = 'source-over';
+                gctx.clearRect(0, 0, cv.width, Hd);
+                gctx.save();
+                gctx.shadowColor = glow; gctx.shadowBlur = 14 * dpr; gctx.shadowOffsetX = cv.width + 100;
+                gctx.drawImage(tcv, -(cv.width + 100), 0);   // only the shadow lands on the canvas
+                gctx.restore();
+                const grad = gctx.createLinearGradient((c - 3 * w) * dpr, 0, (c + 3 * w) * dpr, 0);
+                for (let i = 0; i <= 12; i++) { const q = i / 2 - 3; grad.addColorStop(i / 12, `rgba(0,0,0,${(P.g * on * Math.exp(-q * q)).toFixed(3)})`); }
+                gctx.globalCompositeOperation = 'destination-in';
+                gctx.fillStyle = grad;
+                gctx.fillRect(0, 0, cv.width, Hd);
+                ctx.drawImage(gcv, 0, 0);
+            }
+            ctx.drawImage(tcv, 0, 0);
+        };
+
+        const me = cur = { p, cv, raf: 0, timers: [] };
+        const moved = () => { const b = p.getBoundingClientRect(); return [b.left - br.left, b.top - br.top]; };   // if the page scrolls
+        const total = P.sweep + P.fall, t0 = performance.now();
+        const tick = () => {
+            if (cur !== me) return;
+            const tau = performance.now() - t0, [dx, dy] = moved();
+            cv.style.left = (ox + dx) + 'px'; cv.style.top = (oy + dy) + 'px';
+            draw(Math.min(tau, total));
+            if (tau < total) me.raf = requestAnimationFrame(tick);
+        };
+        tick();
+
+        // Shards leave each letter as the bulge reaches it.
+        chars.forEach((r, i) => {
+            if (!word[i].trim()) return;   // not from spaces
+            const at = i === 0 ? P.rise * 0.6 : P.sweep * easeIOinv(i / (n - 1), P.k, P.m);
+            me.timers.push(setTimeout(() => { const [dx, dy] = moved(); letterShards(r.left + r.width / 2 + dx, r.top + r.height * 0.25 + dy, P.t, P.X, scale, pal); }, at));
+        });
+        let end = total;
+        if (longest) {   // ring pops and the whole word blows up with it
+            me.timers.push(setTimeout(() => {
+                const [dx, dy] = moved();
+                ringPop({ left: wr.left + dx, width: wr.width, cx: wr.left + wr.width / 2 + dx, cy: wr.top + wr.height / 2 + dy }, P.t, P.X);
+                const size = Math.min(BLOW_SIZE, Math.max(1.08, (innerWidth - 12) / wr.width));   // stay on screen if it can
+                cv.style.transformOrigin = `${wr.left + wr.width / 2 - ox}px ${wr.top + wr.height / 2 - oy}px`;
+                cv.animate([
+                    { transform: 'scale(1)', offset: 0, easing: 'cubic-bezier(.2,.9,.3,1)' },
+                    { transform: `scale(${size})`, offset: 0.3, easing: 'cubic-bezier(.45,0,.55,1)' },
+                    { transform: 'scale(.97)', offset: 0.75, easing: 'ease-out' },
+                    { transform: 'scale(1)', offset: 1 },
+                ], { duration: BLOW_MS });
+            }, P.sweep));
+            end = Math.max(end, P.sweep + BLOW_MS + 20);
+        }
+        me.timers.push(setTimeout(() => { if (cur === me) stop(); }, end));
+        return end;
+    }
+    return { play, stop };
+})();
+// The longest word length on this board (for the longest-word show).
+function longestWordLength() { let m = 0; for (const w of validWords) if (w.length > m) m = w.length; return m; }
+// A newly found word: Shatter + Warp, then dim to its resting look.
 function previewFound(p) {
+    const ms = wordFx.play(p, p.textContent.length >= longestWordLength());
     p._fadeTimer = setTimeout(() => {
         p.classList.add('settling');
         requestAnimationFrame(() => { p.style.opacity = '0.5'; });
-    }, previewHop(p));
+    }, ms || 450);
 }
 
 function endSelection() {
@@ -1345,7 +1569,7 @@ function endSelection() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
     const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer);
+    clearTimeout(preview._fadeTimer); wordFx?.stop();
     preview.classList.remove('found','already','bonus','error','small','settling');
     preview.style.transition = ''; preview.style.opacity = '1';
 
@@ -1379,13 +1603,14 @@ function endSelection() {
             }
             preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
             preview.classList.add('bonus','small');
-            if (!alreadyBonus) previewHop(preview);
-            preview._fadeTimer = setTimeout(() => {
+            const fxMs = alreadyBonus ? 0 : wordFx.play(preview, false, { len: word.length, grey: true });
+            preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
+                wordFx.stop();
                 preview.textContent = word;
                 preview.classList.remove('small');
                 preview.classList.add('settling');
                 requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
-            }, 1000);
+            }, Math.max(1000, fxMs));
         } else {
             preview.textContent = 'Invalid word';
             preview.classList.add('error','small');
@@ -1451,7 +1676,7 @@ function updatePathUI() {
 function clearPathUI() {
     currentPath = [];
     const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer);
+    clearTimeout(preview._fadeTimer); wordFx?.stop();
     preview.classList.remove('found','already','bonus','error','small','settling');
     preview.style.transition=''; preview.style.opacity=''; preview.textContent='';
     for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
@@ -2519,6 +2744,7 @@ document.addEventListener('keydown', e => {
     };
     new MutationObserver(fit).observe(p, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     addEventListener('resize', fit);
+    window.fitWordPreview = fit;   // the found-word animation sizes the text first, then draws it
 })();
 </script>
 <script>
