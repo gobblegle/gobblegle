@@ -235,7 +235,7 @@
             background: var(--surface); border-radius: 12px;
         }
         .current-word.found    { color: #22c55e; }
-        .current-word.already  { color: var(--word-already); }
+        .current-word.already  { color: #3e9e63; }   /* soft green: an already-found word (Tom, 2026-12-11) */
         .current-word.bonus    { color: var(--word-already); }
         .current-word.error    { color: var(--error); }
         .current-word.small    { font-size: 1.1rem; }
@@ -2661,7 +2661,7 @@ function startSelection(r, c) {
     currentPath = [{r,c}];
     if (!roomMode) startTimer();
     const p = document.getElementById('word-preview');
-    clearTimeout(p._fadeTimer); wordFx?.stop();
+    clearTimeout(p._fadeTimer); wordFx?.stop(); textFx?.stop(p);
     p.classList.remove('found','already','bonus','error','small','settling');
     p.style.transition = ''; p.style.opacity = '';
     tileFx?.start();
@@ -2925,6 +2925,44 @@ function previewFound(p) {
     }, ms || 450);
 }
 
+// ── An already-found word: the word above the board ──────────────────────
+// Tom's design, picked 2026-12-11 after demos 7–11. The message ("Already found"
+// in a soft green; "Already found (linguist bonus)" stays grey) fades in as a
+// faint glow rises and falls, in step with the tiles' glow (450 ms). After 1 s it
+// fades out (160 ms) and the word fades straight in to its usual half-faded look
+// (300 ms): no glow, never brighter than where it ends (Tom: "It should just fade
+// in to its final form"). Reduced motion: no fades, the word swaps back as before.
+var textFx = (() => {   // var: safe to check (textFx?.stop) before this line has run
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const IDS = ['text', 'textOut', 'wordIn'];
+    function stop(p) { try { p.getAnimations().forEach(a => { if (IDS.includes(a.id)) a.cancel(); }); } catch (e) {} }
+    // p already shows the message; word = what comes back after it
+    function already(p, word) {
+        const back = () => { stop(p); p.textContent = word; p.classList.remove('small'); };
+        const asBefore = () => { p._fadeTimer = setTimeout(() => {
+            back(); p.classList.add('settling'); requestAnimationFrame(() => { p.style.opacity = '0.5'; });
+        }, 1000); };
+        if (reduce.matches || !p.animate) return asBefore();
+        try {
+            const [r, g, b] = getComputedStyle(p).color.match(/[\d.]+/g) || [0, 0, 0];
+            const glow = a => `0 0 8px rgba(${r},${g},${b},${a})`;
+            p.animate([
+                { opacity: 0, textShadow: glow(0), easing: 'ease-in-out' },
+                { opacity: 1, textShadow: glow(0.42), offset: 0.42, easing: 'ease-in-out' },
+                { opacity: 1, textShadow: glow(0) },
+            ], { duration: 450, id: 'text' });
+            p._fadeTimer = setTimeout(() => {
+                p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards', id: 'textOut' });
+                p._fadeTimer = setTimeout(() => {   // a timer, not the fade's end, so the word always comes back
+                    back(); p.style.opacity = '0.5';
+                    p.animate([{ opacity: 0 }, { opacity: 0.5 }], { duration: 300, easing: 'ease-out', id: 'wordIn' });
+                }, 160);
+            }, 1000);
+        } catch (e) { stop(p); asBefore(); }
+    }
+    return { stop, already };
+})();
+
 // ── Board tiles: magnify while swiping, and what they do when you let go ───
 // Tom's design, picked 2026-12-10 after six demos (tile-animations 1–6).
 // While swiping: the tiles around the last letter picked grow a little (up to
@@ -2943,7 +2981,8 @@ function previewFound(p) {
 //   right word     → green flash, the swiped tiles swell (level 2), green shards fly off them (level 3)
 //   wrong word     → red flash, each swiped tile shakes on its own (earthquake level 4)
 //   Linguist Bonus → the same as a right word, in grey
-//   already found, or under 4 letters → nothing
+//   already found  → a faint, quick glow (green; grey for a Linguist Bonus word): Tom, demos 7–11
+//   under 4 letters → nothing
 // Reduced motion: no magnify, swell, shake or shards, just the flash.
 var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line has run
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -3086,7 +3125,33 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
             if (kind !== 'bad' && !reduce.matches) shatter(els, t, k, kind === 'bonus' ? GREY : GREEN);
         } catch (e) { /* an older browser without these animations: the word still counts */ }
     }
-    return { start, kick, letGo };
+    // ── An already-found word: a faint, quick glow (Tom's picks: "Fainter", once, 450 ms) ──
+    const SOFT = { mix: 0.25, glow: 4, a: 0.15, ms: 450 };   // how far border/fill go toward the colour · halo px · halo strength
+    const rgbOf = c => {
+        c = String(c).trim();
+        if (c[0] === '#') { if (c.length === 4) c = '#' + [...c.slice(1)].map(x => x + x).join(''); return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); }
+        const m = c.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : [255, 255, 255];
+    };
+    const mix = (a, b, t) => { const A = rgbOf(a), B = rgbOf(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`; };
+    function soft(el, kind) {
+        const c = FLASH[kind], cs = getComputedStyle(el);
+        const fill = document.body.classList.contains('dark') ? c.dark : c.fill;
+        const bg = cs.getPropertyValue('--tile-bg').trim() || '#ffffff';
+        const bd = cs.getPropertyValue(el.classList.contains('exhausted') ? '--exhausted-border' : '--border').trim() || '#e8d5c4';
+        const rest = { borderColor: bd, backgroundColor: bg, boxShadow: `0 0 0 0 rgba(${c.ring},0)` };
+        el.animate([
+            { ...rest, easing: 'ease-in-out' },
+            { borderColor: mix(bd, c.line, SOFT.mix), backgroundColor: mix(bg, fill, SOFT.mix),
+              boxShadow: `0 0 ${SOFT.glow}px ${SOFT.glow / 4}px rgba(${c.ring},${SOFT.a})`, offset: 0.42, easing: 'ease-in-out' },
+            rest,
+        ], { duration: SOFT.ms });
+    }
+    // grey: an already-found Linguist Bonus word · cells: the board's tiles (the game's unless handed another board's)
+    function again(path, grey, cells = cellElements) {
+        try { [...new Set(path.map(({ r, c }) => cells[r]?.[c]).filter(Boolean))].forEach(el => soft(el, grey ? 'bonus' : 'good')); }
+        catch (e) { /* an older browser without these animations: nothing else changes */ }
+    }
+    return { start, kick, letGo, again };
 })();
 
 function endSelection() {
@@ -3101,7 +3166,7 @@ function endSelection() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
     const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer); wordFx?.stop();
+    clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
     preview.classList.remove('found','already','bonus','error','small','settling');
     preview.style.transition = ''; preview.style.opacity = '1';
 
@@ -3121,12 +3186,8 @@ function endSelection() {
             } else {
                 preview.textContent = 'Already found';
                 preview.classList.add('already','small');
-                preview._fadeTimer = setTimeout(() => {
-                    preview.textContent = word;
-                    preview.classList.remove('small');
-                    preview.classList.add('settling');
-                    requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
-                }, 1000);
+                tileFx?.again(path, false);
+                textFx.already(preview, word);
             }
         } else if (bonusWords.has(word)) {
             // Linguist Bonus — a valid English word the curator pruned from this
@@ -3138,15 +3199,20 @@ function endSelection() {
             }
             preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
             preview.classList.add('bonus','small');
-            const fxMs = alreadyBonus ? 0 : wordFx.play(preview, false, { len: word.length, grey: true });
-            if (!alreadyBonus) tileFx?.letGo(path, word, 'bonus', false);
-            preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
-                wordFx.stop();
-                preview.textContent = word;
-                preview.classList.remove('small');
-                preview.classList.add('settling');
-                requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
-            }, Math.max(1000, fxMs));
+            if (alreadyBonus) {   // the same faint glow and fades as an already-found word, in grey
+                tileFx?.again(path, true);
+                textFx.already(preview, word);
+            } else {
+                const fxMs = wordFx.play(preview, false, { len: word.length, grey: true });
+                tileFx?.letGo(path, word, 'bonus', false);
+                preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
+                    wordFx.stop();
+                    preview.textContent = word;
+                    preview.classList.remove('small');
+                    preview.classList.add('settling');
+                    requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
+                }, Math.max(1000, fxMs));
+            }
         } else {
             preview.textContent = 'Invalid word';
             preview.classList.add('error','small');
@@ -3215,7 +3281,7 @@ function updatePathUI() {
 function clearPathUI() {
     currentPath = [];
     const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer); wordFx?.stop();
+    clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
     preview.classList.remove('found','already','bonus','error','small','settling');
     preview.style.transition=''; preview.style.opacity=''; preview.textContent='';
     for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
@@ -3868,7 +3934,7 @@ function revealHintWord(len) {
 
     // Show it in the preview exactly like a freshly found word (green, settling).
     const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer); wordFx?.stop();
+    clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
     preview.classList.remove('found','already','bonus','error','small','settling');
     preview.style.transition=''; preview.style.opacity='1';
     preview.textContent = word;
