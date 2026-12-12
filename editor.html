@@ -317,8 +317,6 @@
         .vw-save { font-weight: 700; }
         .vw-save.err { color: var(--error); }
         .vw-save.ok { color: #16a34a; }
-        .vw-tools { margin-top: 6px; }
-        .vw-tools .btn { padding: 4px 10px; font-size: 0.82rem; }
         /* Unused tiles pop-up: future puzzles with tiles no word uses (grey in the game) */
         #unused-modal .ws-panel { max-width: 460px; }
         .vu-ok { color: #16a34a; }
@@ -1051,9 +1049,7 @@
             </span>
         </div>
         <div style="display:flex;flex-direction:column;min-height:0;flex:1">
-            <div class="vw-summary"><span id="vw-summary"></span> <span class="vw-save" id="vw-save"></span>
-                <div class="vw-tools"><button class="btn btn-sec" type="button" onclick="vuCheck()" title="List the puzzles from tomorrow on that have a tile no word uses (it shows grey in the game)">Check for unused tiles</button></div>
-            </div>
+            <div class="vw-summary"><span id="vw-summary"></span> <span class="vw-save" id="vw-save"></span></div>
             <div class="ws-sortbar">
                 Sort
                 <span class="ws-sort">
@@ -1238,6 +1234,7 @@
 <div id="ed-menu" class="ws-modal-shell ed-menu-shell" onclick="if (event.target === this) closeEdMenu()">
     <div class="ed-menu" role="menu">
         <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openValidate()">Validate all future puzzles</button>
+        <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); vuCheck()">Check for unused tiles</button>
         <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openDictEdit()">Add or remove dictionary words</button>
         <button class="ed-menu-item ed-only" role="menuitem" id="editors-btn" style="display:none" onclick="closeEdMenu(); openEditors()">👥 Editors</button>
         <div class="ed-menu-sep ed-only"></div>
