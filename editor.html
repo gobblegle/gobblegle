@@ -316,27 +316,6 @@
         .vw-save { font-weight: 700; }
         .vw-save.err { color: var(--error); }
         .vw-save.ok { color: #16a34a; }
-        /* Unused tiles pop-up: future puzzles with tiles no word uses (grey in the game) */
-        #unused-modal .ws-panel { max-width: 460px; }
-        .vu-ok { color: #16a34a; }
-        .vu-row {
-            display: flex; align-items: center; gap: 12px; width: 100%;
-            padding: 10px 18px; border: 0; border-bottom: 1px solid var(--border);
-            background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
-        }
-        .vu-row:hover { background: var(--cell-active); }
-        .vu-board { display: inline-grid; gap: 2px; flex: none; }
-        .vu-board span {
-            width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
-            font-size: 0.66rem; font-weight: 700; border: 1px solid var(--border); border-radius: 4px;
-            background: var(--bg); color: var(--text);
-        }
-        .vu-board span.gap { border-color: transparent; background: none; }
-        .vu-board span.grey { color: var(--exhausted-text); border-color: var(--exhausted-border); }
-        .vu-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.86rem; }
-        .vu-text b { font-weight: 700; }
-        .vu-what { font-size: 0.78rem; color: var(--text-muted); }
-        .vu-go { flex: none; color: var(--text-muted); font-size: 1.2rem; }
 
         /* ── Sign-in gate ──
            The editor stays hidden until an approved account signs in. The real
@@ -1166,27 +1145,6 @@
     </div>
 </div>
 
-<!-- Unused tiles: the saved FUTURE puzzles (tomorrow on, Regular + Mini) with a
-     tile no word in the puzzle's word list uses, so it shows grey in the game.
-     Only reads; tap a puzzle to open it in One board. -->
-<div id="unused-modal" class="ws-modal-shell">
-    <div class="ws-panel">
-        <div class="ws-header">
-            <span>Unused tiles</span>
-            <span style="display:flex;gap:6px">
-                <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="vuCheck()" title="Check every puzzle from tomorrow on again">Check again</button>
-                <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeUnused()">✕</button>
-            </span>
-        </div>
-        <div class="vw-summary" id="vu-summary"></div>
-        <div class="ws-body" id="vu-body"></div>
-        <div class="ws-footer">
-            <span class="ws-footer-note">Grey tiles: no word in that puzzle's list uses them. Tap a puzzle to open it in One board, fix it (Mixup, or change the letter), then Save.</span>
-            <button class="btn" onclick="closeUnused()">Done</button>
-        </div>
-    </div>
-</div>
-
 <!-- Word-forms popup: click a word in either word list to see its other forms -->
 <div id="word-forms-modal" class="ws-modal-shell" onclick="if (event.target === this) closeWordForms()">
     <div class="ws-panel">
@@ -1320,7 +1278,6 @@
 <div id="ed-menu" class="ws-modal-shell ed-menu-shell" onclick="if (event.target === this) closeEdMenu()">
     <div class="ed-menu" role="menu">
         <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openValidate()">Validate all future puzzles</button>
-        <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); vuCheck()">Check for unused tiles</button>
         <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openDictEdit()">Add or remove dictionary words</button>
         <button class="ed-menu-item ed-only" role="menuitem" id="editors-btn" style="display:none" onclick="closeEdMenu(); openEditors()">👥 Editors</button>
         <div class="ed-menu-sep ed-only"></div>
@@ -3158,97 +3115,6 @@ async function _vwFlush() {
     if (vw.dirty.size && _vw === vw && !vw.errors) { clearTimeout(vw.timer); vw.timer = setTimeout(_vwFlush, 300); }
     // The board open in One-board may be one of these: refresh its count.
     scheduleWordCount();
-}
-
-// ── Unused tiles: future puzzles with a tile no word uses ───────────────────
-// The same puzzles Validate reads (tomorrow on, Regular + Mini), each with its
-// word list as it stands after every ✓/✕ so far (the list the game will get),
-// and the game's own grey-tile rule: a letter tile that no word's first path
-// passes through (same search order as the game). Only reads; writes nothing.
-function closeUnused() { document.getElementById('unused-modal').classList.remove('open'); }
-
-function _vuGrey(b) {
-    const nb = _bbNeighbors(b.cfg.rows, b.cfg.cols), used = new Set();
-    for (const w of _vwLists(b).words) {
-        const p = _bbFirstPath(w, b.grid, nb);
-        if (p) for (const k of p) used.add(k);
-    }
-    const grey = [];
-    b.grid.forEach((v, k) => { if (v && !used.has(k)) grey.push(k); });
-    return grey;
-}
-
-let _vuBusy = false;
-async function vuCheck() {
-    if (_vuBusy) return;
-    const sum = document.getElementById('vu-summary'), body = document.getElementById('vu-body');
-    document.getElementById('unused-modal').classList.add('open');
-    _vuBusy = true;
-    try {
-        // A board was saved or pushed since the puzzles were read: read them again first.
-        if (!_vw || _vw.stale) { sum.textContent = 'Reading the puzzles…'; body.innerHTML = ''; await vwStart(); }
-        // Still being read (the Validate list was opened a moment ago): wait for it.
-        while (_vw && !_vw.words) { sum.textContent = 'Reading the puzzles…'; await new Promise(r => setTimeout(r, 200)); }
-        if (!_vw) { sum.textContent = document.getElementById('vw-summary').textContent || "Couldn't read the puzzles. Press Check again to try again."; return; }
-        vuRender();
-    } finally { _vuBusy = false; }
-}
-
-function vuRender() {
-    const sum = document.getElementById('vu-summary'), body = document.getElementById('vu-body');
-    const hits = [];
-    for (const b of _vw.boards) { const grey = _vuGrey(b); if (grey.length) hits.push({ b, grey }); }
-    hits.sort((x, y) => x.b.date.localeCompare(y.b.date) || (x.b.track === 'mini') - (y.b.track === 'mini'));
-    const total = _vw.boards.length;
-    body.innerHTML = ''; sum.innerHTML = '';
-    if (!total) { sum.textContent = 'No puzzles are saved for tomorrow or later yet.'; return; }
-    const B = (t, cls) => { const b = document.createElement('b'); b.textContent = t; if (cls) b.className = cls; return b; };
-    if (!hits.length) {
-        sum.append(B('No unused tiles.', 'vu-ok'), ` Every tile is used in all ${total} puzzle${_btS(total)} from tomorrow on.`);
-        return;
-    }
-    sum.append(B(`${hits.length} of ${total}`), ` puzzles from tomorrow on ${hits.length === 1 ? 'has' : 'have'} unused tiles. Tap one to open it in One board.`);
-    const frag = document.createDocumentFragment();
-    for (const { b, grey } of hits) {
-        const row = document.createElement('button');
-        row.type = 'button'; row.className = 'vu-row';
-        row.title = `Open the ${_btTrackName(b.track)} puzzle for ${_btFmtDate(b.date)} in One board`;
-        row.onclick = () => vuOpen(b.track, b.date);
-        // The board, with the unused tiles grey as in the game.
-        const board = document.createElement('span');
-        board.className = 'vu-board';
-        board.style.gridTemplateColumns = `repeat(${b.cfg.cols}, 18px)`;
-        const g = new Set(grey);
-        b.grid.forEach((v, k) => {
-            const t = document.createElement('span');
-            t.textContent = v || '';
-            t.className = !v ? 'gap' : g.has(k) ? 'grey' : '';
-            board.appendChild(t);
-        });
-        const text = document.createElement('span');
-        text.className = 'vu-text';
-        const what = document.createElement('span');
-        what.className = 'vu-what';
-        what.textContent = `${grey.length} unused tile${_btS(grey.length)}: ${grey.map(k => b.grid[k]).join(', ')}`;
-        const head = document.createElement('span');
-        head.append(B(_btFmtDate(b.date)), ` · ${_btTrackName(b.track)}`);
-        text.append(head, what);
-        const go = document.createElement('span');
-        go.className = 'vu-go'; go.textContent = '›';
-        row.append(board, text, go);
-        frag.appendChild(row);
-    }
-    body.appendChild(frag);
-}
-
-// Open one puzzle from the list in One board (switching Regular/Mini if needed).
-async function vuOpen(track, date) {
-    closeUnused(); closeValidate();
-    edSetView('single');
-    if ((track === 'mini') !== edMini) await edSetTrack(track);   // an unsaved board waits on the side you left
-    if (date === edSelectedDate) return;                           // already on screen
-    if (_edSearchBusy() || !_edConfirmDiscard()) return;
-    await selectCalendarDay(date, true);
 }
 
 // ── Add/Remove Words — general DICTIONARY editing ───────────────────────────
