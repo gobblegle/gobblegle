@@ -6416,14 +6416,6 @@ function _fpPayload(it) {
     if (it.word && edCanSpell(it.word, cells, it.rows, it.cols) && l.words.includes(it.word)) p.seedWord = it.word;
     return p;
 }
-function _fpDatesText(items) {
-    const out = [];
-    for (const t of ['daily', 'mini']) {
-        const ds = items.filter(it => it.track === t).map(it => it.date).sort();
-        if (ds.length) out.push(`${_btTrackName(t)} ${_btDateRuns(ds)}`);
-    }
-    return out.join(' · ');
-}
 async function fpSave() {
     if (_fpBusy || !fp || !fp.loaded) return;
     const say = (m, t) => _btStatus('fp-status', m, t);
@@ -6483,7 +6475,7 @@ async function fpSave() {
             const cb = _fpCardOf(it)?.querySelector('.bt-ok input'); if (cb) cb.checked = false;
         }
         _fpSaveDraftNow();
-        say(`Saved ${okItems.length} puzzle${_btS(okItems.length)}: ${_fpDatesText(okItems)}.`, 'ok');
+        say('Saved', 'ok');   // Tom: just "Saved" (the list of dates was too long)
     } finally { _fpSetBusy(false); _fpRenderBar(); }
 }
 // Back in One board: a day just saved here is loaded again, so a Save there
