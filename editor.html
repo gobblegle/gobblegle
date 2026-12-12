@@ -61,7 +61,7 @@
             border-bottom: 1px solid var(--border); background: var(--surface);
             position: relative;
         }
-        /* ☰ in the header: on the sign-in screen and in Batch (One board has its own in the top row). */
+        /* ☰ in the header's top-right corner: the same spot on the sign-in screen and on every tab (Tom). */
         .hdr-btn {
             position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
             background: var(--cell-active); color: var(--primary);
@@ -71,7 +71,6 @@
             display: flex; align-items: center; justify-content: center;
         }
         .hdr-btn:hover { background: var(--cell-border-active); }
-        body.ed-unlocked:not(.batch-view):not(.future-view) .hdr-btn { display: none; }
         .header-title { display: flex; align-items: center; gap: 8px; }
         .header-title img { height: 38px; width: auto; display: block; }
         .editor-badge {
@@ -403,7 +402,7 @@
 
         /* ── One board ── */
         #single-view [hidden] { display: none !important; }
-        /* Top row: Regular | Mini, the day, ☰. Stays at the top of the screen while scrolling. */
+        /* Top row: Regular | Mini, the day. Stays at the top of the screen while scrolling. */
         .ob-top {
             position: sticky; top: 0; z-index: 30;
             display: flex; align-items: center; gap: 8px;
@@ -422,12 +421,6 @@
         .ob-date:disabled, .ob-top .bt-seg button:disabled { opacity: 0.5; cursor: default; }   /* while New Word / Mixup is searching */
         .ob-date .ob-state { font-weight: 600; color: var(--text-muted); }
         .ob-date .ob-state.saved { color: #16a34a; }
-        .ob-icon-btn {
-            flex: none; width: 38px; height: 36px; padding: 0; border-radius: 8px;
-            border: 1px solid var(--border); background: var(--surface); color: var(--text);
-            font-size: 1.15rem; line-height: 1; cursor: pointer;
-        }
-        .ob-icon-btn:hover { border-color: var(--cell-border-active); color: var(--primary); }
         .ob-card { padding: 14px 16px; gap: 10px; }
         .ob-head {
             font-size: 0.78rem; font-weight: 700; color: var(--text-muted);
@@ -843,14 +836,13 @@
     </div>
 
     <div id="single-view">
-    <!-- Top row: which track, which day, ☰ menu. Stays at the top of the screen. -->
+    <!-- Top row: which track, which day. Stays at the top of the screen. (☰ is in the header's corner on every tab.) -->
     <div class="ob-top">
         <div class="bt-seg" id="ob-track" role="group" aria-label="Regular or Mini puzzles">
             <button type="button" data-t="daily" onclick="edSetTrack('daily')">Regular</button>
             <button type="button" data-t="mini" onclick="edSetTrack('mini')">🧩 Mini</button>
         </div>
         <button type="button" class="ob-date" id="ob-date-btn" onclick="openCalendar()" title="Pick a day" aria-haspopup="dialog"></button>
-        <button type="button" class="ob-icon-btn" onclick="openEdMenu(this)" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false">☰</button>
     </div>
 
     <!-- Build: one long "big word" packed compactly, rest filled to a word-count range -->
@@ -1324,7 +1316,7 @@
     </div>
 </div>
 
-<!-- ☰ menu (opened from the ☰ in One board's top row, or in the header) -->
+<!-- ☰ menu (opened from the ☰ in the header's top-right corner) -->
 <div id="ed-menu" class="ws-modal-shell ed-menu-shell" onclick="if (event.target === this) closeEdMenu()">
     <div class="ed-menu" role="menu">
         <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openValidate()">Validate all future puzzles</button>
@@ -2004,7 +1996,7 @@ function _edSearchBusy() {
 // The word lists Save would store for this board (valid | Linguist Bonus).
 function _edListsKey() { return _edActivePuzzleWords().slice().sort().join() + '|' + _edBonusPuzzleWords().slice().sort().join(); }
 
-// ── ☰ menu (one menu; opened from One board's top row or from the header) ──
+// ── ☰ menu (one menu; opened from the ☰ in the header's top-right corner, on every tab) ──
 let _edMenuBtn = null;
 function openEdMenu(btn) {
     const shell = document.getElementById('ed-menu'), menu = shell.querySelector('.ed-menu');
