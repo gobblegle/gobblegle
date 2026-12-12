@@ -71,7 +71,7 @@
             display: flex; align-items: center; justify-content: center;
         }
         .hdr-btn:hover { background: var(--cell-border-active); }
-        body.ed-unlocked:not(.batch-view) .hdr-btn { display: none; }
+        body.ed-unlocked:not(.batch-view):not(.future-view) .hdr-btn { display: none; }
         .header-title { display: flex; align-items: center; gap: 8px; }
         .header-title img { height: 38px; width: auto; display: block; }
         .editor-badge {
@@ -382,10 +382,24 @@
             font: inherit; font-weight: 600; font-size: 0.86rem; color: var(--text-muted); cursor: pointer;
         }
         .view-tab.active { background: var(--primary); color: #fff; }
-        #single-view, #batch-view { display: contents; }
-        body.batch-view #single-view { display: none; }
+        #single-view, #batch-view, #future-view { display: contents; }
+        body.batch-view #single-view, body.future-view #single-view { display: none; }
         body:not(.batch-view) #batch-view { display: none; }
-        body.batch-view .page { max-width: 900px; }
+        body:not(.future-view) #future-view { display: none; }
+        body.batch-view .page, body.future-view .page { max-width: 900px; }
+
+        /* ── Future puzzles (every saved puzzle from tomorrow on, on one page) ── */
+        #future-view.fp-busy .bt-act { opacity: 0.55; cursor: progress; }
+        .fp-set-name { font-size: 0.86rem; font-weight: 700; color: var(--text); min-width: 64px; align-self: center; }
+        .fp-card-top { display: flex; align-items: center; gap: 8px; }
+        .fp-date { font-size: 0.95rem; font-weight: 800; color: var(--text); }
+        .fp-track {
+            font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+            border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+        }
+        .fp-track.mini { color: var(--primary); border-color: var(--primary); }
+        .fp-empty { font-size: 0.86rem; color: var(--text-muted); }
+        .ob-bar-in .fp-bar-count { flex: 1 1 0; min-width: 0; display: flex; align-items: center; font-size: 0.86rem; font-weight: 700; color: var(--text-muted); }
 
         /* ── One board ── */
         #single-view [hidden] { display: none !important; }
@@ -647,7 +661,7 @@
             .header-title img { height: 32px; }
 
             /* One board: tighter spacing so a 4×4 board, Build, words and Test/Save fit one phone screen. */
-            body:not(.batch-view) .page { padding: 10px 10px; gap: 10px; }
+            body:not(.batch-view):not(.future-view) .page { padding: 10px 10px; gap: 10px; }
             .ob-top { margin: -4px -10px; padding: 4px 10px; gap: 6px; }
             .ob-top .bt-seg button { padding: 8px 11px; }
             .ob-date { padding: 0 8px; white-space: normal; line-height: 1.15; }   /* a long day wraps instead of hiding saved/empty */
@@ -659,7 +673,10 @@
             .ob-words-btns .btn { flex: 1 1 0; min-width: 0; }
             .ob-bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
 
-            #batch-view .card { padding: 16px 14px; }
+            #batch-view .card, #future-view .card { padding: 16px 14px; }
+            /* Three tabs on one line: each as wide as its words, "(many boards)" dropped. */
+            .view-tab { flex: 1 1 auto; padding: 8px 4px; }
+            .vt-long { display: none; }
 
             /* Big words table: each word gets two lines so nothing hides off the right edge.
                  line 1:  #   [ BIG WORD ]   ↻ ×
@@ -821,7 +838,8 @@
 
     <div class="view-tabs">
         <button class="view-tab active" id="view-tab-single" onclick="edSetView('single')">One board</button>
-        <button class="view-tab" id="view-tab-batch" onclick="edSetView('batch')">📦 Batch (many boards)</button>
+        <button class="view-tab" id="view-tab-batch" onclick="edSetView('batch')">📦 Batch<span class="vt-long"> (many boards)</span></button>
+        <button class="view-tab" id="view-tab-future" onclick="edSetView('future')">📅 Future puzzles</button>
     </div>
 
     <div id="single-view">
@@ -996,6 +1014,82 @@
             <div class="status" id="bt-push-status"></div>
         </div>
     </div><!-- /batch-view -->
+
+    <!-- ══ Future puzzles: saved puzzles from tomorrow on that have grey tiles, Regular and Mini together ══ -->
+    <div id="future-view">
+        <div class="card">
+            <div class="card-title">Future puzzles with grey tiles <span class="bt-section-note" id="fp-total"></span></div>
+            <div class="hint">Every saved puzzle from tomorrow on that has a grey tile (a letter no word uses), Regular and Mini together, in date order. Fix a board, tick <b>OK</b>, then press <b>Save</b> at the bottom of the screen. Only OK puzzles are saved. A board you fix stays here until you save it. <b style="color:#16a34a">✓</b> and <b style="color:#dc2626">✕</b> update every future puzzle's word list straight away, like Validate all future puzzles; if a ✕ leaves another puzzle with a grey tile, it's added here. Changes you haven't saved yet are kept in this browser, so a reload won't lose them.</div>
+            <div class="bt-row">
+                <span class="fp-set-name">Regular</span>
+                <label class="bt-field">Big word length
+                    <input type="text" id="fp-len-daily" class="field-input" autocomplete="off" spellcheck="false" placeholder="9+" onchange="fpSetSetting('daily', 'len', this.value)">
+                </label>
+                <label class="bt-field">Word count
+                    <input type="text" id="fp-count-daily" class="field-input" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="fpSetSetting('daily', 'count', this.value)">
+                </label>
+            </div>
+            <div class="bt-row">
+                <span class="fp-set-name">🧩 Mini</span>
+                <label class="bt-field">Big word length
+                    <input type="text" id="fp-len-mini" class="field-input" autocomplete="off" spellcheck="false" placeholder="9+" onchange="fpSetSetting('mini', 'len', this.value)">
+                </label>
+                <label class="bt-field">Word count
+                    <input type="text" id="fp-count-mini" class="field-input" autocomplete="off" spellcheck="false" placeholder="20-40" onchange="fpSetSetting('mini', 'count', this.value)">
+                </label>
+            </div>
+            <div class="hint">Mixup aims for the Word count. New Word also uses the Big word length. These are the same settings as One board's.</div>
+            <div class="bt-row">
+                <button class="btn btn-sec btn-sm bt-act" onclick="fpRefresh()">Read the puzzles again</button>
+            </div>
+            <div class="status" id="fp-load-status"></div>
+        </div>
+
+        <div class="card" id="fp-boards-card" style="display:none">
+            <div class="card-title">Boards <span class="bt-section-note" id="fp-ok-count"></span></div>
+            <div class="hint">Type letters, <b>-</b> to block a tile, or a space to clear one. Use <b>+</b> and <b>×</b> around a grid to add or remove rows and columns. Tap a board's big word to type a different one, then press <b>Mixup</b> to build around it (<b style="color:#e60000">red</b> = not in the dictionary, <b>black</b> = already used). <b><i>i</i></b> shows its other forms. <b>Reset</b> puts back the saved board. Tick <b>OK</b> on each puzzle you want saved.</div>
+            <div class="bt-boards" id="fp-boards"></div>
+        </div>
+
+        <div class="card" id="fp-review-card" style="display:none">
+            <div class="card-title">Word review</div>
+            <div class="hint">Every word on the boards above, in one list. <b style="color:#16a34a">✓</b> approved, <b style="color:#dc2626">✕</b> excluded from the valid list. Each ✓ or ✕ updates every future puzzle's word list straight away. Board word counts update as you go.</div>
+            <div class="bt-section-note" id="fp-review-summary"></div>
+            <div class="bt-review">
+                <div class="ws-sortbar">
+                    Sort
+                    <span class="ws-sort">
+                        <button type="button" data-sort="az" onclick="wsSetSort('az')">A–Z</button>
+                        <button type="button" data-sort="open" onclick="wsSetSort('open')">Unchecked first</button>
+                        <button type="button" data-sort="fam" onclick="wsSetSort('fam')" title="Words wearing the related tag first, then all the rest">Related first</button>
+                    </span>
+                    <span class="ws-sort-hint">Click a word to see its other forms</span>
+                    <span class="ws-fambar">
+                        <span class="ws-fam on" title="A related word (one of its other forms) still needs checking">related</span> tag means a related word is
+                        <span class="ws-sort">
+                            <button type="button" data-fam="open" onclick="wsSetFamMode('open')">not ✓ or ✕ yet</button>
+                            <button type="button" data-fam="notok" onclick="wsSetFamMode('notok')">not ✓</button>
+                        </span>
+                    </span>
+                </div>
+                <div class="ws-col-labels">
+                    <span>Word</span>
+                    <span style="width:28px;text-align:center;color:#16a34a">✓</span>
+                    <span style="width:28px;text-align:center;color:#dc2626">✕</span>
+                </div>
+                <div class="ws-body" id="fp-review-body"></div>
+            </div>
+        </div>
+
+        <!-- OK count | Save, pinned to the bottom of the screen (messages show above them) -->
+        <div class="ob-bar">
+            <div class="status" id="fp-status"></div>
+            <div class="ob-bar-in">
+                <span class="fp-bar-count" id="fp-bar-count"></span>
+                <button class="btn bt-act" id="fp-save-btn" onclick="fpSave()" disabled>Save</button>
+            </div>
+        </div>
+    </div><!-- /future-view -->
 
 </div>
 
@@ -1451,7 +1545,7 @@ function edUnlock() {
     document.getElementById('acct-email').textContent = edUser.email;
     document.getElementById('editors-btn').style.display = edIsOwner ? '' : 'none';
     document.body.classList.add('ed-unlocked');
-    if (!edStarted) { edStarted = true; edStartEditor().catch(() => {}).finally(btInit); }
+    if (!edStarted) { edStarted = true; edStartEditor().catch(() => {}).finally(() => { btInit(); fpShow(); }); }
 }
 
 async function edSignIn(ev) {
@@ -2332,6 +2426,7 @@ function _wsRedrawLists() {
     if (document.getElementById('word-select-modal').classList.contains('open')) renderWordSelectList();
     if (bt) btRenderReview();
     if (_vw && _vw.words) vwRender();
+    if (fp && fp.loaded) fpRenderReview(true);
 }
 
 // ✓ and ✕ are exclusive. The sets flip right away (Firebase saves follow), so
@@ -2345,6 +2440,7 @@ function wsToggle(word, kind) {
     wsPaintWord(word);
     _wsPaintFamilyOf(word);   // the "related" tag on its other forms may change too
     _vwWordChanged(word);     // Validate Words: rewrite the puzzles this word is in
+    _fpWordChanged(word);     // Future puzzles: recount the boards this word is on
     return Promise.all([p1, p2]);
 }
 
@@ -2397,7 +2493,11 @@ function _wsPaintRow(row) {
 }
 // Which big words count as "used" for a list: 'batch' = the batch's track (any
 // saved date); 'one' = the One-board track, not counting the date being edited.
-function _wsCtxNow() { return document.body.classList.contains('batch-view') && bt ? 'batch' : 'one'; }
+// 'vw' (Future puzzles, both tracks) = no "used" colouring, same as Validate Words.
+function _wsCtxNow() {
+    if (document.body.classList.contains('future-view')) return 'vw';
+    return document.body.classList.contains('batch-view') && bt ? 'batch' : 'one';
+}
 function _wsUsedOn(word, ctx) {
     if (ctx === 'vw') return null;   // Validate Words covers both tracks: no "used" colouring
     return ctx === 'batch' ? (bt ? _usedDate(bt.track, word) : null) : _usedDate(_bbTrack(), word, edSelectedDate);
@@ -4244,6 +4344,7 @@ function _usedChanged(track) {
     _wsRepaintUsed();
     if (track === _bbTrack()) _bbRenderSeed();
     if (bt && bt.track === track) _btUpdateWordRows();
+    _fpRepaintTitles(track);
 }
 
 // ── Related words ("Forms of" family) already used as a big word ────────────
@@ -4252,7 +4353,7 @@ function _usedChanged(track) {
 let _wfWarmFailedAt = 0;
 function _wfWarm() {
     if (_wfIndex || _wfLoading || !edDict || Date.now() - _wfWarmFailedAt < 60000) return;
-    _wfLoad().then(() => { _bbRenderSeed(); if (bt) _btUpdateWordRows(); })
+    _wfLoad().then(() => { _bbRenderSeed(); if (bt) _btUpdateWordRows(); _fpRepaintTitles(); })
         .catch(() => { _wfWarmFailedAt = Date.now(); });
 }
 // Another form of `word` that's already a big word: { word, where } where `where`
@@ -4713,12 +4814,18 @@ function _btParse(d) {
 window.addEventListener('pagehide', () => _btSaveNow());
 
 // ── One board ⇄ Batch switch ────────────────────────────────────────────────
+// One board | Batch | Future puzzles
 function edSetView(v) {
-    const batch = v === 'batch';
+    if (v !== 'batch' && v !== 'future') v = 'single';
+    const batch = v === 'batch', future = v === 'future';
     document.body.classList.toggle('batch-view', batch);
-    $bt('view-tab-single').classList.toggle('active', !batch);
+    document.body.classList.toggle('future-view', future);
+    $bt('view-tab-single').classList.toggle('active', v === 'single');
     $bt('view-tab-batch').classList.toggle('active', batch);
-    try { localStorage.setItem(BT_VIEW_KEY, batch ? 'batch' : 'single'); } catch {}
+    $bt('view-tab-future').classList.toggle('active', future);
+    try { localStorage.setItem(BT_VIEW_KEY, v); } catch {}
+    if (future) { fpShow(); return; }
+    if (!batch) _fpReloadOneBoard();
     if (!batch && _btPushed) {
         // Boards were just pushed: refresh the One-board calendar, and reload the
         // open date if it was one of them, so a Save there can't overwrite it blind.
@@ -5439,7 +5546,9 @@ function _btCardEl(it) {
 }
 // A board's tiles: same typing rules as the One-board grid (letter, "-" blocks,
 // space clears), with + / × around it to insert or delete rows and columns.
-function _btBuildGrid(it, table, ctrls) {
+// h: what a tile change / resize calls (Future puzzles passes its own).
+function _btBuildGrid(it, table, ctrls, h = null) {
+    h = h || { setTile: _btSetTile, resize: _btResize, label: _btNum(it) };
     const R = it.rows, C = it.cols;
     const at = (r, c) => table.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
     const next = (r, c) => at(r, c + 1) || at(r + 1, 0);
@@ -5449,8 +5558,8 @@ function _btBuildGrid(it, table, ctrls) {
             const td = document.createElement('td'), inp = document.createElement('input');
             inp.type = 'text'; inp.maxLength = 1; inp.dataset.r = r; inp.dataset.c = c;
             inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = it.cells[r][c] || '';
-            inp.setAttribute('aria-label', `${_btNum(it)} row ${r + 1}, column ${c + 1}`);
-            const set = v => { inp.value = v; _btSetTile(it, r, c, v, inp); };
+            inp.setAttribute('aria-label', `${h.label} row ${r + 1}, column ${c + 1}`);
+            const set = v => { inp.value = v; h.setTile(it, r, c, v, inp); };
             inp.addEventListener('input', () => { const v = inp.value.slice(-1).toUpperCase(); set(/^[A-Z-]$/.test(v) ? v : ''); });
             inp.addEventListener('keydown', ev => {
                 if (/^[a-zA-Z]$/.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); set(ev.key.toUpperCase()); next(r, c)?.focus(); }
@@ -5471,13 +5580,13 @@ function _btBuildGrid(it, table, ctrls) {
     };
     const fullR = R >= ED_MAX_DIM, fullC = C >= ED_MAX_DIM;
     for (let i = 0; i <= R; i++) add('', '+', fullR ? 'Already 10 rows' : i === 0 ? 'Insert a row at the top' : i === R ? 'Insert a row at the bottom' : `Insert a row between rows ${i} and ${i + 1}`,
-        `left:-27px;top:calc(${i} * 100% / ${R} - 10px)`, () => _btResize(it, 'row+', i), fullR);
+        `left:-27px;top:calc(${i} * 100% / ${R} - 10px)`, () => h.resize(it, 'row+', i), fullR);
     for (let j = 0; j <= C; j++) add('', '+', fullC ? 'Already 10 columns' : j === 0 ? 'Insert a column at the left' : j === C ? 'Insert a column at the right' : `Insert a column between columns ${j} and ${j + 1}`,
-        `top:-27px;left:calc(${j} * 100% / ${C} - 10px)`, () => _btResize(it, 'col+', j), fullC);
+        `top:-27px;left:calc(${j} * 100% / ${C} - 10px)`, () => h.resize(it, 'col+', j), fullC);
     for (let i = 0; i < R; i++) add('del', '×', R <= 1 ? 'Can’t delete the only row' : `Delete row ${i + 1}`,
-        `right:-27px;top:calc(${i + 0.5} * 100% / ${R} - 10px)`, () => _btResize(it, 'row-', i), R <= 1);
+        `right:-27px;top:calc(${i + 0.5} * 100% / ${R} - 10px)`, () => h.resize(it, 'row-', i), R <= 1);
     for (let j = 0; j < C; j++) add('del', '×', C <= 1 ? 'Can’t delete the only column' : `Delete column ${j + 1}`,
-        `bottom:-27px;left:calc(${j + 0.5} * 100% / ${C} - 10px)`, () => _btResize(it, 'col-', j), C <= 1);
+        `bottom:-27px;left:calc(${j + 0.5} * 100% / ${C} - 10px)`, () => h.resize(it, 'col-', j), C <= 1);
 }
 function _btSetTile(it, r, c, v, inp) {
     if (it.building || it.cells[r][c] === v) return;
@@ -5734,7 +5843,664 @@ async function btPush() {
     if (!bt.items.length) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-try { if (localStorage.getItem(BT_VIEW_KEY) === 'batch') edSetView('batch'); } catch {}
+// ══ Future puzzles with grey tiles, on one page ════════════════════════════
+// Batch's board cards without the big-word picking (Tom, 2026-12-12): look at
+// each puzzle (its date and Regular/Mini on top), change it, tick OK; Save
+// writes only the OK ones, in one multi-path update, after "x/y puzzles will
+// be updated" (his words). Only puzzles with a grey tile are shown (Tom: "It
+// shouldn't be showing me 156 boards. Only the grey-tiled ones"). A shown
+// board stays until the next read even once it's fixed, so it can be OK'd and
+// saved; a ✓/✕ that gives another puzzle a grey tile adds it at once.
+// fp.items still holds EVERY future puzzle (used big words, live grey checks);
+// it.shown marks the ones on the page. The puzzles come from the same read as
+// Validate all future puzzles (_vw), so every ✓/✕ still rewrites every future
+// puzzle's word list straight away (his choice). Changes not saved yet are kept
+// in localStorage; a reload brings them back if the saved puzzle hasn't moved.
+const FP_DRAFT_KEY = 'G2_future_draft_v1';
+var fp = null;                // { items[] (every future puzzle; it.shown = on the page), byKey: Map, loaded, loading }
+let _fpBusy = false;          // a Mixup / New Word / Save is running (one at a time)
+let _fpNextId = 1;
+const _fpSaved = { daily: new Set(), mini: new Set() };   // dates saved here: One board reloads them
+let _fpDraftTimer = null, _fpReviewTimer = null, _fpReviewKey = null;
+const _fpEvalTimers = new Map();
+const _fpSleep = ms => new Promise(r => setTimeout(r, ms));
+
+function _fpItem(id) { return fp && fp.items.find(it => String(it.id) === String(id)); }
+function _fpCardOf(it) { return document.querySelector(`.fp-card[data-fid="${it.id}"]`); }
+function _fpName(it) { return `${_btFmtDate(it.date)} ${_btTrackName(it.track)}`; }
+
+// ── Settings: Big word length / Word count, per track (shared with One board) ──
+function _fpRanges(track) {
+    const s = _btSettingsFor(track);
+    const lenR = _bbParseRange(s.len), cntR = _bbParseRange(s.count);
+    return { lenR: lenR && lenR.lo >= 4 ? lenR : null, cntR: cntR && cntR.hi !== Infinity ? cntR : null };
+}
+function _fpRenderSettings() {
+    for (const t of ['daily', 'mini']) {
+        const s = _btSettingsFor(t);
+        for (const [name, v] of [['len', s.len], ['count', s.count]]) {
+            const el = $bt(`fp-${name}-${t}`);
+            if (el && document.activeElement !== el) el.value = v;
+        }
+    }
+}
+function fpSetSetting(track, name, value) {
+    const all = _bbReadSettings();
+    const cur = { ...BB_DEFAULTS[track], ...(all[track] || {}) };
+    cur[name] = String(value).trim() || BB_DEFAULTS[track][name];
+    all[track] = cur;
+    try { localStorage.setItem(BB_SETTINGS_KEY, JSON.stringify(all)); } catch {}
+    if (track === _bbTrack()) bbLoadSettings();   // One board shows the same numbers
+    _fpRenderSettings();
+    if (fp && fp.loaded) for (const it of fp.items) if (it.track === track) _fpUpdateCardInfo(it);
+}
+
+// ── A puzzle's board: { rows, cols, cells ('-' = gap), word = big word } ────
+function _fpShapeOf(cfg) {
+    const R = cfg.rows, C = cfg.cols;
+    return { rows: R, cols: C, cells: _edGapsAsBlocked(cfg.cells, R, C), word: typeof cfg.seedWord === 'string' ? cfg.seedWord : '' };
+}
+const _fpPlain = s => ({ rows: s.rows, cols: s.cols, cells: s.cells.map(r => r.slice()), word: s.word || '' });
+// A cleared tile and a "-" are saved the same way (as a gap), so they compare equal.
+const _fpCellsKey = cells => cells.map(row => row.map(v => /^[A-Z]$/.test(v) ? v : '-').join('')).join('/');
+function _fpSameShape(a, b) {
+    return a.rows === b.rows && a.cols === b.cols && (a.word || '') === (b.word || '') && _fpCellsKey(a.cells) === _fpCellsKey(b.cells);
+}
+function _fpChanged(it) { return !_fpSameShape(it, it.orig); }
+function _fpSnap(it) { return { ..._fpPlain(it), ok: it.ok }; }
+function _fpValidShape(x) {
+    const R = x && +x.rows, C = x && +x.cols;
+    return R >= 1 && R <= ED_MAX_DIM && C >= 1 && C <= ED_MAX_DIM && typeof (x.word ?? '') === 'string' &&
+        Array.isArray(x.cells) && x.cells.length === R &&
+        x.cells.every(row => Array.isArray(row) && row.length === C && row.every(v => v === '' || v === '-' || /^[A-Z]$/.test(v)));
+}
+function _fpNewItem(b) {
+    const o = _fpShapeOf(b.cfg);
+    return { id: _fpNextId++, key: `${b.track}|${b.date}`, track: b.track, date: b.date, cfg: b.cfg,
+        orig: _fpPlain(o), ..._fpPlain(o),
+        ok: false, hist: [], found: b.found, ev: null, msg: '', msgErr: false, building: false };
+}
+
+// Board → the word lists the game will get (Customize settings kept, exactly
+// as Save Board stores them), the word count and the grey tiles.
+function _fpLists(it) { return _vwLists({ cfg: it.cfg, found: it.found || new Set() }); }
+function _fpEval(it) {
+    if (!edDict) { it.found = null; it.ev = null; return; }
+    it.found = _bbFindWords(_btGrid(it), _bbNeighbors(it.rows, it.cols), _bbGetTrie());
+    _fpScore(it);
+}
+function _fpScore(it) {
+    if (!it.found) { it.ev = null; return; }
+    const R = it.rows, C = it.cols, g = _btGrid(it), nb = _bbNeighbors(R, C);
+    const l = _fpLists(it), used = new Set();
+    for (const w of l.words) { const p = _bbFirstPath(w, g, nb); if (p) for (const k of p) used.add(k); }
+    const grey = []; let hasAny = false;
+    for (let k = 0; k < g.length; k++) if (g[k]) { hasAny = true; if (!used.has(k)) grey.push(k); }
+    const cells = Array.from({ length: R }, (_, r) => g.slice(r * C, r * C + C));
+    it.ev = { count: l.words.length, words: l.words, bonus: l.bonus, grey, hasAny,
+              connected: hasAny && isConnected(cells, R, C),
+              seedOn: hasAny && !!it.word && edCanSpell(it.word, cells, R, C) };
+}
+
+// Where a big word is already used in this track, other than this puzzle: a
+// future puzzle on this page (as it is here, changes included) or any other
+// saved date. Null if nowhere.
+function _fpUsedWhere(w, it) {
+    for (const o of fp.items) if (o !== it && o.track === it.track && o.word === w) return o.date;
+    const dates = _bbUsed[it.track]?.byWord?.get(w);
+    if (dates) for (const d of dates) if (d !== it.date && !fp.byKey.has(`${it.track}|${d}`)) return d;
+    return null;
+}
+function _fpMarkWord(inp, it) {
+    const w = _btCleanWord(inp.value), notWord = !!w && !_btIsWord(w);
+    inp.classList.toggle('bt-notword', notWord);
+    inp.classList.toggle('bt-usedword', !!w && !notWord && !!_fpUsedWhere(w, it));
+    _markFamily(inp, w && !notWord ? _wfFamilyUsed(w, it.track, { exceptDate: it.date }) : null);
+}
+// New Word: unused, not-✕'d words of the right length, never a form of a used
+// big word (saved, or on this page) in this track.
+function _fpPool(it, lenR) {
+    const u = _bbUsed[it.track], taken = new Set(u ? u.map.values() : []);
+    for (const o of fp.items) if (o.track === it.track && o.word) taken.add(o.word);
+    const skip = _wfFamilySet(taken), out = [];
+    for (const w of edDict) if (w.length >= lenR.lo && w.length <= lenR.hi && !edWordSelections.has(w) && !skip.has(w)) out.push(w);
+    return out;
+}
+
+// ── Changes not saved yet: kept in this browser ─────────────────────────────
+function _fpReadDraft() {
+    try {
+        const d = JSON.parse(localStorage.getItem(FP_DRAFT_KEY) || 'null');
+        return d && d.v === 1 && d.items && typeof d.items === 'object' ? d.items : {};
+    } catch { return {}; }
+}
+function _fpSaveDraft() { clearTimeout(_fpDraftTimer); _fpDraftTimer = setTimeout(_fpSaveDraftNow, 250); }
+function _fpSaveDraftNow() {
+    clearTimeout(_fpDraftTimer);
+    if (!fp || !fp.loaded) return;   // never before the saved draft has been read back
+    const items = {};
+    for (const it of fp.items) if (it.ok || _fpChanged(it)) items[it.key] = { orig: _fpPlain(it.orig), cur: _fpPlain(it), ok: it.ok };
+    try {
+        if (Object.keys(items).length) localStorage.setItem(FP_DRAFT_KEY, JSON.stringify({ v: 1, items }));
+        else localStorage.removeItem(FP_DRAFT_KEY);
+    } catch {}
+}
+window.addEventListener('pagehide', () => _fpSaveDraftNow());
+
+// ── Reading the puzzles ─────────────────────────────────────────────────────
+function fpShow() {
+    if (!edStarted || !document.body.classList.contains('future-view')) return;
+    if (!fp || !fp.loaded || !_vw || _vw.stale) fpLoad();
+}
+function fpRefresh() { if (!_fpBusy) fpLoad(true); }
+async function fpLoad(force = false) {
+    if (!fp) fp = { items: [], byKey: new Map(), loaded: false, loading: false };
+    if (fp.loading) return;
+    fp.loading = true;
+    const say = (m, t) => _btStatus('fp-load-status', m, t);
+    try {
+        _fpRenderSettings();
+        while (!edDict || !_edListsReady) { say('Loading the dictionary and your ✓ and ✕ lists…', 'info'); await _fpSleep(200); }
+        if (!db) { say("Firebase isn't connected, so the puzzles can't be read.", 'err'); return; }
+        // Validate all future puzzles' read: tomorrow on, Regular + Mini. It also
+        // brings every puzzle's word list up to the current ✓/✕ straight away.
+        while (_vw && _vw.flushing) await _fpSleep(200);
+        if (force || !_vw || _vw.stale) { say('Reading the puzzles…', 'info'); await vwStart(); }
+        while (_vw && !_vw.words) { say('Reading the puzzles…', 'info'); await _fpSleep(200); }
+        if (!_vw) { say(document.getElementById('vw-summary').textContent || "Couldn't read the puzzles. Press Read the puzzles again.", 'err'); return; }
+        _bbWatchUsed('daily').catch(() => {}); _bbWatchUsed('mini').catch(() => {});
+        _wfWarm();
+        const shownKeys = () => _fpShown().map(it => it.key).join();
+        const before = shownKeys();
+        const dropped = _fpSync();
+        const first = !fp.loaded;
+        fp.loaded = true;
+        _fpSaveDraftNow();
+        say(dropped ? `${dropped} change${_btS(dropped)} you hadn't saved ${dropped > 1 ? 'were' : 'was'} dropped, because ${dropped > 1 ? 'those puzzles were' : 'that puzzle was'} changed somewhere else since.` : '', 'info');
+        // Same puzzles as before: redraw the boards in place, so the page doesn't jump.
+        if (!first && before === shownKeys()) { for (const it of _fpShown()) _fpRedrawCard(it); fpRenderReview(); _fpRenderBar(); }
+        else fpRenderAll();
+    } finally { fp.loading = false; }
+}
+// Puzzles just read → the page's list. Changes made here are kept; a puzzle
+// with no changes shows the board as it's saved now. Returns how many saved
+// drafts had to be dropped (their puzzle was changed somewhere else).
+function _fpSync() {
+    const old = new Map(fp.items.map(it => [it.key, it]));
+    const draft = fp.loaded ? {} : _fpReadDraft();   // the browser's copy only matters on the first read
+    let dropped = 0;
+    const items = [];
+    for (const b of _vw.boards) {
+        const key = `${b.track}|${b.date}`, saved = _fpShapeOf(b.cfg);
+        let it = old.get(key);
+        if (it) {
+            it.cfg = b.cfg;
+            if (!_fpChanged(it)) {
+                if (!_fpSameShape(it, saved)) { Object.assign(it, _fpPlain(saved)); it.found = b.found; it.hist = []; it.msg = ''; it.msgErr = false; }
+                it.orig = _fpPlain(saved);
+            }
+            // Changed here: the changes stay (Save checks whether the saved board moved meanwhile).
+            _fpScore(it);
+        } else {
+            it = _fpNewItem(b);
+            const d = draft[key];
+            if (d && _fpValidShape(d.orig) && _fpValidShape(d.cur)) {
+                if (_fpSameShape(d.orig, saved)) {
+                    Object.assign(it, _fpPlain(d.cur)); it.ok = !!d.ok;
+                    if (_fpChanged(it)) it.found = null;
+                } else if (!_fpSameShape(d.cur, d.orig)) dropped++;
+            }
+            if (it.found) _fpScore(it); else _fpEval(it);
+        }
+        // On the page: has a grey tile now, or has changes / an OK tick not saved yet.
+        it.shown = _fpGrey(it) || it.ok || _fpChanged(it);
+        items.push(it);
+    }
+    items.sort((a, b) => a.date.localeCompare(b.date) || (a.track === 'mini') - (b.track === 'mini'));
+    fp.items = items;
+    fp.byKey = new Map(items.map(it => [it.key, it]));
+    return dropped;
+}
+function _fpGrey(it) { return !!(it.ev && it.ev.grey.length); }
+function _fpShown() { return fp ? fp.items.filter(it => it.shown) : []; }
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+function fpRenderAll() { _fpRenderSettings(); fpRenderBoards(); fpRenderReview(true); _fpRenderBar(); }
+function fpRenderBoards() {
+    const box = $bt('fp-boards'), shown = _fpShown();
+    box.innerHTML = '';
+    if (!shown.length) {
+        const e = document.createElement('div'); e.className = 'fp-empty';
+        const n = fp.items.length;
+        e.textContent = n ? `No grey tiles. Every tile is used in all ${n} puzzle${_btS(n)} from tomorrow on.` : 'No puzzles are saved for tomorrow or later yet.';
+        box.appendChild(e);
+    } else {
+        const frag = document.createDocumentFragment();
+        for (const it of shown) frag.appendChild(_fpCardEl(it));
+        box.appendChild(frag);
+    }
+    $bt('fp-boards-card').style.display = '';
+    $bt('fp-review-card').style.display = shown.length ? '' : 'none';
+}
+// A puzzle that just got a grey tile (a ✓/✕ changed its word list) joins the
+// page in date order, without redrawing the boards already there.
+function _fpAddCard(it) {
+    if (it.shown) return;
+    it.shown = true;
+    const box = $bt('fp-boards');
+    if (box.querySelector('.fp-empty')) { fpRenderBoards(); return; }
+    let before = null;
+    for (let j = fp.items.indexOf(it) + 1; j < fp.items.length && !before; j++) if (fp.items[j].shown) before = _fpCardOf(fp.items[j]);
+    box.insertBefore(_fpCardEl(it), before);
+    $bt('fp-review-card').style.display = '';
+}
+function _fpGridFrame(it) {
+    const frame = document.createElement('div'); frame.className = 'grid-frame';
+    const table = document.createElement('table'); table.className = 'editor-table';
+    const ctrls = document.createElement('div'); ctrls.className = 'grid-ctrls';
+    frame.append(table, ctrls);
+    _btBuildGrid(it, table, ctrls, { setTile: _fpSetTile, resize: _fpResize, label: _fpName(it) });
+    return frame;
+}
+function _fpCardEl(it) {
+    const el = document.createElement('div');
+    el.className = 'bt-card fp-card' + (it.building ? ' building' : ''); el.dataset.fid = it.id;
+    el.tabIndex = -1;   // can hold focus while its tiles are redrawn
+    // Top line: the date, and Regular or Mini.
+    const top = document.createElement('div'); top.className = 'fp-card-top';
+    const date = document.createElement('span'); date.className = 'fp-date'; date.textContent = _btFmtDate(it.date);
+    const trk = document.createElement('span'); trk.className = 'fp-track' + (it.track === 'mini' ? ' mini' : '');
+    trk.textContent = it.track === 'mini' ? '🧩 Mini' : 'Regular';
+    top.append(date, trk);
+    // "WORD (i) ........ (13) [41 words]": the big word is typeable, like Batch.
+    const head = document.createElement('div'); head.className = 'bt-card-head';
+    const word = document.createElement('span'); word.className = 'bt-word';
+    const winp = document.createElement('input');
+    winp.type = 'text'; winp.className = 'bt-word-input bt-act'; winp.value = it.word;
+    winp.spellcheck = false; winp.autocomplete = 'off'; winp.readOnly = _fpBusy; winp.placeholder = 'big word';
+    winp.setAttribute('aria-label', `Big word for ${_fpName(it)} (type a different one to change it)`);
+    winp.title = 'Type a different big word, then press Enter';
+    const wlen = document.createElement('span'); wlen.className = 'bt-wlen';
+    winp.oninput = () => { const n = _btCleanWord(winp.value).length; wlen.textContent = n ? `(${n})` : ''; _fpMarkWord(winp, it); _btFitTitle(winp); };
+    winp.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); winp.blur(); }
+        else if (e.key === 'Escape') { winp.value = it.word; winp.oninput(); winp.blur(); }
+    };
+    winp.onchange = () => fpTypeWord(it.id, winp.value);
+    word.append(_alarmWrap(winp), wfInfoBtn(() => _btCleanWord(winp.value) || it.word));
+    const cnt = document.createElement('span'); cnt.className = 'bt-count';
+    const right = document.createElement('span'); right.className = 'bt-head-right';
+    right.append(wlen, cnt);
+    head.append(word, right);
+    const note = document.createElement('div'); note.className = 'bt-card-note';
+    const wrap = document.createElement('div'); wrap.className = 'table-wrap';
+    wrap.appendChild(_fpGridFrame(it));
+    const acts = document.createElement('div'); acts.className = 'bt-card-actions';
+    acts.append(
+        _btBtn('Mixup', 'btn btn-sec', () => fpCardBuild(it.id, 'mixup'), false, 'Same big word, new layout on this grid'),
+        _btBtn('New Word', 'btn btn-sec', () => fpCardBuild(it.id, 'new'), false, 'A different random big word on this grid'),
+        _btBtn('← Back', 'btn btn-sec fp-back', () => fpBack(it.id), !it.hist.length, 'Undo the last Mixup, New Word, word change or Reset on this board'),
+        _btBtn('Reset', 'btn btn-sec fp-reset', () => fpReset(it.id), !_fpChanged(it), 'Put back the saved board'));
+    const ok = document.createElement('label'); ok.className = 'bt-ok';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = it.ok;
+    cb.onchange = () => fpToggleOk(it.id, cb.checked);
+    ok.append(cb, document.createTextNode('OK'));
+    acts.appendChild(ok);
+    el.append(top, head, note, wrap, acts);
+    _fpUpdateCardInfo(it, el);
+    return el;
+}
+// A changed board keeps its card and buttons; only the tiles are redrawn (so
+// the page doesn't shift and the button you pressed keeps its focus).
+function _fpRedrawCard(it) {
+    const el = _fpCardOf(it);
+    if (!el) return;
+    const wrap = el.querySelector('.table-wrap');
+    const hadFocus = wrap.contains(document.activeElement);
+    wrap.replaceChildren(_fpGridFrame(it));
+    if (hadFocus || document.activeElement === document.body) _btKeepFocus(el);
+    el.querySelector('.bt-ok input').checked = it.ok;
+    el.classList.toggle('building', it.building);
+    _fpUpdateCardInfo(it, el);
+}
+function _fpSetMsg(it, msg, isErr) { it.msg = msg; it.msgErr = !!isErr; _fpUpdateCardInfo(it); }
+function _fpCardNote(it, text) { const n = _fpCardOf(it)?.querySelector('.bt-card-note'); if (n) n.textContent = text; }
+function _fpMarkBuilding(it) { _fpCardOf(it)?.classList.toggle('building', it.building); }
+// Title, word count, the notes line, grey tiles and buttons, without rebuilding the tiles.
+function _fpUpdateCardInfo(it, el) {
+    el = el || _fpCardOf(it);
+    if (!el) return;
+    const changed = _fpChanged(it);
+    el.classList.toggle('ok', it.ok);
+    const winp = el.querySelector('.bt-word-input');
+    if (document.activeElement !== winp) {   // left alone while you're typing in it
+        if (winp.value !== it.word) winp.value = it.word;
+        el.querySelector('.bt-wlen').textContent = it.word ? `(${it.word.length})` : '';
+        _fpMarkWord(winp, it); _btFitTitle(winp);
+    }
+    const cnt = el.querySelector('.bt-count'), ev = it.ev, cntR = _fpRanges(it.track).cntR;
+    const inRange = ev && cntR && ev.count >= cntR.lo && ev.count <= cntR.hi;
+    if (!ev || !ev.hasAny) { cnt.className = 'bt-count none'; cnt.textContent = '— words'; }
+    else { cnt.className = 'bt-count ' + (inRange ? 'good' : 'bad'); cnt.textContent = `${ev.count} word${_btS(ev.count)}`; }
+    const parts = [];   // [text, isError]
+    if (changed) parts.push(['Changed, not saved yet.', false]);
+    if (!it.word) parts.push(['No big word saved for this puzzle.', false]);
+    else {
+        if (!_btIsWord(it.word)) parts.push([`${it.word} isn't in the dictionary, so players can't score it.`, true]);
+        const usedAt = _fpUsedWhere(it.word, it);
+        if (usedAt) parts.push([`${it.word} is already the big word on ${_btFmtDate(usedAt)}.`, true]);
+        const fam = _wfFamilyUsed(it.word, it.track, { exceptDate: it.date });
+        if (fam) parts.push([_wfFamilyText(fam) + '.', true]);
+    }
+    if (ev && ev.hasAny) {
+        if (!ev.connected) parts.push(["Letters aren't all connected.", true]);
+        if (it.word && !ev.seedOn) parts.push([`${it.word} isn't on the board. Press Mixup to build around it.`, true]);
+        else if (it.word && edWordSelections.has(it.word)) parts.push([`${it.word} is ✕'d, so players can't score it.`, true]);
+        if (ev.grey.length) parts.push([`${ev.grey.length} grey tile${_btS(ev.grey.length)}.`, true]);
+        if (cntR && !inRange) parts.push([`${ev.count < cntR.lo ? 'Below' : 'Above'} ${_bbRangeText(cntR)}.`, true]);
+        else if (cntR && !parts.some(p => p[1])) parts.push([`In range (${_bbRangeText(cntR)}), every tile used.`, false]);
+    } else parts.push(['No letters on this board.', true]);
+    if (it.msg) parts.push([it.msg, it.msgErr]);
+    const note = el.querySelector('.bt-card-note');
+    note.innerHTML = '';
+    parts.forEach(([t, isErr], i) => {
+        if (i) note.appendChild(document.createTextNode(' '));
+        const s = document.createElement('span'); if (isErr) s.className = 'err'; s.textContent = t;
+        note.appendChild(s);
+    });
+    const grey = new Set(ev ? ev.grey : []);
+    el.querySelectorAll('.editor-table input').forEach(inp => {
+        inp.classList.toggle('exhausted', grey.has(+inp.dataset.r * it.cols + +inp.dataset.c));
+        inp.classList.toggle('blocked', inp.value === '-');
+    });
+    el.querySelector('.fp-back').disabled = !it.hist.length;
+    el.querySelector('.fp-reset').disabled = !changed;
+}
+// Big word colours and notes on every card of a track (a big word changed, or
+// the used list / word-family lists arrived).
+function _fpRepaintTitles(track) {
+    if (!fp || !fp.loaded) return;
+    for (const it of fp.items) if (!track || it.track === track) _fpUpdateCardInfo(it);
+}
+function _fpOkCount() { return fp.items.filter(it => it.ok).length; }
+function _fpRenderBar() {
+    if (!fp) return;
+    const shown = _fpShown(), ok = _fpOkCount(), total = shown.length, changed = shown.filter(_fpChanged).length;
+    const n = { daily: 0, mini: 0 }; for (const it of shown) n[it.track]++;
+    $bt('fp-total').textContent = fp.loaded ? `· ${total} of ${fp.items.length}${total ? ` (${n.daily} Regular + ${n.mini} Mini)` : ''}` : '';
+    $bt('fp-ok-count').textContent = fp.loaded && total ? `· ${ok} of ${total} OK` : '';
+    $bt('fp-bar-count').textContent = fp.loaded ? `${ok} of ${total} OK${changed ? ` · ${changed} changed` : ''}` : '';
+    const btn = $bt('fp-save-btn');
+    btn.textContent = ok ? `Save ${ok} OK puzzle${_btS(ok)}` : 'Save';
+    btn.disabled = !ok;
+}
+
+// ── Changing a board ────────────────────────────────────────────────────────
+function _fpSetBusy(on) {
+    _fpBusy = on;
+    $bt('future-view').classList.toggle('fp-busy', on);
+    document.querySelectorAll('#future-view .bt-word-input').forEach(i => { i.readOnly = on; });
+}
+function _fpAfterChange(it, wordChanged = false) {
+    if (wordChanged) _fpRepaintTitles(it.track); else _fpUpdateCardInfo(it);
+    _fpSaveDraft(); _fpScheduleReview(); _fpRenderBar();
+}
+// Typing a big word sets it (like One board's Big word box); Mixup then builds around it.
+function fpTypeWord(id, value) {
+    const it = _fpItem(id); if (!it) return;
+    const w = _btCleanWord(value);
+    if (_fpBusy || it.building || !w || w === it.word) { const inp = _fpCardOf(it)?.querySelector('.bt-word-input'); if (inp) { inp.value = it.word; inp.oninput(); } return; }
+    _btPushHist(it, _fpSnap(it));
+    it.word = w; it.msg = ''; it.msgErr = false;
+    _fpScore(it);
+    _fpAfterChange(it, true);
+}
+async function fpCardBuild(id, kind) {   // kind: 'mixup' | 'new'
+    const it = _fpItem(id); if (!it || _fpBusy || !edDict) return;
+    const snap = _fpSnap(it), oldWord = it.word;
+    let changed = false;
+    _fpSetBusy(true);
+    try {
+        if (kind === 'new' && db) {
+            try { await _bbWatchUsed(it.track); }
+            catch (e) { _fpSetMsg(it, `Couldn't check which big words are already used, so none was picked: ${e.message}`, true); return; }
+        }
+        changed = await _fpBuildOne(it, kind);
+    } finally { _fpSetBusy(false); }
+    if (changed) _btPushHist(it, snap);
+    _fpRedrawCard(it);
+    _fpAfterChange(it, it.word !== oldWord);
+}
+async function _fpBuildOne(it, kind) {
+    const { lenR, cntR } = _fpRanges(it.track), side = _btTrackName(it.track);
+    if (!cntR) { _fpSetMsg(it, `${side} Word count (top of this page) should be a range like 35-60.`, true); return false; }
+    if (kind === 'new' && !lenR) { _fpSetMsg(it, `${side} Big word length (top of this page) should look like 9+, 10-14 or 11.`, true); return false; }
+    if (kind === 'mixup' && !it.word) { _fpSetMsg(it, 'This puzzle has no big word. Type one in its title, or press New Word.', true); return false; }
+    const shape = _btShape(it);
+    if (shape.err) { _fpSetMsg(it, shape.err, true); return false; }
+    it.building = true; _fpMarkBuilding(it);
+    try {
+        let res, word = it.word;
+        const report = m => _fpCardNote(it, m);
+        if (kind === 'new') {
+            await _wfReady();   // so forms of used big words are skipped
+            const pool = _fpPool(it, lenR);
+            if (!pool.length) { _fpSetMsg(it, `No unused ${_bbRangeText(lenR)}-letter words are left.`, true); return false; }
+            res = await _bbSearch('new', null, pool, cntR, shape, report);
+            if (!res.best) {
+                _fpSetMsg(it, `None of the ${res.checked.toLocaleString()} unused words I checked fit ${shape.where}. Add a row or column, or change the Big word length.`, true);
+                return false;
+            }
+            word = res.best.word;
+        } else {
+            res = await _bbSearch('mixup', word, null, cntR, shape, report);
+            if (!res.best) { _fpSetMsg(it, `${word} won't fit ${shape.where}. Add a row or column with the + buttons, then Mixup again.`, true); return false; }
+        }
+        const b = res.best;
+        it.word = word; it.rows = shape.R; it.cols = shape.C;
+        it.cells = Array.from({ length: shape.R }, (_, r) => Array.from({ length: shape.C }, (_, c) => {
+            const k = r * shape.C + c;
+            return shape.blocked[k] ? '-' : (b.grid[k] || '');
+        }));
+        it.ok = false;
+        const tried = _bbTriedText(res.tries, res.words);
+        if (b.cost === 0) { it.msg = ''; it.msgErr = false; }
+        else if (b.ev.unused.length) { it.msg = `Closest after ${tried} still has grey tiles. Mixup to keep looking, or change the grid.`; it.msgErr = true; }
+        else { it.msg = `Nothing hit ${_bbRangeText(cntR)} words after ${tried}, so this is the closest. Mixup to keep looking, or change the grid.`; it.msgErr = true; }
+        _fpEval(it);
+        return true;
+    } finally { it.building = false; _fpMarkBuilding(it); }
+}
+function fpBack(id) {
+    const it = _fpItem(id); if (!it || _fpBusy || it.building || !it.hist.length) return;
+    const s = it.hist.pop(), wordChanged = s.word !== it.word;
+    Object.assign(it, { ..._fpPlain(s), ok: s.ok, msg: '', msgErr: false });
+    _fpEval(it); _fpRedrawCard(it); _fpAfterChange(it, wordChanged);
+}
+function fpReset(id) {
+    const it = _fpItem(id); if (!it || _fpBusy || it.building || !_fpChanged(it)) return;
+    const wordChanged = it.word !== it.orig.word;
+    _btPushHist(it, _fpSnap(it));   // ← Back undoes the Reset
+    Object.assign(it, _fpPlain(it.orig)); it.msg = ''; it.msgErr = false;
+    _fpEval(it); _fpRedrawCard(it); _fpAfterChange(it, wordChanged);
+}
+function fpToggleOk(id, on) {
+    const it = _fpItem(id); if (!it) return;
+    it.ok = !!on;
+    _fpUpdateCardInfo(it); _fpRenderBar(); _fpSaveDraft();
+}
+function _fpSetTile(it, r, c, v, inp) {
+    if (it.building || it.cells[r][c] === v) return;
+    it.cells[r][c] = v;
+    it.msg = ''; it.msgErr = false;
+    inp?.classList.toggle('blocked', v === '-');
+    clearTimeout(_fpEvalTimers.get(it.id));
+    _fpEvalTimers.set(it.id, setTimeout(() => {
+        _fpEvalTimers.delete(it.id);
+        _fpEval(it); _fpAfterChange(it);
+    }, 200));
+}
+function _fpResize(it, op, at) {
+    if (it.building) return;
+    const g = it.cells;
+    if (op === 'row+' && it.rows < ED_MAX_DIM) g.splice(at, 0, new Array(it.cols).fill(''));
+    else if (op === 'row-' && it.rows > 1) g.splice(at, 1);
+    else if (op === 'col+' && it.cols < ED_MAX_DIM) for (const row of g) row.splice(at, 0, '');
+    else if (op === 'col-' && it.cols > 1) for (const row of g) row.splice(at, 1);
+    else return;
+    it.rows = g.length; it.cols = g[0].length;
+    _fpEval(it); _fpRedrawCard(it); _fpAfterChange(it);
+}
+
+// ── Word review: every word on every board, one list ────────────────────────
+function _fpScheduleReview() { clearTimeout(_fpReviewTimer); _fpReviewTimer = setTimeout(fpRenderReview, 300); }
+// Redrawn only when the set of words changed (or force: a new sort), keeping
+// the scroll position: a tile change usually leaves most of it the same.
+function fpRenderReview(force = false) {
+    clearTimeout(_fpReviewTimer);
+    if (!fp || !fp.loaded) return;
+    const all = new Set();
+    for (const it of fp.items) if (it.shown && it.found) {
+        const custom = new Set(it.cfg.puzzleCustom || []);
+        for (const w of it.found) if (!custom.has(w)) all.add(w);
+    }
+    const words = [...all].sort(), key = words.join();
+    const body = $bt('fp-review-body');
+    if (force || key !== _fpReviewKey) {
+        _fpReviewKey = key;
+        _wsPaintSortButtons(); _wsPaintFamButtons();
+        const top = body.scrollTop;
+        body.innerHTML = '';
+        const frag = document.createDocumentFragment();
+        for (const w of wsSortWords(words)) frag.appendChild(wsMakeRow(w, { ctx: 'vw' }));
+        body.appendChild(frag);
+        body.scrollTop = top;
+        fp.reviewWords = words;
+    }
+    _fpReviewSummary();
+}
+function _fpReviewSummary() {
+    const words = fp.reviewWords || [], el = $bt('fp-review-summary');
+    if (!words.length) { el.textContent = 'No words yet.'; return; }
+    const x = words.filter(w => edWordSelections.has(w)).length, ok = words.filter(w => edWordApprovals.has(w)).length;
+    const n = _fpShown().length;
+    el.textContent = `${words.length.toLocaleString()} words across ${n} puzzle${_btS(n)} · ${ok.toLocaleString()} ✓ · ${x.toLocaleString()} ✕ · ${(words.length - ok - x).toLocaleString()} not marked`;
+}
+// A ✓ or ✕ anywhere: recount the boards that spell that word. A puzzle it
+// leaves with a grey tile joins the page (its words join the review list).
+function _fpWordChanged(word) {
+    if (!fp || !fp.loaded) return;
+    let added = false;
+    for (const it of fp.items) if ((it.found && it.found.has(word)) || it.word === word) {
+        _fpScore(it);
+        if (!it.shown && _fpGrey(it)) { _fpAddCard(it); added = true; }
+        _fpUpdateCardInfo(it);
+    }
+    if (added) { _fpScheduleReview(); _fpRenderBar(); }
+    _fpReviewSummary();
+}
+
+// ── Save: only the OK puzzles ───────────────────────────────────────────────
+// What gets saved for one puzzle: the same shape as One board's Save Board.
+function _fpPayload(it) {
+    const cells = it.cells.map(row => row.map(v => /^[A-Z]$/.test(v) ? v : null));
+    const p = { rows: it.rows, cols: it.cols, cells };
+    const l = _fpLists(it);
+    if (l.words.length) p.words = l.words;
+    if (l.bonus.length) p.bonusWords = l.bonus;     // ✕'d → Linguist Bonus
+    const c = it.cfg;
+    if (Array.isArray(c.puzzleRemoved) && c.puzzleRemoved.length) p.puzzleRemoved = c.puzzleRemoved.slice();
+    if (Array.isArray(c.puzzleIncluded) && c.puzzleIncluded.length) p.puzzleIncluded = c.puzzleIncluded.slice();
+    if (Array.isArray(c.puzzleCustom) && c.puzzleCustom.length) p.puzzleCustom = c.puzzleCustom.slice();
+    // The big word is stored only if it's on the board and in the puzzle (so it's never picked again).
+    if (it.word && edCanSpell(it.word, cells, it.rows, it.cols) && l.words.includes(it.word)) p.seedWord = it.word;
+    return p;
+}
+function _fpDatesText(items) {
+    const out = [];
+    for (const t of ['daily', 'mini']) {
+        const ds = items.filter(it => it.track === t).map(it => it.date).sort();
+        if (ds.length) out.push(`${_btTrackName(t)} ${_btDateRuns(ds)}`);
+    }
+    return out.join(' · ');
+}
+async function fpSave() {
+    if (_fpBusy || !fp || !fp.loaded) return;
+    const say = (m, t) => _btStatus('fp-status', m, t);
+    if (!db) { say("Firebase isn't connected, so nothing can be saved.", 'err'); return; }
+    const okItems = fp.items.filter(it => it.ok);
+    if (!okItems.length) { say('Tick OK on the puzzles you want to save first.', 'info'); return; }
+    const today = _puzzleToday(), late = okItems.filter(it => it.date <= today);
+    if (late.length) { say(`${late.map(_fpName).join(', ')} ${late.length > 1 ? 'are' : 'is'} no longer in the future, so nothing was saved. Untick ${late.length > 1 ? 'them' : 'it'}, or press Read the puzzles again.`, 'err'); return; }
+    for (const it of okItems) { if (it.found) _fpScore(it); else _fpEval(it); _fpUpdateCardInfo(it); }
+    const broken = okItems.filter(it => !it.ev || !it.ev.hasAny || !it.ev.connected);
+    if (broken.length) {
+        say(`Can't save yet: ${broken.map(_fpName).join(', ')} ${broken.length > 1 ? 'have' : 'has'} no letters, or letters that aren't all connected. Fix ${broken.length > 1 ? 'them' : 'it'} or untick OK.`, 'err');
+        return;
+    }
+    _fpSetBusy(true);
+    try {
+        say('Checking the puzzles…', 'info');
+        // Word-list changes still waiting to be written go first (a save would drop them).
+        if (_vw && !_vw.stale) {
+            clearTimeout(_vw.timer);
+            while (_vw && _vw.flushing) await _fpSleep(100);
+            if (_vw && !_vw.stale && _vw.dirty.size) await _vwFlush();
+        }
+        // Saved somewhere else (One board, another editor) since this page read it?
+        let moved;
+        try {
+            const snaps = await Promise.all(okItems.map(it => db.ref(`${_btPaths(it.track).boards}/${it.date}`).once('value')));
+            moved = okItems.filter((it, i) => { const c = snaps[i].val(); return !c || !c.rows || !c.cols || !_fpSameShape(_fpShapeOf(c), it.orig); });
+        } catch (e) { say(`Couldn't check the puzzles, so nothing was saved: ${e.message}`, 'err'); return; }
+        const lines = [`${okItems.length}/${_fpShown().length} puzzles will be updated`];
+        if (moved.length) lines.push('', `${moved.map(_fpName).join(', ')} ${moved.length > 1 ? 'were' : 'was'} changed somewhere else after this page read ${moved.length > 1 ? 'them' : 'it'}. Saving replaces that.`);
+        for (const it of okItems) {
+            const aside = _edStash[it.track];   // an unsaved One-board board left on that side
+            if ((_bbTrack() === it.track && edSelectedDate === it.date && _edIsDirty()) || (aside && aside.date === it.date))
+                lines.push('', `${_fpName(it)} has changes in One board you haven't saved. Saving here replaces them. To keep them, press Cancel and save them in One board first.`);
+        }
+        if (!confirm(lines.join('\n'))) { say(''); return; }
+
+        const upd = {}, payloads = new Map();
+        for (const it of okItems) {
+            const p = _fpPayload(it), paths = _btPaths(it.track);
+            payloads.set(it, p);
+            upd[`${paths.boards}/${it.date}`] = p;
+            upd[`${paths.dates}/${it.date}`] = true;
+        }
+        say(`Saving ${okItems.length} puzzle${_btS(okItems.length)}…`, 'info');
+        // One multi-path write: either every puzzle is saved or none is.
+        _vwOutdated();   // Validate All's copies are about to be out of date
+        try { await db.ref().update(upd); }
+        catch (e) { say(`Save failed, so nothing was saved: ${e.message}`, 'err'); return; }
+        _vwOutdated();   // …and again, in case they were read while this was saving
+        for (const it of okItems) {
+            const p = payloads.get(it);
+            it.cfg = p; it.orig = _fpPlain(_fpShapeOf(p)); it.ok = false;
+            _fpSaved[it.track].add(it.date);
+            _fpUpdateCardInfo(it);
+            const cb = _fpCardOf(it)?.querySelector('.bt-ok input'); if (cb) cb.checked = false;
+        }
+        _fpSaveDraftNow();
+        say(`Saved ${okItems.length} puzzle${_btS(okItems.length)}: ${_fpDatesText(okItems)}.`, 'ok');
+    } finally { _fpSetBusy(false); _fpRenderBar(); }
+}
+// Back in One board: a day just saved here is loaded again, so a Save there
+// can't put the old board back; an unsaved board set aside for it is dropped.
+function _fpReloadOneBoard() {
+    let reload = false;
+    for (const t of ['daily', 'mini']) {
+        const s = _fpSaved[t];
+        if (!s.size) continue;
+        if (_edStash[t] && s.has(_edStash[t].date)) _edStash[t] = null;
+        if (t === _bbTrack() && s.has(edSelectedDate)) reload = true;
+        s.clear();
+    }
+    if (reload) _loadDailyBoardIntoEditor(edSelectedDate);
+}
+
+try { const v = localStorage.getItem(BT_VIEW_KEY); if (v === 'batch' || v === 'future') edSetView(v); } catch {}
 
 </script>
 <script>
