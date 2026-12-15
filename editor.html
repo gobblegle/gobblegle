@@ -338,6 +338,8 @@
         .dict-body .ws-word { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .dict-edit { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--border); }
         .dict-edit label { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+        /* Phones: the longer labels ("Remove added word") wrap, so the typing boxes keep their room. */
+        @media (max-width: 480px) { .dict-edit label { white-space: normal; max-width: 6.2em; line-height: 1.2; } }
         .dict-edit .field-input { min-width: 0; text-transform: uppercase; padding: 7px 9px; }
         .dict-edit .btn { padding: 8px 12px; min-width: 76px; }
         .dict-del-btn { color: var(--error); }
@@ -1209,7 +1211,7 @@
 </div>
 
 <!-- Review dictionary: every word A–Z (the dictionary file + added + deleted words),
-     a filter, Added / Deleted, and Add word / Delete word at the bottom. -->
+     a filter, Added / Deleted, and Add word / Delete word / Remove added word at the bottom. -->
 <div id="dict-modal" class="ws-modal-shell">
     <div class="ws-panel dict-panel">
         <div class="ws-header">
@@ -1235,6 +1237,10 @@
             <input type="text" id="dict-del-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
                    oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictDelete();}">
             <button class="btn btn-sec dict-del-btn" type="button" onclick="dictDelete()">Delete</button>
+            <label for="dict-rm-input">Remove added word</label>
+            <input type="text" id="dict-rm-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictRemove();}">
+            <button class="btn btn-sec dict-del-btn" type="button" onclick="dictRemove()">Remove</button>
         </div>
         <div class="dict-msg" id="dict-msg"></div>
     </div>
@@ -3169,7 +3175,8 @@ async function _vwFlush() {
 // Lists edAllWords (the file + every added or deleted word). Added words are
 // blue; deleted words are struck through: red for the file's own words, still
 // blue for words you added (in every list: _wsPaintRow). Adding a word the
-// file already has adds nothing (Tom 2026-12-15).
+// file already has adds nothing (Tom 2026-12-15). Remove added word takes a
+// word you added out completely (dictRemove).
 // Only the rows on screen exist (65,000+ words), each DICT_ROW_H tall.
 const DICT_ROW_H = 39;
 const DICT_SAVE_ERR = "Couldn't save yet. Paste the new database lock (database.rules.json) into Firebase, then try again.";
@@ -3301,7 +3308,7 @@ async function _dictSetWord(word, kind) {
     if (kind) edDictEdits.set(word, kind); else edDictEdits.delete(word);
     _dictSaveLocal();
     _dictRebuild();
-    if (!wasListed && _wfIndex) { _wfIndex = null; _wfLoading = null; _wfWarm(); }   // a new word joins its related words
+    if (wasListed !== edAllWords.has(word) && _wfIndex) { _wfIndex = null; _wfLoading = null; _wfWarm(); }   // a word joins or leaves its related words
     _dictWordChanged(word);
 }
 function _dictSaveErr(e) {
@@ -3337,6 +3344,33 @@ async function dictDelete() {
     finally { _dictBusy = false; }
     inp.value = '';
     _dictJump(w);
+}
+// Remove added word (Tom 2026-12-15: "I need a way to fully remove added words"): a word
+// you added (or added and then deleted) disappears completely, as if never added: its
+// added/deleted mark, its ✓ and its ✕ all go. The ✓ must go too: a ✓ on a word the
+// dictionary file doesn't have makes it count, and would bring it back as an added word.
+// Words in the dictionary file itself can't be removed: Delete is for those.
+async function dictRemove() {
+    if (!_dict || _dictBusy) return;
+    const inp = document.getElementById('dict-rm-input'), w = _dictClean(inp.value);
+    if (!w) return;
+    if (edBaseDict.has(w)) { _dictMsg(`${w} is in the dictionary itself, so it can't be removed. Use Delete instead.`, 'err'); return; }
+    if (!edAllWords.has(w)) { _dictMsg(`${w} isn't an added word.`, 'err'); return; }
+    _dictBusy = true; _dictMsg('');
+    try {
+        if (!db) throw new Error("Firebase isn't connected");
+        // The ✓ and ✕ first (so nothing can bring the word back), then the word itself.
+        if (edWordApprovals.has(w)) await db.ref(`wordApprovals/${w}`).remove();
+        if (edWordSelections.has(w)) await db.ref(`wordSelections/${w}`).remove();
+        if (edWordApprovals.delete(w)) _saveWordApprovalsLocal();
+        if (edWordSelections.delete(w)) _saveWordSelectionsLocal();
+        await _dictSetWord(w, null);
+    }
+    catch (e) { _dictSaveErr(e); return; }
+    finally { _dictBusy = false; }
+    inp.value = '';
+    _dictJump(w);   // the list where the word was
+    _dictMsg(`${w} was removed.`);
 }
 
 // One word joined or left the dictionary: every board already read finds it or
