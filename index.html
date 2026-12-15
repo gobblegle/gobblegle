@@ -5914,14 +5914,25 @@ function showPanel(panel) {
     const headerH = document.querySelector('header')?.offsetHeight || 67;
     const availW = Math.min(window.innerWidth - 40, 440);
     const availH = Math.max(120, window.innerHeight - headerH - 250);
-    const fromW = (availW - (step.cols - 1) * gap) / step.cols;
-    const fromH = (availH - (step.rows - 1) * gap) / step.rows;
+    // The buttons step sizes for the board's longer side both ways, like the game, so turning it keeps the tile size.
+    const dim = Math.max(step.rows, step.cols), R = step.tools ? dim : step.rows, C = step.tools ? dim : step.cols;
+    const fromW = (availW - (C - 1) * gap) / C;
+    const fromH = (availH - (R - 1) * gap) / R;
     let cell = Math.floor(Math.min(fromW, fromH));
     cell = Math.max(34, Math.min(cell, 68));
     const font = Math.max(1, cell / 29);
-    const board = $('tut-board');
+    const board = $('tut-board'), wrap = $('tut-board-wrap');
     board.style.setProperty('--tut-cell', cell + 'px');
     board.style.setProperty('--tut-font', font + 'rem');
+    // Buttons step: like the game, the buttons sit around a fixed square that fits the board either way
+    // round, with the board in its middle, so turning the board never moves them (Tom 2026-12-15).
+    if (step.tools) {
+      const sq = dim * cell + (dim - 1) * gap, boardH = step.rows * cell + (step.rows - 1) * gap;
+      wrap.style.width = sq + 'px';
+      board.style.margin = `${(sq - boardH) / 2}px auto`;
+    } else {
+      wrap.style.width = board.style.margin = '';
+    }
   }
 
   function onResize() {
