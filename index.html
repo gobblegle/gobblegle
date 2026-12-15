@@ -271,6 +271,8 @@
         #tile-fx > * { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform, opacity; }
         .grid-cell.empty  { background: transparent; border: none; pointer-events: none; }
         .grid-cell.exhausted:not(.active) { color: var(--exhausted-text); border-color: var(--exhausted-border); }
+        .grid-cell.exhausted.grey-hold:not(.active) { color: inherit; border-color: var(--border); }   /* just turned grey, waiting to be pulled in */
+        #pinch-fx { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 41; }   /* grey-tile pull-in (holeFx) */
         .tile-hint-start { position:absolute; bottom:3px; left:4px; font-size:calc(var(--cell-font) * 0.3); font-weight:700; color:#fb923c; line-height:1; pointer-events:none; }
         .tile-hint-usage { position:absolute; bottom:3px; right:4px; font-size:calc(var(--cell-font) * 0.3); font-weight:700; color:var(--word-already); line-height:1; pointer-events:none; }
         .svg-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
@@ -2792,9 +2794,9 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
             marginLeft: (-D / 2) + 'px', marginTop: (-D / 2) + 'px', borderRadius: '50%', border: '3px solid #4ade80' });
         fxLayer().appendChild(ring);
         ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: `scale(${1.6 + 0.8 * X})`, opacity: 0 }],
-            { duration: 650, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => ring.remove();
+            { duration: 650 * LONGEST_SLOW, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => ring.remove();
         const n = Math.round(14 + 52 * (t - 0.5) + 16 * more(X));
-        for (let i = 0; i < n; i++) shard(r.left + rand(0, r.width), r.cy, rand(0, Math.PI * 2), (300 + 300 * t) * rand(0.5, 1.1), t, rand(0.5, 0.7), GREEN);
+        for (let i = 0; i < n; i++) shard(r.left + rand(0, r.width), r.cy, rand(0, Math.PI * 2), (300 + 300 * t) * rand(0.5, 1.1), t, rand(0.5, 0.7) * LONGEST_SLOW, GREEN);
     }
 
     // ── The bulge. Pairs are [4-letter word, 12-letter word]; lengths between are in between. ──
@@ -2802,6 +2804,7 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
     const EASE  = [2.2, 2.6];    // how much it pauses on the first and last letters altogether
     const START_SHARE = 2 / 3;   // share of that pause spent at the start
     const BLOW_MS = 560, BLOW_SIZE = 1.22;   // longest word: whole-word blow-up with the ring
+    const LONGEST_SLOW = 1.2;                // longest word: the whole animation 1.2× longer (Tom)
     // Bulge position (0 = first letter, 1 = last) at time u (0..1); m is where it moves fastest.
     const splitPoint = (k, share) => { const r = Math.pow(share / (1 - share), k / (k - 1)); return r / (1 + r); };
     const easeIO    = (u, k, m) => u < m ? m * Math.pow(u / m, k) : 1 - (1 - m) * Math.pow((1 - u) / (1 - m), k);
@@ -2809,14 +2812,15 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
     function planFor(n, longest) {
         const ts = clamp01((n - 4) / 8), Xs = Math.max(0, (n - 4) / 8);     // speed: from the word's real length
         const t = longest ? 1 : ts, X = longest ? Math.max(Xs, 1) : Xs;     // strength: full for the longest word
-        const sweep = lerp(SWEEP[0], SWEEP[1], ts) + 0.4 * (SWEEP[1] - SWEEP[0]) * more(Xs);
+        const slow = longest ? LONGEST_SLOW : 1;
+        const sweep = (lerp(SWEEP[0], SWEEP[1], ts) + 0.4 * (SWEEP[1] - SWEEP[0]) * more(Xs)) * slow;
         const k = lerp(EASE[0], EASE[1], ts);
-        return { n, t, X, sweep, k, m: splitPoint(k, START_SHARE),
+        return { n, t, X, sweep, k, slow, m: splitPoint(k, START_SHARE),
             g: longest ? 1 : clamp01((n - 7) / 4),   // glow: faint at 8 letters, full at 11+
             amp: 0.12 + 0.30 * t,                     // how much bigger the letters get under the bulge
             dip: 0.05 + 0.05 * t,                     // how much they shrink as it lets go
             rise: 0.22 * sweep + 60,                  // the bulge swells up on the first letters
-            fall: 300 + 200 * ts,                     // ...and lets go on the last ones
+            fall: (300 + 200 * ts) * slow,            // ...and lets go on the last ones
             width: lerp(1.2, 1.6, t) };               // bulge width, in letters
     }
     function ampAt(P, tau) {   // swell up, hold, shrink a little below normal, settle
@@ -2835,6 +2839,96 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
         const q = d / w, gs = Math.exp(-q * q);
         const behind = A > 0 ? 0.18 * Math.exp(-Math.pow((d + 1.8 * w) / (1.2 * w), 2)) : 0;   // slight shrink just behind it
         return { D: A * d * gs, sx: 1 + A * (1 - 2 * q * q) * gs, sy: 1 + A * (gs - behind) };
+    }
+
+    // ── Longest word: the letters blow up and shatter out of the screen ──
+    // The word (already blown up to `scale` around its middle) is cut into little
+    // triangles, letter by letter; each one flies out and toward the player, tumbling,
+    // growing as it comes closer, and fading away.
+    function burst3d(o) {
+        const HS = Math.min(4, (window.devicePixelRatio || 1) * 2.5);   // pieces painted sharper, since they grow
+        const L = Math.min(...o.chars.map(r => r.left)) - 6, T = Math.min(...o.chars.map(r => r.top)) - 6;
+        const R = Math.max(...o.chars.map(r => r.right)) + 6, B = Math.max(...o.chars.map(r => r.bottom)) + 6;
+        const hc = document.createElement('canvas');
+        hc.width = Math.ceil((R - L) * HS); hc.height = Math.ceil((B - T) * HS);
+        const hx = hc.getContext('2d');
+        hx.scale(HS, HS); hx.font = o.font; hx.fillStyle = o.color;
+        o.chars.forEach((r, i) => hx.fillText(o.word[i], r.left - L, r.top - T + (r.height - (o.fa + o.fd)) / 2 + o.fa));
+        const ink = hx.getImageData(0, 0, hc.width, hc.height).data;
+        const inked = (x, y) => {
+            const X = Math.round((x - L) * HS), Y = Math.round((y - T) * HS);
+            return X >= 0 && Y >= 0 && X < hc.width && Y < hc.height && ink[(Y * hc.width + X) * 4 + 3] > 40;
+        };
+        const box = document.createElement('div');   // holds the pieces, blown up like the word
+        Object.assign(box.style, { width: '0', height: '0', overflow: 'visible', transformOrigin: `${o.cx}px ${o.cy}px`,
+            transform: `translate(${o.dx}px,${o.dy}px) scale(${o.scale})`,
+            perspective: '650px', perspectiveOrigin: `${o.cx}px ${o.cy}px` });   // seen from in front of the word's middle
+        fxLayer().appendChild(box);
+        const W2 = Math.max(40, (R - L) / 2), H2 = Math.max(16, (B - T) / 2);
+        let longestLife = 0;
+        function piece(tri) {
+            let hits = 0;   // skip pieces with (almost) no letter in them
+            for (let s = 0; s < 16; s++) {
+                let u = Math.random(), v = Math.random();
+                if (u + v > 1) { u = 1 - u; v = 1 - v; }
+                if (inked(tri[0][0] + u * (tri[1][0] - tri[0][0]) + v * (tri[2][0] - tri[0][0]),
+                          tri[0][1] + u * (tri[1][1] - tri[0][1]) + v * (tri[2][1] - tri[0][1]))) hits++;
+            }
+            if (hits < 2) return;
+            const bx = Math.floor(Math.min(...tri.map(p => p[0]))), by = Math.floor(Math.min(...tri.map(p => p[1])));
+            const bw = Math.ceil(Math.max(...tri.map(p => p[0]))) - bx, bh = Math.ceil(Math.max(...tri.map(p => p[1]))) - by;
+            const pc = document.createElement('canvas');
+            pc.width = Math.ceil(bw * HS); pc.height = Math.ceil(bh * HS);
+            const px = pc.getContext('2d');
+            px.scale(HS, HS);
+            px.beginPath(); tri.forEach(([x, y], j) => px[j ? 'lineTo' : 'moveTo'](x - bx, y - by)); px.closePath(); px.clip();
+            px.drawImage(hc, L - bx, T - by, hc.width / HS, hc.height / HS);
+            const gx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, gy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+            Object.assign(pc.style, { position: 'absolute', left: bx + 'px', top: by + 'px', width: bw + 'px', height: bh + 'px',
+                transformOrigin: `${gx - bx}px ${gy - by}px`, willChange: 'transform, opacity' });
+            box.appendChild(pc);
+            // where it goes: toward the player (so it grows and spreads out from the word's middle),
+            // drifting a little apart from its neighbours and tumbling more as it comes
+            const ux = (gx - o.cx) / W2, uy = (gy - o.cy) / H2;
+            const tx = ux * rand(10, 45) + rand(-16, 16), ty = uy * rand(10, 30) + rand(-45, 30);
+            const tz = rand(340, 520), rx = rand(-1, 1) * 260, ry = rand(-1, 1) * 260, rz = rand(-1, 1) * 120;
+            const life = rand(0.85, 1.1) * 900 * o.S;
+            longestLife = Math.max(longestLife, life);
+            const frames = [];
+            for (let i = 0; i <= 24; i++) {
+                const u = i / 24, e = 1 - Math.pow(1 - u, 2), z = tz * (1 - Math.pow(1 - u, 1.7)), spin = Math.pow(u, 1.4), fall = 40 * u * u;
+                frames.push({ transform: `translate3d(${(tx * e).toFixed(1)}px,${(ty * e + fall).toFixed(1)}px,${z.toFixed(1)}px) ` +
+                                         `rotateX(${(rx * spin).toFixed(1)}deg) rotateY(${(ry * spin).toFixed(1)}deg) rotateZ(${(rz * spin).toFixed(1)}deg)`,
+                              opacity: u < 0.4 ? 1 : +Math.pow(Math.max(0, 1 - (u - 0.4) / 0.6), 1.3).toFixed(3), offset: u });
+            }
+            pc.animate(frames, { duration: life, fill: 'forwards' });
+        }
+        const COLS = 2, ROWS = 2;   // each letter: a jittered 2 × 2 grid over its ink, each cell cut into two triangles
+        o.chars.forEach((r, i) => {
+            if (!o.word[i].trim()) return;
+            // the letter's ink, not its whole box
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            const X0 = Math.max(0, Math.floor((r.left - L) * HS)), X1 = Math.min(hc.width, Math.ceil((r.right - L) * HS));
+            const Y0 = Math.max(0, Math.floor((r.top - T) * HS)), Y1 = Math.min(hc.height, Math.ceil((r.bottom - T) * HS));
+            for (let Y = Y0; Y < Y1; Y += 2) for (let X = X0; X < X1; X += 2)
+                if (ink[(Y * hc.width + X) * 4 + 3] > 40) { if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
+            if (x1 < 0) return;
+            const ib = { left: L + x0 / HS - 1.5, top: T + y0 / HS - 1.5, width: (x1 - x0) / HS + 3, height: (y1 - y0) / HS + 3 };
+            const pts = [];
+            for (let y = 0; y <= ROWS; y++) {
+                const row = [];
+                for (let x = 0; x <= COLS; x++) {
+                    const jx = x > 0 && x < COLS ? rand(-0.25, 0.25) : 0, jy = y > 0 && y < ROWS ? rand(-0.25, 0.25) : 0;
+                    row.push([ib.left + (x + jx) / COLS * ib.width, ib.top + (y + jy) / ROWS * ib.height]);
+                }
+                pts.push(row);
+            }
+            for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+                const a = pts[y][x], b = pts[y][x + 1], c = pts[y + 1][x + 1], d = pts[y + 1][x];
+                (Math.random() < 0.5 ? [[a, b, c], [a, c, d]] : [[a, b, d], [b, c, d]]).forEach(piece);
+            }
+        });
+        setTimeout(() => box.remove(), longestLife + 60);
     }
 
     let cur = null;   // the animation now running
@@ -2936,10 +3030,13 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
             me.timers.push(setTimeout(() => { const [dx, dy] = moved(); letterShards(r.left + r.width / 2 + dx, r.top + r.height * 0.25 + dy, P.t, P.X, scale, pal); }, at));
         });
         let end = total;
-        if (longest) {   // ring pops and the whole word blows up with it
+        if (longest) {   // all at once: the ring pops, the word blows up, and a copy of its letters shatters out of the screen
+            const blowMs = BLOW_MS * P.slow;
             me.timers.push(setTimeout(() => {
                 const [dx, dy] = moved();
                 ringPop({ left: wr.left + dx, width: wr.width, cx: wr.left + wr.width / 2 + dx, cy: wr.top + wr.height / 2 + dy }, P.t, P.X);
+                burst3d({ chars, word, font: sctx.font, color: sctx.fillStyle, fa, fd, S: P.slow, scale: 1,
+                          dx, dy, cx: wr.left + wr.width / 2, cy: wr.top + wr.height / 2 });
                 const size = Math.min(BLOW_SIZE, Math.max(1.08, (innerWidth - 12) / wr.width));   // stay on screen if it can
                 cv.style.transformOrigin = `${wr.left + wr.width / 2 - ox}px ${wr.top + wr.height / 2 - oy}px`;
                 cv.animate([
@@ -2947,9 +3044,9 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
                     { transform: `scale(${size})`, offset: 0.3, easing: 'cubic-bezier(.45,0,.55,1)' },
                     { transform: 'scale(.97)', offset: 0.75, easing: 'ease-out' },
                     { transform: 'scale(1)', offset: 1 },
-                ], { duration: BLOW_MS });
+                ], { duration: blowMs });
             }, P.sweep));
-            end = Math.max(end, P.sweep + BLOW_MS + 20);
+            end = Math.max(end, P.sweep + blowMs + 20);
         }
         me.timers.push(setTimeout(() => { if (cur === me) stop(); }, end));
         return end;
@@ -3118,7 +3215,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         const c = FLASH[kind], cs = getComputedStyle(el);
         const fill = document.body.classList.contains('dark') ? c.dark : c.fill;
         const bg = cs.getPropertyValue('--tile-bg').trim() || '#ffffff';
-        const bd = cs.getPropertyValue(el.classList.contains('exhausted') ? '--exhausted-border' : '--border').trim() || '#e8d5c4';
+        const bd = cs.getPropertyValue(el.classList.contains('exhausted') && !el.classList.contains('grey-hold') ? '--exhausted-border' : '--border').trim() || '#e8d5c4';
         el.animate([
             { borderColor: c.line, backgroundColor: fill, boxShadow: `0 0 0 0 rgba(${c.ring},.55)` },
             { borderColor: c.line, backgroundColor: fill, boxShadow: `0 0 0 ${c.grow}px rgba(${c.ring},0)`, offset: 0.55 },
@@ -3198,7 +3295,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         const c = FLASH[kind], cs = getComputedStyle(el);
         const fill = document.body.classList.contains('dark') ? c.dark : c.fill;
         const bg = cs.getPropertyValue('--tile-bg').trim() || '#ffffff';
-        const bd = cs.getPropertyValue(el.classList.contains('exhausted') ? '--exhausted-border' : '--border').trim() || '#e8d5c4';
+        const bd = cs.getPropertyValue(el.classList.contains('exhausted') && !el.classList.contains('grey-hold') ? '--exhausted-border' : '--border').trim() || '#e8d5c4';
         const rest = { borderColor: bd, backgroundColor: bg, boxShadow: `0 0 0 0 rgba(${c.ring},0)` };
         el.animate([
             { ...rest, easing: 'ease-in-out' },
@@ -3213,6 +3310,199 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         catch (e) { /* an older browser without these animations: nothing else changes */ }
     }
     return { start, kick, letGo, again };
+})();
+
+// ── A tile that has just turned grey: it swells to 1.2× while spinning once round its
+// up-down line (the letter shows mirrored while its back is turned), rests a moment
+// facing front, then is vacuumed up into its own middle, like a cloth on a glass table
+// pinched in the middle and lifted away, seen from under the glass: the middle goes
+// first, then the edges and corners, faster and faster, until only the grey tile
+// underneath is left. Every tile that turns grey at once goes at once. Until its turn,
+// a tile keeps its old look (class grey-hold). Times are Tom's picks (2026-12-15).
+// Drawn with WebGL on one see-through layer over the page; without WebGL the tile
+// simply shrinks away. Reduced motion: the tiles just turn grey.
+var holeFx = (() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const AFTER_FLASH = 480;   // starts once the green flash on the found word's tiles is over
+    const PULL_END = 1.5;      // pulled this far (in half-tiles), even the corners (√2 out) are gone
+    const GREY = { swell: 1.2, spins: 1, tSwell: 600, tHold: 200, tAccel: 150, tSuck: 150 };   // grow to, turns, then ms: swell (with the spin), rest, speed-up, pulled in at full speed
+    const VS = `attribute vec2 a; uniform vec2 uC; uniform float uR; uniform vec2 uView; varying vec2 vP;
+void main() { vec2 px = uC + a * uR; vP = a * uR; gl_Position = vec4(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0, 0.0, 1.0); }`;
+    // For each point on screen: which point of the tile's picture lands there. The cloth slides
+    // toward the middle by uL (half-tiles), so a point now rho from the middle shows what was
+    // rho + uL out, a little darker the more it's squeezed.
+    const FS = `precision mediump float;
+uniform sampler2D uT; uniform float uH, uS, uL, uLift, uAng;
+varying vec2 vP;
+void main() {
+    vec2 p = vP / (uH * uS);
+    // The spin: which point of the flat tile lands here, the tile turned by uAng round its
+    // up-down line and seen in perspective from in front (from 5 half-tiles away).
+    float ca = cos(uAng), sa = sin(uAng), den = ca * 5.0 + p.x * sa;
+    if (abs(den) < 1e-3) p = vec2(9.0);
+    else { float u = p.x * 5.0 / den; p = vec2(u, p.y * (5.0 - u * sa) / 5.0); }   // from behind, the letter shows mirrored (Tom: so it really looks spun)
+    float rho = length(p), th = atan(p.y, p.x + 1e-6);
+    float r = rho + uL, sq = uL / max(r, 1e-4);
+    vec2 uv = vec2(cos(th), sin(th)) * r * 0.5 + 0.5;
+    vec4 col = vec4(0.0);
+    if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) <= 0.5) col = texture2D(uT, uv);
+    col.rgb *= (1.0 - 0.15 * sq * sq) * (0.72 + 0.28 * abs(ca));   // a touch darker edge-on
+    vec2 d = abs(vP / uH - vec2(0.0, 0.14 * uS)) - vec2(0.80 * uS * max(abs(ca), 0.15), 0.80 * uS);
+    float box = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.15 * uS;
+    float sh = uLift * 0.24 * (1.0 - smoothstep(-0.1, 0.45, box));
+    gl_FragColor = col + vec4(vec3(0.353, 0.176, 0.059) * sh, sh) * (1.0 - col.a);
+}`;
+    let gl = null, cv = null, U = null, failed = false, raf = 0, D = 1;
+    const items = [];
+
+    function setup() {
+        if (gl) return true;
+        if (failed) return false;
+        try {
+            cv = document.createElement('canvas');
+            cv.id = 'pinch-fx';
+            gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
+            if (!gl) throw new Error('no WebGL');
+            const shader = (type, src) => {
+                const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+                if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+                return s;
+            };
+            const prog = gl.createProgram();
+            gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+            gl.useProgram(prog);
+            gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+            const at = gl.getAttribLocation(prog, 'a');
+            gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+            U = {};
+            ['uC', 'uR', 'uView', 'uT', 'uH', 'uS', 'uL', 'uLift', 'uAng'].forEach(n => { U[n] = gl.getUniformLocation(prog, n); });
+            gl.uniform1i(U.uT, 0);
+            gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+            cv.addEventListener('webglcontextlost', e => { e.preventDefault(); failed = true; gl = null; items.length = 0; cv.remove(); });
+            document.body.appendChild(cv);
+            return true;
+        } catch (e) { failed = true; gl = null; cv?.remove(); return false; }
+    }
+    function fit() {   // the layer covers the screen, at the screen's sharpness
+        D = Math.min(2.5, window.devicePixelRatio || 1);
+        const W = Math.round(innerWidth * D), H = Math.round(innerHeight * D);
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        cv.style.width = innerWidth + 'px'; cv.style.height = innerHeight + 'px';
+    }
+    function roundRect(x, X, Y, w, h, r) {
+        x.beginPath();
+        x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r);
+        x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
+    }
+    // The tile as it looked before turning grey, painted as a picture (a power-of-two size, so it shrinks smoothly)
+    function paint(el) {
+        const cs = getComputedStyle(el), w = el.offsetWidth, h = el.offsetHeight;
+        const T = w * D > 200 ? 512 : 256, c = document.createElement('canvas');
+        c.width = c.height = T;
+        const x = c.getContext('2d');
+        x.scale(T / w, T / h);
+        const bw = parseFloat(cs.borderTopWidth) || 0, rad = parseFloat(cs.borderTopLeftRadius) || 0;
+        roundRect(x, bw / 2, bw / 2, w - bw, h - bw, Math.max(0, rad - bw / 2));
+        x.fillStyle = cs.getPropertyValue('--tile-bg').trim() || '#ffffff'; x.fill();
+        if (bw) { x.lineWidth = bw; x.strokeStyle = cs.getPropertyValue('--border').trim() || '#e8d5c4'; x.stroke(); }
+        const lt = el.querySelector('.tile-letter'), ch = (lt || el).textContent.trim().slice(0, 3);
+        x.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        x.fillStyle = cs.color;
+        if (lt) {   // exactly where the letter sits in the tile
+            const m = x.measureText(ch), fa = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent, fd = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent;
+            x.fillText(ch, bw + lt.offsetLeft, bw + lt.offsetTop + (lt.offsetHeight - (fa + fd)) / 2 + fa);
+        } else { x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(ch, w / 2, h / 2); }
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return tex;
+    }
+    // Where a tile is in its vanishing, tau ms after it began
+    function stateAt(it, tau) {
+        if (tau < it.swell) {
+            const u = tau / it.swell, e = 1 - Math.pow(1 - u, 3);
+            const turn = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);   // spins up, then slows to a stop facing front
+            return { s: 1 + (it.big - 1) * e, L: 0, lift: e, ang: it.spins * 2 * Math.PI * turn };
+        }
+        if (tau < it.swell + it.hold) return { s: it.big, L: 0, lift: 1, ang: 0 };   // the pause after the spin
+        const u = tau - it.swell - it.hold, v = PULL_END / (it.speedUp / 2 + it.pull);   // full speed, in half-tiles per ms
+        const L = u < it.speedUp ? v * u * u / (2 * it.speedUp) : v * it.speedUp / 2 + v * (u - it.speedUp);
+        return L >= PULL_END ? null : { s: it.big, L, lift: Math.max(0, 1 - L / 0.35), ang: 0 };
+    }
+    function frame() {
+        raf = 0;
+        if (!gl) return;
+        const now = performance.now();
+        gl.viewport(0, 0, cv.width, cv.height);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.uniform2f(U.uView, cv.width, cv.height);
+        for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i], st = stateAt(it, now - it.t0);
+            if (!st) { gl.deleteTexture(it.tex); items.splice(i, 1); continue; }
+            gl.bindTexture(gl.TEXTURE_2D, it.tex);
+            gl.uniform2f(U.uC, it.x * D, it.y * D);
+            gl.uniform1f(U.uH, it.h * D);
+            gl.uniform1f(U.uR, it.h * D * (st.s + 0.6));   // room for the lift shadow
+            gl.uniform1f(U.uS, st.s); gl.uniform1f(U.uL, st.L); gl.uniform1f(U.uLift, st.lift); gl.uniform1f(U.uAng, st.ang);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+        if (items.length) raf = requestAnimationFrame(frame);
+        else cv.style.display = 'none';
+    }
+    function shrinkAway(el) {   // no WebGL: the old tile simply shrinks away over the grey one
+        const cs = getComputedStyle(el), h = tileHome(el), w = el.offsetWidth, ht = el.offsetHeight;
+        const g = document.createElement('div');
+        Object.assign(g.style, { position: 'fixed', left: (h.x - w / 2) + 'px', top: (h.y - ht / 2) + 'px', width: w + 'px', height: ht + 'px',
+            boxSizing: 'border-box', zIndex: 41, pointerEvents: 'none', background: cs.getPropertyValue('--tile-bg').trim() || '#fff',
+            border: `${cs.borderTopWidth} solid ${cs.getPropertyValue('--border').trim() || '#e8d5c4'}`, borderRadius: cs.borderTopLeftRadius,
+            color: cs.color, font: `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, textTransform: 'uppercase',
+            display: 'flex', alignItems: 'center', justifyContent: 'center' });
+        g.textContent = (el.querySelector('.tile-letter') || el).textContent.trim().slice(0, 3);
+        el.classList.remove('grey-hold');
+        document.body.appendChild(g);
+        const sw = GREY.tSwell, ho = GREY.tHold, T = sw + ho + GREY.tAccel + GREY.tSuck;
+        g.animate([{ transform: 'scale(1)', easing: 'cubic-bezier(.2,.8,.3,1)' }, { transform: `scale(${GREY.swell})`, offset: sw / T },
+                   { transform: `scale(${GREY.swell})`, offset: (sw + ho) / T, easing: 'cubic-bezier(.6,0,.9,.5)' },
+                   { transform: 'scale(0)' }], { duration: T, fill: 'forwards' }).onfinish = () => g.remove();
+    }
+    function vanish(els, delay = AFTER_FLASH) {
+        els = els.filter(Boolean);
+        if (!els.length || reduce.matches) return;   // reduced motion: the tiles simply turn grey
+        els.forEach(el => el.classList.add('grey-hold'));
+        setTimeout(() => {
+            const go = els.filter(el => el.isConnected && el.classList.contains('grey-hold'));
+            if (!go.length) return;
+            if (!setup()) { go.forEach(shrinkAway); return; }
+            fit();
+            const t0 = performance.now();
+            for (const el of go) {   // all together
+                const h = tileHome(el), tex = paint(el);
+                el.classList.remove('grey-hold');   // the grey tile now waits underneath
+                items.push({ tex, x: h.x, y: h.y, h: el.offsetWidth / 2, t0, big: GREY.swell, spins: GREY.spins,
+                             swell: GREY.tSwell, hold: GREY.tHold, speedUp: GREY.tAccel, pull: GREY.tSuck });
+            }
+            cv.style.display = '';
+            if (raf) cancelAnimationFrame(raf);
+            frame();   // draw now, in the same moment the real tile turns grey: no flicker
+        }, delay);
+    }
+    // updateTileHints(), then every tile it just turned grey is pulled in
+    function updateTileHintsAndPull(delay) {
+        const grey = () => cellElements.flat().filter(el => el?.classList.contains('exhausted'));
+        const was = new Set(grey());
+        updateTileHints();
+        vanish(grey().filter(el => !was.has(el)), delay);
+    }
+    return { vanish, updateTileHintsAndPull };
 })();
 
 function endSelection() {
@@ -3239,7 +3529,7 @@ function endSelection() {
                 if (!roomMode) wordEvents.push({ word, t: timerSeconds });
                 roomMode ? updateRoomScoreUI() : (saveProgress(), updateScoreUI());
                 if (roomMode) markRoomDoneIfComplete();
-                updateTileHints();
+                holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
                 if (!roomMode && typeof tutProgressCheck === 'function') tutProgressCheck();
                 preview.classList.add('found');
                 previewFound(preview);
@@ -3991,7 +4281,7 @@ function revealHintWord(len) {
     if (!roomMode) hintEvents.push({ type: 'reveal', t: timerSeconds });
     saveProgress();
     updateScoreUI();
-    updateTileHints();
+    holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
 
     // Show it in the preview exactly like a freshly found word (green, settling).
     const preview = document.getElementById('word-preview');
