@@ -321,6 +321,9 @@
         .ws-row .ws-word.dict-added { color: #2563eb; }
         body.dark .ws-row .ws-word.dict-added { color: #60a5fa; }
         .ws-row .ws-word.dict-deleted { color: var(--error); text-decoration: line-through; text-decoration-thickness: 2px; }
+        /* A word you added and then deleted stays blue, struck out (Tom 2026-12-15). */
+        .ws-row .ws-word.dict-added.dict-deleted { color: #2563eb; }
+        body.dark .ws-row .ws-word.dict-added.dict-deleted { color: #60a5fa; }
         .ws-panel.dict-panel { max-width: 520px; height: 86vh; max-height: 86vh; }
         .dict-top { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--border); }
         .dict-top .field-input { flex: 1 1 auto; min-width: 0; text-transform: uppercase; padding: 7px 9px; }
@@ -2469,9 +2472,11 @@ function _wsPaintRow(row) {
     const w = row.dataset.word;
     row.querySelector('.ws-btn-green')?.classList.toggle('active', edWordApprovals.has(w));
     row.querySelector('.ws-btn-red')?.classList.toggle('active', edWordSelections.has(w));
-    // Review dictionary: added words blue, deleted words red and struck through.
-    const span = row.querySelector('.ws-word'), k = edDictEdits.get(w);
-    if (span) { span.classList.toggle('dict-added', k === 'added'); span.classList.toggle('dict-deleted', k === 'deleted'); }
+    // Review dictionary: added words blue; deleted words struck through, red for the file's
+    // own words and still blue for words you added (not in the file).
+    const span = row.querySelector('.ws-word'), k = edDictEdits.get(w), del = k === 'deleted';
+    const added = k === 'added' || (del && !!edBaseDict && !edBaseDict.has(w));
+    if (span) { span.classList.toggle('dict-added', added); span.classList.toggle('dict-deleted', del); }
     _wsMarkUsed(row);
     _wsPaintFam(row);
 }
@@ -3162,7 +3167,9 @@ async function _vwFlush() {
 
 // ── Review dictionary: every word A–Z, Add word / Delete word ───────────────
 // Lists edAllWords (the file + every added or deleted word). Added words are
-// blue, deleted words red and struck through (in every list: _wsPaintRow).
+// blue; deleted words are struck through: red for the file's own words, still
+// blue for words you added (in every list: _wsPaintRow). Adding a word the
+// file already has adds nothing (Tom 2026-12-15).
 // Only the rows on screen exist (65,000+ words), each DICT_ROW_H tall.
 const DICT_ROW_H = 39;
 const DICT_SAVE_ERR = "Couldn't save yet. Paste the new database lock (database.rules.json) into Firebase, then try again.";
@@ -3517,6 +3524,9 @@ function _dictRebuild() {
     // added words (the old "Add / Remove Words" pop-up made them that way).
     const mig = {};
     for (const w of edWordApprovals) if (!edBaseDict.has(w) && !edDictEdits.has(w)) { edDictEdits.set(w, 'added'); mig[w] = 'added'; }
+    // A word the file already has is never an added word (Tom: "it shouldn't add it"): drop that mark.
+    for (const [w, k] of edDictEdits) if (k === 'added' && edBaseDict.has(w)) { edDictEdits.delete(w); mig[w] = null; }
+    if (Object.keys(mig).length) _dictSaveLocal();
     if (Object.keys(mig).length && _dictEditsServer && db) db.ref('dictionaryEdits').update(mig).then(_dictSaveLocal, () => {});
     const d = new Set(edBaseDict), all = new Set(edBaseDict);
     for (const [w, k] of edDictEdits) { all.add(w); if (k === 'deleted') d.delete(w); else d.add(w); }
@@ -3537,14 +3547,14 @@ async function loadDictEdits() {
 
 // Same combined "in all three" dictionary + cache key as index.html / test.html.
 (async () => {
-    try { localStorage.removeItem('G2_dict_v3'); localStorage.removeItem('G2_dict_v4'); } catch {}
-    const cached = localStorage.getItem('G2_dict_v5');
+    try { ['G2_dict_v3', 'G2_dict_v4', 'G2_dict_v5'].forEach(k => localStorage.removeItem(k)); } catch {}
+    const cached = localStorage.getItem('G2_dict_v6');
     // Deferred: this cached path runs while the script is still loading, before
     // the word-list variables further down exist (calling now threw a
     // "before initialization" error).
     if (cached) { edBaseDict = new Set(cached.split('\n')); _dictRebuild(); setTimeout(updateWordCount, 0); return; }
     try {
-        const res = await fetch('./in_all_three_books333k.txt');
+        const res = await fetch('./in_all_three_books500k.txt');
         if (res.ok) {
             const words = (await res.text()).split(/[\n\r]+/)
                 .map(l => l.trim().replace(/[%!]+$/, ''))
@@ -3552,7 +3562,7 @@ async function loadDictEdits() {
                 .map(w => w.toUpperCase());
             edBaseDict = new Set(words);
             _dictRebuild();
-            try { localStorage.setItem('G2_dict_v5', words.join('\n')); } catch {}
+            try { localStorage.setItem('G2_dict_v6', words.join('\n')); } catch {}
             updateWordCount();
         }
     } catch {}
