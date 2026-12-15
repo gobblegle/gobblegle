@@ -276,6 +276,24 @@
         .tile-hint-start { position:absolute; bottom:3px; left:4px; font-size:calc(var(--cell-font) * 0.3); font-weight:700; color:#fb923c; line-height:1; pointer-events:none; }
         .tile-hint-usage { position:absolute; bottom:3px; right:4px; font-size:calc(var(--cell-font) * 0.3); font-weight:700; color:var(--word-already); line-height:1; pointer-events:none; }
         .svg-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+        /* Swipe undo (undoSlide): the slider under the board, and the last letter kept, pulsing */
+        #undo-slider { position: fixed; z-index: 46; height: 48px; pointer-events: none; opacity: 0; transform: translateY(8px);
+            transition: opacity .12s ease, transform .12s ease; }
+        #undo-slider.show { opacity: 1; transform: none; }
+        #undo-slider .us-track { position: absolute; inset: 0; border-radius: 24px; overflow: hidden; background: var(--surface);
+            border: 2px solid var(--cell-border-active); box-shadow: 0 4px 14px rgba(90,45,15,.18); box-sizing: border-box; }
+        #undo-slider .us-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--cell-active); }
+        #undo-slider .us-letters { position: absolute; top: 0; bottom: 0; display: flex; }
+        #undo-slider .us-letters span { flex: 1; display: flex; align-items: center; justify-content: center; font-weight: 700;
+            color: var(--word-default); transition: opacity .1s; }
+        #undo-slider .us-letters span.gone { opacity: .22; text-decoration: line-through; }
+        #undo-slider .us-knob { position: absolute; left: 0; top: -7px; width: 20px; height: 58px; margin-left: -10px; border-radius: 10px;
+            background: var(--primary); box-shadow: 0 0 0 6px rgba(234,88,12,.25), 0 3px 10px rgba(90,45,15,.35); display: flex;
+            flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+        #undo-slider .us-knob i { display: block; width: 8px; height: 2px; border-radius: 1px; background: rgba(255,255,255,.8); }
+        #board-container .grid-cell.undo-target { outline: 3px solid var(--primary); outline-offset: 3px; animation: usTarget .9s ease-in-out infinite; }
+        @keyframes usTarget { 0%, 100% { outline-color: rgba(194,65,12,.95); outline-offset: 2px; } 50% { outline-color: rgba(194,65,12,.45); outline-offset: 7px; } }
+        @media (prefers-reduced-motion: reduce) { #board-container .grid-cell.undo-target { animation: none; } #undo-slider { transition: none; } }
 
         .timer { text-align: center; font-size: 1.1rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.12em; }
         .timer.urgent { color: var(--error); animation: pulse 1s infinite; }
@@ -2688,10 +2706,10 @@ function getCellAtPoint(px, py) {
 function setupPointerListeners() {
     const bc = document.getElementById('board-container');
     bc.addEventListener('mousedown',  e => { const h=getCellAtPoint(e.clientX,e.clientY); if(h) startSelection(h.r,h.c); });
-    window.addEventListener('mousemove', e => { if(!isSelecting) return; const h=getCellAtPoint(e.clientX,e.clientY); if(h) handleHover(h.r,h.c); });
+    window.addEventListener('mousemove', e => { if(!isSelecting) return; if (undoSlide.move(e.clientX,e.clientY)) return; const h=getCellAtPoint(e.clientX,e.clientY); if(h) handleHover(h.r,h.c); });
     window.addEventListener('mouseup', endSelection);
     bc.addEventListener('touchstart', e => { e.preventDefault(); const t=e.touches[0]; const h=getCellAtPoint(t.clientX,t.clientY); if(h) startSelection(h.r,h.c); }, {passive:false});
-    bc.addEventListener('touchmove',  e => { e.preventDefault(); if(!isSelecting) return; const t=e.touches[0]; const h=getCellAtPoint(t.clientX,t.clientY); if(h) handleHover(h.r,h.c); }, {passive:false});
+    bc.addEventListener('touchmove',  e => { e.preventDefault(); if(!isSelecting) return; const t=e.touches[0]; if (undoSlide.move(t.clientX,t.clientY)) return; const h=getCellAtPoint(t.clientX,t.clientY); if(h) handleHover(h.r,h.c); }, {passive:false});
     bc.addEventListener('touchend', endSelection);
 }
 
@@ -2703,6 +2721,7 @@ function startSelection(r, c) {
     if (document.getElementById('word-popup').style.display !== 'none') return;
     isSelecting = true;
     currentPath = [{r,c}];
+    undoSlide.reset();
     if (!roomMode) startTimer();
     const p = document.getElementById('word-preview');
     clearTimeout(p._fadeTimer); wordFx?.stop(); textFx?.stop(p);
@@ -2716,7 +2735,7 @@ function handleHover(r, c) {
     const last = currentPath[currentPath.length-1];
     if (last.r===r && last.c===c) return;
     if (currentPath.length >= MAX_PATH) return;   // a swipe stops growing at 20 letters
-    if (Math.abs(last.r-r)<=1 && Math.abs(last.c-c)<=1) { currentPath.push({r,c}); updatePathUI(); }
+    if (Math.abs(last.r-r)<=1 && Math.abs(last.c-c)<=1) { currentPath.push({r,c,s:undoSlide.stamp()}); updatePathUI(); }   // s: which finger move added it (swipe undo)
 }
 
 const MAX_PATH = 20;   // most letters one swipe can hold
@@ -3505,8 +3524,204 @@ void main() {
     return { vanish, updateTileHintsAndPull };
 })();
 
+// ── Swipe undo ─────────────────────────────────────────────────────────────
+// Tom's design, 2026-12-15 (worked out on the "Swipe undo test" page). Main game
+// board only (Daily, Mini, Versus); the tutorial has its own board and is left alone.
+// While swiping, keep the finger down and drag it below the board. After a short
+// wait (SHOW_DELAY) a slider appears with its knob right under the finger, so the
+// letters to the right of the finger come off at once: slide left to take more off,
+// right to put them back. The last letter kept pulses the whole time. Drag back up
+// to the board: the board ignores the finger until it reaches that letter, then the
+// swipe carries on from there. Letting go on the slider (or on the way back up)
+// enters the word as it stands; slide every letter off to cancel the swipe.
+// If the finger stopped on a letter and then went straight down past the board, the
+// letters it crossed on the way without pausing don't count.
+// Every finger move during a swipe comes through move() first.
+var undoSlide = (() => {   // var: safe to call before this line has run
+    const SHOW_DELAY = 200; // ms below the board before the slider appears (Tom: 0.20 s)
+    const REST_MS = 150;    // a stop: the finger stays within REST_PX of one spot this long (Tom: 0.15 s)
+    const ARM_GAP = 16;     // px the finger must be below the board before the wait starts
+    const PAD = 22;         // room at each end of the slider for the knob
+    const GAP_BELOW = 14;   // px between the board and the slider
+    // The trip down: from the last stop, no pause, fairly straight (STRAIGHT) and mostly downward (DOWN)
+    const REST_PX = 14, TRIP_MAX_MS = 1500, STRAIGHT = 0.88, DOWN = 0.6, TRIP_MIN_PX = 30;
+    let mode = 'idle';      // 'idle' | 'waiting' (below the board, slider not shown yet) | 'sliding' | 'back' (heading back up)
+    let full = [], kept = 0, pos = 1, grabDx = 0, ui = null, g = null, target = null;
+    let trail = [], seq = 0, wait = null, lastX = 0, lastY = 0, rise = [];
+    const boardBox = () => document.getElementById('board-container').getBoundingClientRect();
+    const letterOf = q => boardCells[q.r][q.c];
+
+    // ── The slider ──
+    function make() {
+        if (ui) return;
+        ui = document.createElement('div');
+        ui.id = 'undo-slider';
+        ui.innerHTML = '<div class="us-track"><div class="us-fill"></div><div class="us-letters"></div></div><div class="us-knob"><i></i><i></i><i></i></div>';
+        document.body.appendChild(ui);
+    }
+    function place(y) {   // under the board, or lower if the finger is already further down
+        const b = boardBox(), w = Math.max(b.width, Math.min(300, innerWidth - 24));
+        const left = Math.max(8, Math.min(innerWidth - 8 - w, b.left + b.width / 2 - w / 2));
+        const top = Math.min(innerHeight - 60, Math.max(b.bottom + GAP_BELOW, y - 24));
+        g = { left, w, x0: left + PAD, iw: w - 2 * PAD };
+        Object.assign(ui.style, { left: left + 'px', top: top + 'px', width: w + 'px' });
+        const L = ui.querySelector('.us-letters');
+        L.style.left = PAD + 'px'; L.style.width = g.iw + 'px';
+        const fs = Math.max(11, Math.min(22, 0.62 * g.iw / full.length));
+        L.innerHTML = full.map(q => `<span style="font-size:${fs.toFixed(1)}px">${letterOf(q)}</span>`).join('');
+    }
+    const knobX = () => g.x0 + pos * g.iw;
+    function paint() {
+        const k = (knobX() - g.left).toFixed(1);
+        ui.querySelector('.us-knob').style.transform = `translateX(${k}px)`;
+        ui.querySelector('.us-fill').style.width = k + 'px';
+        ui.querySelectorAll('.us-letters span').forEach((s, j) => s.classList.toggle('gone', j >= kept));
+    }
+    function show(x, y) {   // the slider for the word as it stands now, its knob right under the finger
+        full = currentPath.slice(); kept = full.length; pos = 1; grabDx = 0; rise = [];
+        make(); place(y);
+        ui.classList.add('show');
+        mode = 'sliding';
+        slide(x);   // letters to the right of the finger come off straight away
+        markTarget();
+    }
+    function hide() { ui?.classList.remove('show'); }
+    function clearTarget() { target?.classList.remove('undo-target'); target = null; }
+    function markTarget() {   // the last letter kept pulses until the finger gets back to it
+        clearTarget();
+        const q = currentPath[currentPath.length - 1];
+        target = q ? cellElements[q.r]?.[q.c] : null;
+        target?.classList.add('undo-target');
+    }
+    function slide(x) {
+        // past either end the knob stays put and the finger takes hold again there,
+        // so turning back moves the knob at once (no dead spot)
+        if (x - grabDx > g.x0 + g.iw) grabDx = x - (g.x0 + g.iw);
+        if (x - grabDx < g.x0) grabDx = x - g.x0;
+        pos = Math.max(0, Math.min(1, (x - grabDx - g.x0) / g.iw));
+        // a letter goes once the knob passes its middle
+        const k = Math.max(0, Math.min(full.length, Math.ceil(pos * full.length - 0.5)));
+        if (k !== kept) { kept = k; currentPath = full.slice(0, k); updatePathUI(); markTarget(); }
+        paint();
+    }
+    // Leaving the slider upward: the letters go back to how they were where the finger started
+    // rising, so a slanting trip back up toward a letter doesn't take one off (or put one back).
+    function settle() {
+        let i = rise.length - 1;
+        if (i < 0) return;
+        // walk back over the moves that climbed (steeper than about 1 up for 2 across; a sideways
+        // slide that drifts up a little in an arc doesn't count)
+        const climbed = (a, b) => a.y - b.y > Math.max(0.3, 0.5 * Math.abs(b.x - a.x));
+        while (i > 0 && climbed(rise[i - 1], rise[i])) i--;
+        const k = rise[i].k;
+        if (k !== kept) { kept = k; currentPath = full.slice(0, k); updatePathUI(); }
+    }
+
+    // ── The trip down ──
+    // Where the finger has been lately; each tile added to the swipe is stamped with the move that added it.
+    function note(x, y) {
+        const t = performance.now();
+        trail.push({ t, x, y, s: ++seq });
+        while (trail.length > 2 && t - trail[0].t > 2500) trail.shift();
+    }
+    // The move the finger last stopped on (stayed near one spot for a moment), or null
+    function lastStop() {
+        const now = trail[trail.length - 1];
+        for (let i = trail.length - 1; i >= 0 && now.t - trail[i].t <= TRIP_MAX_MS; i--) {
+            const p = trail[i];
+            let j = i;
+            while (j > 0 && Math.hypot(trail[j - 1].x - p.x, trail[j - 1].y - p.y) <= REST_PX) j--;
+            // a finger held still sends no moves, so the wait until the next move counts as time there
+            const until = i + 1 < trail.length ? trail[i + 1].t : p.t;
+            if (until - trail[j].t >= REST_MS) return i;
+        }
+        return null;
+    }
+    // How many letters to keep when the slider shows: letters picked up on a quick, straight trip
+    // from a stop down past the board don't count. Worked out the moment the finger leaves the
+    // board (a finger waiting below for the slider would otherwise look like a new stop).
+    function tripKeep() {
+        const n = currentPath.length;
+        if (n < 2) return n;
+        const i = lastStop();
+        if (i == null) return n;
+        const a = trail[i], z = trail[trail.length - 1];
+        let len = 0;
+        for (let k = i + 1; k < trail.length; k++) len += Math.hypot(trail[k].x - trail[k - 1].x, trail[k].y - trail[k - 1].y);
+        const d = Math.hypot(z.x - a.x, z.y - a.y);
+        if (d < TRIP_MIN_PX || d / len < STRAIGHT || (z.y - a.y) < DOWN * d) return n;   // not a straight trip down
+        let k = 1;   // the first letter always stays
+        while (k < n && !(currentPath[k].s > a.s)) k++;
+        return k;
+    }
+
+    // ── The wait before the slider shows ──
+    function startWait(from) {   // from: 'idle' (plain swiping) or 'back' (heading back up)
+        const keep = from === 'idle' ? tripKeep() : currentPath.length;
+        mode = 'waiting';
+        wait = { keep, from, timer: 0 };
+        wait.timer = setTimeout(appear, SHOW_DELAY);
+    }
+    function appear() {   // still below after the wait: the slider, under wherever the finger is now
+        if (mode !== 'waiting' || !wait) return;
+        const { keep } = wait; wait = null;
+        if (keep < currentPath.length) { currentPath = currentPath.slice(0, keep); updatePathUI(); }
+        show(lastX, lastY);
+    }
+    function cancelWait() { if (wait) clearTimeout(wait.timer); const from = wait?.from; wait = null; return from; }
+
+    // Every finger move during a swipe: true = it was the slider's (the board ignores it)
+    function move(x, y) {
+        const dx = x - lastX, dy = y - lastY;
+        lastX = x; lastY = y;
+        note(x, y);
+        const bottom = boardBox().bottom, below = y > bottom + ARM_GAP;
+        switch (mode) {
+            case 'idle':
+                if (below && currentPath.length) { startWait('idle'); return true; }
+                return false;
+            case 'waiting':
+                if (y < bottom) {   // came back up before the slider showed: as you were
+                    const from = cancelWait();
+                    mode = from;
+                    if (from === 'idle') return false;   // plain swiping (this move counts on the board)
+                    backOnBoard(x, y);
+                }
+                return true;
+            case 'sliding':
+                if (y < bottom) { settle(); hide(); mode = 'back'; markTarget(); backOnBoard(x, y); return true; }
+                // a mostly up-or-down move leaves the knob where it is (heading back up shouldn't nudge it)
+                if (Math.abs(dy) > 1.2 * Math.abs(dx)) grabDx += dx;
+                slide(x);
+                rise.push({ x, y, k: kept }); if (rise.length > 90) rise.shift();
+                return true;
+            case 'back':
+                if (below && currentPath.length) { startWait('back'); return true; }
+                backOnBoard(x, y);
+                return true;
+        }
+        return false;
+    }
+    function backOnBoard(x, y) {
+        const h = getCellAtPoint(x, y);
+        if (!h) return;
+        const q = currentPath[currentPath.length - 1];
+        // every letter taken off: nothing to go back to, so the board ignores the finger until
+        // it lets go (starting a new word here would pick up the bottom-row tile it crosses first)
+        if (!q) return;
+        if (q.r === h.r && q.c === h.c) { mode = 'idle'; clearTarget(); }   // back on the last letter: carry on swiping
+        // any other tile: ignored
+    }
+    // The finger came up; endSelection() runs right after and enters whatever currentPath holds
+    function lifted() { cancelWait(); hide(); clearTarget(); mode = 'idle'; }
+    function reset() { cancelWait(); hide(); clearTarget(); mode = 'idle'; full = []; trail = []; }
+    // stamp: the move a tile was added on (handleHover marks each swipe step with it)
+    return { move, lifted, reset, stamp: () => seq };
+})();
+
 function endSelection() {
     if (!isSelecting) return;
+    undoSlide.lifted();   // put the swipe-undo slider away
     isSelecting = false;
     const path = currentPath, word = path.map(({r,c}) => boardCells[r][c]).join('');
     currentPath = [];
