@@ -317,6 +317,31 @@
         .vw-save.err { color: var(--error); }
         .vw-save.ok { color: #16a34a; }
 
+        /* Review dictionary. Added words blue, deleted words red + struck through (in every list). */
+        .ws-row .ws-word.dict-added { color: #2563eb; }
+        body.dark .ws-row .ws-word.dict-added { color: #60a5fa; }
+        .ws-row .ws-word.dict-deleted { color: var(--error); text-decoration: line-through; text-decoration-thickness: 2px; }
+        .ws-panel.dict-panel { max-width: 520px; height: 86vh; max-height: 86vh; }
+        .dict-top { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--border); }
+        .dict-top .field-input { flex: 1 1 auto; min-width: 0; text-transform: uppercase; padding: 7px 9px; }
+        .dict-tabs { flex: none; display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 0.75rem; }
+        .dict-tabs button { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-weight: 700; padding: 8px 9px; white-space: nowrap; }
+        .dict-tabs button + button { border-left: 1px solid var(--border); }
+        .dict-tabs button.on { background: var(--primary); color: #fff; }
+        /* Only the rows on screen exist: each sits at its place in one tall, empty block. */
+        .dict-body { position: relative; }
+        .dict-space { width: 1px; }
+        .dict-body .ws-row { position: absolute; left: 0; right: 0; height: 39px; box-sizing: border-box; content-visibility: visible; }
+        .dict-body .ws-word { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        .dict-edit { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--border); }
+        .dict-edit label { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+        .dict-edit .field-input { min-width: 0; text-transform: uppercase; padding: 7px 9px; }
+        .dict-edit .btn { padding: 8px 12px; min-width: 76px; }
+        .dict-del-btn { color: var(--error); }
+        .dict-msg { padding: 0 18px 10px; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
+        .dict-msg:empty { display: none; }
+        .dict-msg.err { color: var(--error); }
+
         /* ── Sign-in gate ──
            The editor stays hidden until an approved account signs in. The real
            lock is the database rules (database.rules.json); this just keeps
@@ -1180,29 +1205,35 @@
     </div>
 </div>
 
-<!-- Add/Remove Words modal (general dictionary update) -->
-<div id="dict-edit-modal" class="ws-modal-shell">
-    <div class="ws-panel">
+<!-- Review dictionary: every word A–Z (the dictionary file + added + deleted words),
+     a filter, Added / Deleted, and Add word / Delete word at the bottom. -->
+<div id="dict-modal" class="ws-modal-shell">
+    <div class="ws-panel dict-panel">
         <div class="ws-header">
-            <span>Add / Remove Words to Dictionary</span>
-            <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeDictEdit()">✕</button>
+            <span>Review dictionary</span>
+            <button class="btn btn-sec" style="padding:4px 10px;font-size:0.82rem" onclick="closeDict()">✕</button>
         </div>
-        <div class="ws-col-labels">
-            <span>Word</span>
-            <span style="width:28px;text-align:center;color:#16a34a">✓</span>
-            <span style="width:28px;text-align:center;color:#dc2626">✕</span>
+        <div class="dict-top">
+            <input type="search" id="dict-filter" class="field-input" placeholder="Type to filter…"
+                   autocomplete="off" autocapitalize="characters" spellcheck="false" oninput="dictFilter()" aria-label="Show only words that start with">
+            <span class="dict-tabs" role="group" aria-label="Show only">
+                <button type="button" data-v="added" onclick="dictSetView('added')">Added</button>
+                <button type="button" data-v="deleted" onclick="dictSetView('deleted')">Deleted</button>
+            </span>
         </div>
-        <div class="ws-body" id="dict-edit-body"></div>
-        <div class="ws-add">
-            <input type="text" id="dict-edit-input" class="field-input" placeholder="Type a word…"
-                   autocomplete="off" spellcheck="false"
-                   onkeydown="if(event.key==='Enter'){event.preventDefault();dictEditAddWord();}">
-            <button class="btn" style="padding:9px 16px" onclick="dictEditAddWord()">Add</button>
+        <div class="vw-summary" id="dict-summary"></div>
+        <div class="ws-body dict-body" id="dict-body" onscroll="_dictScrolled()"><div class="dict-space" id="dict-space"></div></div>
+        <div class="dict-edit">
+            <label for="dict-add-input">Add word</label>
+            <input type="text" id="dict-add-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictAdd();}">
+            <button class="btn" type="button" onclick="dictAdd()">Add</button>
+            <label for="dict-del-input">Delete word</label>
+            <input type="text" id="dict-del-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictDelete();}">
+            <button class="btn btn-sec dict-del-btn" type="button" onclick="dictDelete()">Delete</button>
         </div>
-        <div class="ws-footer">
-            <span class="ws-footer-note">Dictionary-wide · ✓ approved &nbsp;·&nbsp; ✕ excluded everywhere</span>
-            <button class="btn" onclick="closeDictEdit()">Done</button>
-        </div>
+        <div class="dict-msg" id="dict-msg"></div>
     </div>
 </div>
 
@@ -1278,7 +1309,7 @@
 <div id="ed-menu" class="ws-modal-shell ed-menu-shell" onclick="if (event.target === this) closeEdMenu()">
     <div class="ed-menu" role="menu">
         <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openValidate()">Validate all future puzzles</button>
-        <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openDictEdit()">Add or remove dictionary words</button>
+        <button class="ed-menu-item ed-only" role="menuitem" onclick="closeEdMenu(); openDict()">Review dictionary</button>
         <button class="ed-menu-item ed-only" role="menuitem" id="editors-btn" style="display:none" onclick="closeEdMenu(); openEditors()">👥 Editors</button>
         <div class="ed-menu-sep ed-only"></div>
         <button class="ed-menu-item" role="menuitem" id="theme-toggle-btn" onclick="toggleDarkMode()">🌙 Dark mode</button>
@@ -1328,7 +1359,7 @@ async function edStartEditor() {
 // read from the database, false if only this device's saved copy was available.
 let _edListsReady = null;
 async function _edOpenFirstBoard() {
-    _edListsReady = (async () => { const x = await loadWordSelections(); const ok = await loadWordApprovals(); return x && ok; })();
+    _edListsReady = (async () => { const x = await loadWordSelections(); const ok = await loadWordApprovals(); await loadDictEdits(); return x && ok; })();
     await _edListsReady;
     // Awaited (was fire-and-forget) so edAvailDates is populated before we decide
     // what to open. The calendar pre-selects today (edSelectedDate defaults to it).
@@ -2390,6 +2421,7 @@ function wsToggle(word, kind) {
     _wsPaintFamilyOf(word);   // the "related" tag on its other forms may change too
     _vwWordChanged(word);     // Validate Words: rewrite the puzzles this word is in
     _fpWordChanged(word);     // Future puzzles: recount the boards this word is on
+    _dictSummary();           // Review dictionary's ✓ / ✕ counts
     return Promise.all([p1, p2]);
 }
 
@@ -2437,6 +2469,9 @@ function _wsPaintRow(row) {
     const w = row.dataset.word;
     row.querySelector('.ws-btn-green')?.classList.toggle('active', edWordApprovals.has(w));
     row.querySelector('.ws-btn-red')?.classList.toggle('active', edWordSelections.has(w));
+    // Review dictionary: added words blue, deleted words red and struck through.
+    const span = row.querySelector('.ws-word'), k = edDictEdits.get(w);
+    if (span) { span.classList.toggle('dict-added', k === 'added'); span.classList.toggle('dict-deleted', k === 'deleted'); }
     _wsMarkUsed(row);
     _wsPaintFam(row);
 }
@@ -2672,8 +2707,10 @@ function _wfLoad() {
         Promise.all(_WF_NATION_FILES.map(f => get('./nation/' + f))),
     ])
         .then(([esdb, nation]) => {
-            const esdbFams = new Set([..._wfParse(esdb, edDict).values()].flat());
-            _wfIndex = _wfCombine([...esdbFams, ..._wfParseNation(nation, edDict)]);
+            // Every listed word, deleted ones too (they show red, struck through).
+            const known = edAllWords || edDict;
+            const esdbFams = new Set([..._wfParse(esdb, known).values()].flat());
+            _wfIndex = _wfCombine([...esdbFams, ..._wfParseNation(nation, known)]);
             // Lists drawn before this can now show "related" tags (and the Related list its words).
             setTimeout(() => { _wsRepaintAll(); _wsPaintFlags(); if (wsSort === 'fam') _wsRedrawLists(); }, 0);
             return _wfIndex;
@@ -2692,8 +2729,9 @@ async function openWordForms(word, onChange) {
     try { idx = await _wfLoad(); }
     catch { if (_wfWord === word) body.innerHTML = '<div class="wf-empty">Couldn\'t load the word lists. Check your connection, then try again.</div>'; return; }
     if (_wfWord !== word || !modal.classList.contains('open')) return;   // closed, or another word clicked
-    // Never show a word that isn't in the dictionary this editor is using.
-    const inDict = w => !edDict || edDict.has(w);
+    // Never show a word that isn't in the dictionary this editor is using
+    // (deleted words do show: red, struck through, like in Review dictionary).
+    const inDict = w => !edAllWords || edAllWords.has(w);
     const list = (idx.get(word) || []).filter(inDict);
     body.innerHTML = '';
     if (list.length < 2) {
@@ -3072,10 +3110,15 @@ function _vwReread() {
     vwStart();
 }
 
+// Future puzzles haven't been read since the page loaded: read them now, quietly
+// (no pop-up, no message). The read rewrites every puzzle to the current ✓ / ✕
+// and dictionary, so the click that started it is covered too.
+function _vwQuietStart() { if (!_vw && db && edDict && edStarted) vwStart(); }
 // A ✓/✕ was clicked (in any list): recheck the puzzles that spell this word.
 function _vwWordChanged(word) {
     if (_vw && _vw.stale) { _vwReread(); return; }
-    if (!_vw || !_vw.words) return;
+    if (!_vw) { _vwQuietStart(); return; }
+    if (!_vw.words) return;
     for (const b of _vw.boards) if (b.found.has(word)) _vwCheck(b);
     _vwSummary();
     clearTimeout(_vw.timer);
@@ -3117,97 +3160,223 @@ async function _vwFlush() {
     scheduleWordCount();
 }
 
-// ── Add/Remove Words — general DICTIONARY editing ───────────────────────────
-// Words typed into this dialog, in entry order (most-recent first when shown).
-let _dictEditWords = [];
+// ── Review dictionary: every word A–Z, Add word / Delete word ───────────────
+// Lists edAllWords (the file + every added or deleted word). Added words are
+// blue, deleted words red and struck through (in every list: _wsPaintRow).
+// Only the rows on screen exist (65,000+ words), each DICT_ROW_H tall.
+const DICT_ROW_H = 39;
+const DICT_SAVE_ERR = "Couldn't save yet. Paste the new database lock (database.rules.json) into Firebase, then try again.";
+let _dict = null;   // while open: { view: 'all'|'added'|'deleted', words: [], rows: Map(index → row), hi: word to highlight, raf }
+let _dictSorted = null, _dictSortedVer = -1;
 
-function openDictEdit() {
-    renderDictEditList();
-    document.getElementById('dict-edit-modal').classList.add('open');
-    setTimeout(() => document.getElementById('dict-edit-input').focus(), 0);
+function _dictAllSorted() {
+    if (!_dictSorted || _dictSortedVer !== _dictVer) { _dictSorted = [...edAllWords].sort(); _dictSortedVer = _dictVer; }
+    return _dictSorted;
 }
-function closeDictEdit() {
-    document.getElementById('dict-edit-modal').classList.remove('open');
-    // Dictionary state changed — refresh the active setup puzzle's word count.
-    updateWordCount();
-}
+// First index in sorted `a` whose word is >= w.
+function _dictLower(a, w) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < w) lo = m + 1; else hi = m; } return lo; }
+function _dictClean(v) { return String(v || '').replace(/[^a-z]/gi, '').toUpperCase(); }
+function _dictMsg(text, cls = '') { const m = document.getElementById('dict-msg'); m.textContent = text; m.className = 'dict-msg' + (cls ? ' ' + cls : ''); }
 
-function dictEditAddWord() {
-    const input = document.getElementById('dict-edit-input');
-    const word = (input.value || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
-    input.value = '';
-    if (!word) return;
-    // First time this word is added here: default it to approved (green ✓) and
-    // clear any standing exclusion. Re-typing an existing entry just re-sorts it,
-    // preserving whatever state the user set.
-    const isNew = !_dictEditWords.includes(word);
-    if (isNew) {
-        if (!edWordApprovals.has(word)) _toggleWordAppr(word);
-        if (edWordSelections.has(word)) _toggleWordSel(word);
-    }
-    // Bring an already-listed word to the top rather than duplicating it.
-    _dictEditWords = _dictEditWords.filter(w => w !== word);
-    _dictEditWords.unshift(word);
-    renderDictEditList();
-}
-
-function renderDictEditList() {
-    const body = document.getElementById('dict-edit-body');
-    body.innerHTML = '';
-    if (!_dictEditWords.length) {
-        body.innerHTML = '<div style="padding:16px 18px;font-size:0.82rem;color:var(--text-muted)">Type a word above to review or change its dictionary status.</div>';
+function openDict() {
+    const modal = document.getElementById('dict-modal');
+    modal.classList.add('open');
+    document.getElementById('dict-filter').value = '';
+    _dictMsg('');
+    if (!edAllWords) {
+        document.getElementById('dict-summary').textContent = 'The dictionary is still loading. Close this and try again in a moment.';
         return;
     }
-    for (const word of _dictEditWords) {
-        const row = document.createElement('div');
-        row.className = 'ws-row';
-        row.appendChild(wsFlagSlot(word));
+    _dict = { view: 'all', words: [], rows: new Map(), hi: null, raf: 0 };
+    _wfWarm();   // "related" tags
+    requestAnimationFrame(() => { if (_dict) { _dictRender(); document.getElementById('dict-body').scrollTop = 0; _dictDraw(); } });
+    // Ready to type straight away with a keyboard (on a phone it would pop the keyboard up over the list).
+    if (matchMedia('(pointer: fine)').matches) setTimeout(() => document.getElementById('dict-filter').focus(), 0);
+}
+function closeDict() {
+    document.getElementById('dict-modal').classList.remove('open');
+    if (_dict) for (const row of _dict.rows.values()) row.remove();
+    _dict = null;
+    scheduleWordCount();
+}
+function dictFilter() { if (_dict) { _dictRender(); document.getElementById('dict-body').scrollTop = 0; _dictDraw(); } }
+function dictSetView(v) {
+    if (!_dict) return;
+    _dict.view = _dict.view === v ? 'all' : v;   // tap again: every word
+    dictFilter();
+}
 
-        const wspan = document.createElement('span');
-        wspan.className = 'ws-word' + (_isCustomWord(word) ? ' is-custom' : '');
-        wspan.textContent = word;
-        // Flag words not in the base dictionary and not yet approved, so it's
-        // clear that the green ✓ is what adds them.
-        if (edDict && !edDict.has(word) && !edWordApprovals.has(word) && !_isCustomWord(word)) {
-            const badge = document.createElement('span');
-            badge.className = 'ws-custom-badge';
-            badge.style.color = 'var(--text-muted)'; badge.style.borderColor = 'var(--border)';
-            badge.textContent = 'not in dict';
-            wspan.appendChild(badge);
-        }
-
-        const gbtn = document.createElement('button');
-        gbtn.className = 'ws-btn ws-btn-green' + (edWordApprovals.has(word) ? ' active' : '');
-        gbtn.innerHTML = '✓';
-
-        const rbtn = document.createElement('button');
-        rbtn.className = 'ws-btn ws-btn-red' + (edWordSelections.has(word) ? ' active' : '');
-        rbtn.innerHTML = '✕';
-
-        gbtn.onclick = async () => {
-            const nowApproved = await _toggleWordAppr(word);
-            gbtn.className = 'ws-btn ws-btn-green' + (nowApproved ? ' active' : '');
-            // Approving clears any conflicting exclusion. The word becomes valid
-            // wherever the board can spell it (folded in by updateWordCount).
-            if (nowApproved && edWordSelections.has(word)) {
-                await _toggleWordSel(word);
-                rbtn.className = 'ws-btn ws-btn-red';
-            }
-        };
-        rbtn.onclick = async () => {
-            const nowExcluded = await _toggleWordSel(word);
-            rbtn.className = 'ws-btn ws-btn-red' + (nowExcluded ? ' active' : '');
-            if (nowExcluded && edWordApprovals.has(word)) {
-                await _toggleWordAppr(word);
-                gbtn.className = 'ws-btn ws-btn-green';
-            }
-        };
-
-        row.appendChild(wspan); row.appendChild(gbtn); row.appendChild(rbtn);
-        row.dataset.word = word; row.dataset.ctx = 'one';
-        _wsMarkUsed(row);   // black box if it's already been a big word
-        body.appendChild(row);
+// Work out which words show (A–Z), then draw the rows on screen.
+function _dictRender() {
+    if (!_dict) return;
+    const p = _dictClean(document.getElementById('dict-filter').value);
+    let words;
+    if (_dict.view === 'all') {
+        const all = _dictAllSorted();
+        if (p) { const a = _dictLower(all, p), b = _dictLower(all, p + '￿'); words = all.slice(a, b); }
+        else words = all;
+    } else {
+        words = [...edDictEdits].filter(([w, k]) => k === _dict.view && w.startsWith(p)).map(([w]) => w).sort();
     }
+    _dict.words = words;
+    for (const row of _dict.rows.values()) row.remove();
+    _dict.rows.clear();
+    document.getElementById('dict-space').style.height = `${words.length * DICT_ROW_H}px`;
+    document.querySelectorAll('#dict-modal .dict-tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === _dict.view));
+    const body = document.getElementById('dict-body');
+    body.querySelector('.wf-empty')?.remove();
+    if (!words.length) {
+        const e = document.createElement('div'); e.className = 'wf-empty';
+        e.textContent = _dict.view === 'added' ? (p ? `No added words start with ${p}.` : 'No added words yet.')
+                      : _dict.view === 'deleted' ? (p ? `No deleted words start with ${p}.` : 'No deleted words yet.')
+                      : `No words start with ${p}.`;
+        body.appendChild(e);
+    }
+    _dictDraw();
+    _dictSummary();
+}
+// The rows in view (plus a few either side); the rest don't exist.
+function _dictDraw() {
+    if (!_dict) return;
+    const body = document.getElementById('dict-body'), H = DICT_ROW_H, n = _dict.words.length;
+    const first = Math.max(0, Math.floor(body.scrollTop / H) - 8);
+    const last = Math.min(n, Math.ceil((body.scrollTop + body.clientHeight) / H) + 8);
+    for (const [i, row] of _dict.rows) if (i < first || i >= last) { row.remove(); _dict.rows.delete(i); }
+    const frag = document.createDocumentFragment();
+    for (let i = first; i < last; i++) {
+        if (_dict.rows.has(i)) continue;
+        const w = _dict.words[i];
+        const row = wsMakeRow(w, { onChange: wfChanged, ctx: 'vw', clicked: w === _dict.hi });
+        row.style.top = `${i * H}px`;
+        _dict.rows.set(i, row);
+        frag.appendChild(row);
+    }
+    body.appendChild(frag);
+}
+function _dictScrolled() {
+    if (!_dict || _dict.raf) return;
+    _dict.raf = requestAnimationFrame(() => { if (_dict) { _dict.raf = 0; _dictDraw(); } });
+}
+function _dictSummary() {
+    if (!_dict) return;
+    const el = document.getElementById('dict-summary'), all = edAllWords;
+    let ok = 0, x = 0, added = 0, deleted = 0;
+    for (const w of edWordApprovals) if (all.has(w)) ok++;
+    for (const w of edWordSelections) if (all.has(w)) x++;
+    for (const k of edDictEdits.values()) k === 'deleted' ? deleted++ : added++;
+    const B = t => { const b = document.createElement('b'); b.textContent = t; return b; };
+    const shown = _dict.words.length, total = all.size;
+    el.innerHTML = '';
+    if (shown !== total) el.append(B(shown.toLocaleString()), ` of ${total.toLocaleString()} words shown`);
+    else el.append(B(total.toLocaleString()), ' words');
+    el.append(` · ${ok.toLocaleString()} ✓ · ${x.toLocaleString()} ✕ · ${added.toLocaleString()} added · ${deleted.toLocaleString()} deleted`);
+    const t = document.querySelectorAll('#dict-modal .dict-tabs button');
+    t.forEach(b => { b.textContent = `${b.dataset.v === 'added' ? 'Added' : 'Deleted'} (${(b.dataset.v === 'added' ? added : deleted).toLocaleString()})`; });
+}
+// Show every word again, scrolled to this one, highlighted.
+function _dictJump(w) {
+    if (!_dict) return;
+    document.getElementById('dict-filter').value = '';
+    _dict.view = 'all'; _dict.hi = w;
+    _dictRender();
+    const body = document.getElementById('dict-body'), i = _dictLower(_dict.words, w);
+    body.scrollTop = Math.max(0, i * DICT_ROW_H - body.clientHeight / 2 + DICT_ROW_H / 2);
+    _dictDraw();
+}
+
+// Save one word's dictionary state (kind 'added' | 'deleted' | null = just the
+// file's own word again), then bring every count and future puzzle up to date.
+async function _dictSetWord(word, kind) {
+    if (!db) throw new Error("Firebase isn't connected");
+    const ref = db.ref(`dictionaryEdits/${word}`);
+    await (kind ? ref.set(kind) : ref.remove());
+    const wasListed = edAllWords.has(word);
+    if (kind) edDictEdits.set(word, kind); else edDictEdits.delete(word);
+    _dictSaveLocal();
+    _dictRebuild();
+    if (!wasListed && _wfIndex) { _wfIndex = null; _wfLoading = null; _wfWarm(); }   // a new word joins its related words
+    _dictWordChanged(word);
+}
+function _dictSaveErr(e) {
+    const denied = /permission/i.test(String(e && (e.code || e.message)));
+    _dictMsg(denied ? DICT_SAVE_ERR : `Couldn't save (${e && e.message || e}). Check your connection and try again.`, 'err');
+}
+let _dictBusy = false;
+async function dictAdd() {
+    if (!_dict || _dictBusy) return;
+    const inp = document.getElementById('dict-add-input'), w = _dictClean(inp.value);
+    if (!w) return;
+    if (w.length < 4) { _dictMsg('Words need at least 4 letters.', 'err'); return; }
+    if (edDict.has(w)) { _dictMsg(`${w} is already in the dictionary.`); inp.value = ''; _dictJump(w); return; }
+    const was = edDictEdits.get(w);
+    _dictBusy = true; _dictMsg('');
+    try { await _dictSetWord(w, edBaseDict.has(w) ? null : 'added'); }   // a deleted file word just comes back
+    catch (e) { _dictSaveErr(e); return; }
+    finally { _dictBusy = false; }
+    // A brand-new word gets a ✓, as the old Add pop-up did (one coming back keeps its ✓ / ✕).
+    if (!was && !edWordApprovals.has(w)) wsToggle(w, 'appr');
+    inp.value = '';
+    _dictJump(w);
+}
+async function dictDelete() {
+    if (!_dict || _dictBusy) return;
+    const inp = document.getElementById('dict-del-input'), w = _dictClean(inp.value);
+    if (!w) return;
+    if (!edAllWords.has(w)) { _dictMsg(`${w} isn't in the dictionary.`, 'err'); return; }
+    if (edDictEdits.get(w) === 'deleted') { _dictMsg(`${w} is already deleted.`); inp.value = ''; _dictJump(w); return; }
+    _dictBusy = true; _dictMsg('');
+    try { await _dictSetWord(w, 'deleted'); }
+    catch (e) { _dictSaveErr(e); return; }
+    finally { _dictBusy = false; }
+    inp.value = '';
+    _dictJump(w);
+}
+
+// One word joined or left the dictionary: every board already read finds it or
+// drops it, without reading anything again. Future puzzles (tomorrow on) are
+// rewritten the same way a ✓ / ✕ rewrites them.
+function _dictWordChanged(word) {
+    const isWord = edDict.has(word);
+    const spells = (grid, R, C) => isWord && !!_bbFirstPath(word, grid, _bbNeighbors(R, C));
+    const flip = (found, want) => { if (!found || want === found.has(word)) return false; want ? found.add(word) : found.delete(word); return true; };
+    // Future puzzles (Validate's read)
+    if (_vw && _vw.stale) _vwReread();
+    else if (!_vw) _vwQuietStart();
+    else if (_vw.words) {
+        let any = false;
+        for (const b of _vw.boards) if (flip(b.found, spells(b.grid, b.cfg.rows, b.cfg.cols))) { _vwCheck(b); any = true; }
+        if (any) {
+            const all = new Set();
+            for (const b of _vw.boards) { const custom = new Set(b.cfg.puzzleCustom || []); for (const w of b.found) if (!custom.has(w)) all.add(w); }
+            _vw.words = [...all];
+            if (document.getElementById('validate-modal').classList.contains('open')) vwRender(); else _vwSummary();
+            clearTimeout(_vw.timer);
+            if (_vw.dirty.size) { _vwSaveNote('Saving…'); _vw.timer = setTimeout(_vwFlush, 700); }
+        }
+    }
+    // Batch boards
+    if (bt) {
+        let any = false;
+        for (const it of bt.items) if (it.cells && flip(it.found, spells(_btGrid(it), it.rows, it.cols))) { _btScore(it); _btUpdateCardInfo(it); any = true; }
+        if (bt.items.some(it => it.word === word)) _btUpdateWordRows();
+        if (any) btRenderReview();
+        btRenderPush();
+    }
+    // Future puzzles tab
+    if (fp && fp.loaded) {
+        let any = false, added = false;
+        for (const it of fp.items) if (flip(it.found, spells(_btGrid(it), it.rows, it.cols))) {
+            _fpScore(it); any = true;
+            if (!it.shown && _fpGrey(it)) { _fpAddCard(it); added = true; }
+            _fpUpdateCardInfo(it);
+        }
+        if (any) _fpScheduleReview();
+        if (added) _fpRenderBar();
+        _fpReviewSummary();
+    }
+    scheduleWordCount();   // One board
+    wsPaintWord(word); _wsPaintFamilyOf(word);
+    if (_dict) _dictRender();
 }
 
 // ── Customize This Puzzle — per-board word list only ────────────────────────
@@ -3326,8 +3495,45 @@ function renderPuzzleCustomList() {
 }
 
 // ── Word count ─────────────────────────────────────────────────────────────
-let edDict = null;
+// The dictionary, three ways (Review dictionary adds and deletes words):
+let edBaseDict = null;  // the dictionary file itself
+let edDict = null;      // what every count uses: the file + added words − deleted words
+let edAllWords = null;  // what Review dictionary lists: the file + every added or deleted word
+let _dictVer = 0;       // goes up whenever edDict changes, so the word-finding tries rebuild
+// Review dictionary's own list (Firebase dictionaryEdits): WORD → 'added' | 'deleted'.
+// Deleted = not a word at all (not even a Linguist Bonus). ✓ and ✕ stay separate.
+const DICT_EDITS_LS_KEY = 'G2_dict_edits';
+let edDictEdits = new Map();
+let _dictEditsServer = false;   // read from Firebase (so the 167 old ✓ extras can be written there)
+try { const s = localStorage.getItem(DICT_EDITS_LS_KEY); if (s) edDictEdits = new Map(JSON.parse(s)); } catch {}
 let _wcTimer;
+
+function _dictSaveLocal() { try { localStorage.setItem(DICT_EDITS_LS_KEY, JSON.stringify([...edDictEdits])); } catch {} }
+// Build edDict / edAllWords from the file + the edits. Runs at script load too
+// (cached dictionary), so it only touches things declared above this point.
+function _dictRebuild() {
+    if (!edBaseDict) return;
+    // A ✓ on a word the file doesn't have has always made it count: those are
+    // added words (the old "Add / Remove Words" pop-up made them that way).
+    const mig = {};
+    for (const w of edWordApprovals) if (!edBaseDict.has(w) && !edDictEdits.has(w)) { edDictEdits.set(w, 'added'); mig[w] = 'added'; }
+    if (Object.keys(mig).length && _dictEditsServer && db) db.ref('dictionaryEdits').update(mig).then(_dictSaveLocal, () => {});
+    const d = new Set(edBaseDict), all = new Set(edBaseDict);
+    for (const [w, k] of edDictEdits) { all.add(w); if (k === 'deleted') d.delete(w); else d.add(w); }
+    edDict = d; edAllWords = all; _dictVer++;
+}
+async function loadDictEdits() {
+    if (db) {
+        try {
+            const val = (await db.ref('dictionaryEdits').once('value')).val() || {};
+            edDictEdits = new Map(Object.entries(val).filter(([w, k]) => /^[A-Z]+$/.test(w) && (k === 'added' || k === 'deleted')));
+            _dictEditsServer = true;
+            _dictSaveLocal();
+        } catch {}   // the database lock may not have dictionaryEdits yet: keep this device's copy
+    }
+    _dictRebuild();
+    if (edBaseDict) scheduleWordCount();
+}
 
 // Same combined "in all three" dictionary + cache key as index.html / test.html.
 (async () => {
@@ -3336,7 +3542,7 @@ let _wcTimer;
     // Deferred: this cached path runs while the script is still loading, before
     // the word-list variables further down exist (calling now threw a
     // "before initialization" error).
-    if (cached) { edDict = new Set(cached.split('\n')); setTimeout(updateWordCount, 0); return; }
+    if (cached) { edBaseDict = new Set(cached.split('\n')); _dictRebuild(); setTimeout(updateWordCount, 0); return; }
     try {
         const res = await fetch('./in_all_three_books333k.txt');
         if (res.ok) {
@@ -3344,8 +3550,8 @@ let _wcTimer;
                 .map(l => l.trim().replace(/[%!]+$/, ''))
                 .filter(w => w && w.length >= 4 && /^[A-Z]+$/i.test(w))
                 .map(w => w.toUpperCase());
-            edDict = new Set(words);
-            _edTrie = null;
+            edBaseDict = new Set(words);
+            _dictRebuild();
             try { localStorage.setItem('G2_dict_v5', words.join('\n')); } catch {}
             updateWordCount();
         }
@@ -3519,12 +3725,7 @@ function updateWordCount() {
         for (const ch of word) if (!ls.has(ch)) { ok=false; break; }
         if (ok && edCanSpell(word, cells, editorRows, editorCols)) words.push(word);
     }
-    // Words approved via Add/Remove Words count too, even if not in the base
-    // dictionary, as long as the board can spell them.
-    for (const word of edWordApprovals) {
-        if (words.includes(word)) continue;
-        if (edCanSpell(word, cells, editorRows, editorCols)) words.push(word);
-    }
+    // (Added words are in edDict, deleted ones aren't: Review dictionary.)
     // Keep any manually-added words (not spellable on the board) in the list.
     for (const w of _edAddedWords) if (!words.includes(w)) words.push(w);
     _edCurrentWords = words;
@@ -3651,10 +3852,11 @@ function _edAssignLetters(graph) {
     }
 }
 
-let _edTrie = null;
+let _edTrie = null, _edTrieVer = -1;
 function _edGetTrie() {
-    if (_edTrie) return _edTrie;
+    if (_edTrie && _edTrieVer === _dictVer) return _edTrie;
     if (!edDict) return null;
+    _edTrieVer = _dictVer;
     const root = {};
     for (const word of edDict) {
         let node = root;
@@ -4339,12 +4541,13 @@ function _bbWatchUsed(track) {
     return entry.ready;
 }
 
-// Dictionary + approved words, ending nodes hold the word (rebuilt if either changes).
+// The dictionary (file + added − deleted; a ✓ word outside the file is an added
+// word), ending nodes hold the word. Rebuilt whenever the dictionary changes.
 function _bbGetTrie() {
-    const key = `${edDict.size}:${edWordApprovals.size}`;
+    const key = String(_dictVer);
     if (_bbTrie && _bbTrieKey === key) return _bbTrie;
     _bbTrieKey = key;
-    return _bbTrie = _bbBuildTrie([...edDict, ...edWordApprovals]);
+    return _bbTrie = _bbBuildTrie([...edDict]);
 }
 
 function _bbButtons(enabled) {
@@ -4735,9 +4938,9 @@ function _btSetBusy(on) {
     $bt('batch-view').classList.toggle('bt-busy', on);
     document.querySelectorAll('#bt-words input, .bt-word-input').forEach(i => { i.readOnly = on; });
 }
-// A big word players can score: in the dictionary or ✓-approved. (Until the
-// dictionary has loaded, every word counts as fine.)
-function _btIsWord(w) { return !edDict || edDict.has(w) || edWordApprovals.has(w); }
+// A big word players can score: in the dictionary (added words included, deleted
+// ones not). (Until the dictionary has loaded, every word counts as fine.)
+function _btIsWord(w) { return !edDict || edDict.has(w); }
 function _btCleanWord(v) { return String(v).replace(/[^a-z]/gi, '').toUpperCase(); }
 // Where a big word is already used: a saved date of this track, 'batch' (another
 // puzzle in this batch has it), or null.
@@ -4962,7 +5165,7 @@ function _btRenderFitCells(word) {
 function _btKeepFocus(el) { try { el?.focus({ preventScroll: true }); } catch {} }
 function _btWordWarnings(it) {
     const w = it.word, out = [];
-    if (edDict && !edDict.has(w) && !edWordApprovals.has(w)) out.push("not in the dictionary, so players can't score it");
+    if (edDict && !edDict.has(w)) out.push("not in the dictionary, so players can't score it");
     else if (edWordSelections.has(w)) out.push("✕'d in the word list, so players can't score it");
     const u = _bbUsed[bt.track];
     if (u) for (const [date, sw] of u.map) if (sw === w) { out.push(`already the big word on ${date}`); break; }

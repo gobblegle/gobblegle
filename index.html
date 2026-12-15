@@ -258,7 +258,13 @@
         /* Board tiles while swiping (tileFx): the magnify sets their size every frame and takes the place of the picked-tile shrink */
         @media (prefers-reduced-motion: no-preference) {
             #board-container .grid-cell, #tut-board .grid-cell { transition: background 0.1s, border-color 0.1s; }
-            #board-container .grid-cell.active, #tut-board .grid-cell.active { transform: none; }
+            /* Tiles always rest at a hair of growth (tileFx's REST) and each letter at the exact opposite.
+               Computer screens draw a letter slightly differently once its tile is scaled at all, which made
+               letters hop as tiles started or stopped growing; always "scaled", a letter is drawn exactly the
+               same at rest and while its tile grows (tileFx holds it at its size). 2026-12-15. */
+            #board-container .grid-cell, #tut-board .grid-cell,
+            #board-container .grid-cell.active, #tut-board .grid-cell.active { transform: scale(1.0001); }
+            #board-container .tile-letter, #tut-board .tile-letter { transform: scale(0.9999); }
         }
         #tile-fx { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
         body.tutorial-active #tile-fx { z-index: 85; }   /* over the tutorial's board */
@@ -473,6 +479,19 @@
             font-size: var(--tut-font, 1.9rem);
         }
         .tut-hint-label { font-size: 0.84rem; color: var(--text-muted); font-style: italic; min-height: 18px; }
+        /* "Buttons" step: share + rotate above the board, puzzle below it on the left, like the game. */
+        .tut-board-wrap { width: fit-content; margin: 0 auto; }
+        .tut-tools-row { display: none; justify-content: space-between; align-items: center; height: 34px; }
+        .tut-board-wrap.tools .tut-tools-row { display: flex; }
+        .tut-tool {
+            background: none; border: none; padding: 2px 6px; border-radius: 50%; cursor: default;
+            font-size: 1.45rem; line-height: 1; color: var(--text-muted); font-family: inherit;
+            animation: tutBtnPulse 1.15s ease-in-out infinite;
+        }
+        .tut-tool img { height: 1.45rem; width: auto; display: block; }
+        .tut-tool .puzzle-emoji, .tut-text .puzzle-emoji { display: inline-block; filter: sepia(1) saturate(4) hue-rotate(-18deg) brightness(0.68); }
+        .tut-tool-rotate { cursor: pointer; }
+        .tut-text .tut-rot-ico { color: var(--text-muted); font-weight: 700; }
         .tut-skip-btn {
             position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
             z-index: 86; background: var(--surface); color: var(--text-muted);
@@ -780,9 +799,19 @@
     <div class="tut-text" id="tut-text"></div>
     <div class="tut-stage">
         <div class="tut-word" id="tut-word"></div>
-        <div class="board-container" id="tut-board">
-            <svg class="svg-overlay" id="tut-svg"></svg>
-            <div class="grid" id="tut-grid"></div>
+        <!-- The board's own buttons (share, rotate, puzzle) sit around it in their game spots on the "buttons" step only. -->
+        <div class="tut-board-wrap" id="tut-board-wrap">
+            <div class="tut-tools-row">
+                <button type="button" class="tut-tool" tabindex="-1" aria-label="Share"><img src="turkeyshare.png" alt=""></button>
+                <button type="button" class="tut-tool tut-tool-rotate" id="tut-rotate-btn" onclick="tutRotate()" aria-label="Rotate board">↻</button>
+            </div>
+            <div class="board-container" id="tut-board">
+                <svg class="svg-overlay" id="tut-svg"></svg>
+                <div class="grid" id="tut-grid"></div>
+            </div>
+            <div class="tut-tools-row">
+                <button type="button" class="tut-tool" tabindex="-1" aria-label="Choose puzzle"><span class="puzzle-emoji">🧩</span></button>
+            </div>
         </div>
         <div class="tut-hint-label" id="tut-hint-label"></div>
     </div>
@@ -848,6 +877,18 @@ let preloadedWords = null;    // pre-computed word list from Firebase (avoids fu
 let preloadedBonusWords = null; // pre-computed Linguist Bonus list from Firebase
 let gameWordSelections = new Set(); // excluded words loaded from Firebase
 let gameWordApprovals = new Set();  // ✓ words from Firebase (count even if not in the dictionary)
+// The editor's Review dictionary (Firebase dictionaryEdits): WORD → 'added' | 'deleted'.
+// A deleted word isn't a word at all: not valid and not a Linguist Bonus.
+let gameDictEdits = new Map(), _gameDictVer = 0;
+function _gameDeleted(w) { return gameDictEdits.get(w) === 'deleted'; }
+// Words that count though the dictionary file doesn't have them: ✓ words and
+// added words, never deleted ones.
+function _gameExtraWords() {
+    const out = [];
+    for (const w of gameWordApprovals) if (!dictionary.has(w) && !_gameDeleted(w)) out.push(w);
+    for (const [w, k] of gameDictEdits) if (k === 'added' && !dictionary.has(w) && !gameWordApprovals.has(w)) out.push(w);
+    return out;
+}
 let currentBoardDate = null; // YYYY-MM-DD if showing a daily board, null otherwise
 // Which daily track is active: 'daily' (the main puzzle) or 'mini' (the easier "Wattle").
 // The two tracks live in parallel Firebase trees and have fully separate saved progress
@@ -948,7 +989,7 @@ function _pbGetTrie() {
     const root = Object.create(null);
     for (const word of dictionary) {
         if (word.length < 4 || word.length > 18) continue;
-        if (gameWordSelections.has(word)) continue;
+        if (gameWordSelections.has(word) || _gameDeleted(word)) continue;
         let n = root;
         for (const ch of word) { if (!n[ch]) n[ch] = Object.create(null); n = n[ch]; }
         n.$ = 1;
@@ -1584,24 +1625,24 @@ function _bbAttempt(word, R, C, trie, excluded, lo, hi, sliceMs, blocked = null)
     return { ...res, tiles: pl.tiles };
 }
 
-// Words that count (dictionary + ✓, minus ✕), and the big-word pool per size.
-// Rebuilt only when the dictionary or either list changes.
+// Words that count (dictionary + ✓ + added, minus ✕ and deleted), and the
+// big-word pool per size. Rebuilt only when the dictionary or a list changes.
 let _vsTrie = null, _vsTrieKey = '', _vsPools = {};
 function _vsGetTrie() {
-    const key = `${dictionary.size}:${gameWordSelections.size}:${gameWordApprovals.size}`;
+    const key = `${dictionary.size}:${gameWordSelections.size}:${gameWordApprovals.size}:${_gameDictVer}`;
     if (_vsTrie && _vsTrieKey === key) return _vsTrie;
     _vsTrieKey = key; _vsPools = {};
     const words = [];
-    for (const w of dictionary) if (!gameWordSelections.has(w)) words.push(w);
-    for (const w of gameWordApprovals) if (!dictionary.has(w) && !gameWordSelections.has(w)) words.push(w);
+    for (const w of dictionary) if (!gameWordSelections.has(w) && !_gameDeleted(w)) words.push(w);
+    for (const w of _gameExtraWords()) if (!gameWordSelections.has(w)) words.push(w);
     return _vsTrie = _bbBuildTrie(words);
 }
-// Big words: dictionary words of the size's length that aren't ✕ and could fit.
+// Big words: dictionary words of the size's length that aren't ✕ or deleted and could fit.
 function _vsPool(size) {
     _vsGetTrie();
     if (_vsPools[size]) return _vsPools[size];
     const { len } = VS_SIZES[size], tiles = size * size, pool = [];
-    for (const w of dictionary) if (w.length >= len && !gameWordSelections.has(w) && _bbMinTiles(w) <= tiles) pool.push(w);
+    for (const w of dictionary) if (w.length >= len && !gameWordSelections.has(w) && !_gameDeleted(w) && _bbMinTiles(w) <= tiles) pool.push(w);
     return _vsPools[size] = pool;
 }
 
@@ -2969,9 +3010,12 @@ var textFx = (() => {   // var: safe to check (textFx?.stop) before this line ha
 // 8%, fading out about a tile away), but that tile itself grows only as much as
 // the tiles right next to it (Tom: "the center tile caps its growth to that of
 // … the surrounding tiles"), with a soft lift shadow under it. Tiles only change
-// size: they never move or stretch. The swell slides from tile to tile (70 ms)
-// as letters are picked, and settles when the finger lifts. While this runs,
-// picked tiles don't shrink (the CSS keeps that shrink for reduced motion).
+// size: they never move or stretch. The swell glides from tile to tile as letters
+// are picked (about 0.3 s, easing in and out, so it never jumps: Tom 2026-12-15
+// "make it smooth so it doesn't look low frame rate"), and settles when the finger
+// lifts. Letters hold still and keep their size while their tile grows (Tom: the
+// letters must not move): see the CSS's resting hair of growth (REST). While this
+// runs, picked tiles don't shrink (the CSS keeps that shrink for reduced motion).
 // Swipe hits are judged where the tiles normally sit (tileHome).
 // The same runs on the first-run tutorial's board: it hands its own tiles to
 // start() and letGo() (Tom: "Do it on the tutorial page… and versus mode too";
@@ -2997,24 +3041,34 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
     // The board being swiped: the game's (Daily, Mini, Versus) unless start() is handed another one.
     const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting };
     let board = GAME;
-    let A = 0, cx = 0, cy = 0, snap = false, raf = 0, last = 0;
+    // How quickly things ease to where they're going (higher = quicker): the swell gliding to the
+    // next letter (~0.3 s), growing when a swipe starts (~0.25 s) and settling after it (~0.35 s).
+    const GLIDE_W = 16, GROW_W = 18, SETTLE_W = 14;
+    // Tiles always rest at this hair of growth (the CSS sets it), and each letter at the exact
+    // opposite. Computer screens draw a letter slightly differently once its tile is scaled at all,
+    // so with every tile always "scaled" a letter is drawn the same at rest and while growing (no hop).
+    const REST = 1.0001;
+    let A = 0, vA = 0, cx = 0, cy = 0, vx = 0, vy = 0, snap = false, raf = 0, last = 0;
     const eachTile = (b, fn) => { for (const row of b.cells() || []) for (const el of row || []) if (el) fn(el); };
+    const letterOf = el => el._letter || (el._letter = el.querySelector('.tile-letter'));
+    // One step of a smooth spring: eases in and out, never overshoots (critically damped, exact for any step)
+    const spring = (x, v, to, w, t) => { const x0 = x - to, k = v + w * x0, e = Math.exp(-w * t); return [to + (x0 + k * t) * e, (v - w * k * t) * e]; };
     function frame() {
         raf = 0;
-        const now = performance.now(), dt = Math.min(50, now - (last || now)); last = now;
+        const now = performance.now(), dt = Math.min(50, now - (last || now)) / 1000; last = now;
         const path = board.path() || [], live = board.live() && path.length > 0 && !reduce.matches;
-        const goal = live ? A_MAX : 0;
-        A += (goal - A) * (1 - Math.exp(-dt / (live ? 60 : 90)));
-        if (Math.abs(goal - A) < 0.0005) A = goal;
+        [A, vA] = spring(A, vA, live ? A_MAX : 0, live ? GROW_W : SETTLE_W, dt);
+        if (A < 0 || (!live && A < 0.0002 && Math.abs(vA) < 0.002)) { A = 0; vA = 0; }
         const tiles = [];   // read every position first, then write
         eachTile(board, el => tiles.push({ el, h: tileHome(el) }));
         let moving = false;
-        if (live) {   // the middle slides to the last letter picked
+        if (live) {   // the middle glides to the last letter picked
             const q = path[path.length - 1], el = board.cells()?.[q.r]?.[q.c];
             if (el) {
-                const h = tileHome(el), e = snap ? 1 : 1 - Math.exp(-dt / 70);
-                cx += (h.x - cx) * e; cy += (h.y - cy) * e;
-                moving = Math.hypot(h.x - cx, h.y - cy) > 0.3;
+                const h = tileHome(el);
+                if (snap) { cx = h.x; cy = h.y; vx = vy = 0; }
+                else { [cx, vx] = spring(cx, vx, h.x, GLIDE_W, dt); [cy, vy] = spring(cy, vy, h.y, GLIDE_W, dt); }
+                moving = Math.hypot(h.x - cx, h.y - cy) > 0.05 || Math.hypot(vx, vy) > 1;
             }
             snap = false;
         }
@@ -3022,7 +3076,9 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         for (const { el, h } of tiles) {
             const d = Math.hypot(h.x - cx, h.y - cy), g = Math.exp(-(d / reach) * (d / reach));
             const s = 1 + A * Math.min(g, CAP), lift = g * A / 0.14;
-            el.style.transform = s > 1.0005 ? `scale(${s.toFixed(4)})` : '';   // one size: never stretched
+            const grown = s > REST + 0.00002, ss = s.toFixed(5), lt = letterOf(el);
+            el.style.transform = grown ? `scale(${ss})` : '';   // one size: never stretched ('' = the CSS's resting REST)
+            if (lt) lt.style.transform = grown ? `scale(${(1 / ss).toFixed(6)})` : '';   // the letter holds still at its size
             el.style.boxShadow = lift > 0.02 ? `0 ${(3 * lift).toFixed(1)}px ${(10 * lift).toFixed(1)}px rgba(90,45,15,${(0.16 * Math.min(1.2, lift)).toFixed(3)})` : '';
             el.style.zIndex = A > 0.0005 ? String(2 + Math.round(g * 20)) : '';
         }
@@ -3032,8 +3088,12 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
     // A swipe begins on `on` ({ cells, path, live }), or on the game's board when left out.
     function start(on) {
         const next = on || GAME;
-        if (next !== board) { eachTile(board, el => { el.style.transform = el.style.boxShadow = el.style.zIndex = ''; }); board = next; A = 0; }
-        snap = true; kick();
+        if (next !== board) {
+            eachTile(board, el => { el.style.transform = el.style.boxShadow = el.style.zIndex = ''; const lt = letterOf(el); if (lt) lt.style.transform = ''; });
+            board = next; A = 0; vA = 0;
+        }
+        snap = A < 0.005;   // jump straight to the first letter only when nothing is still swollen; otherwise glide there
+        kick();
     }
 
     // ── Letting go ──
@@ -4084,7 +4144,7 @@ function calculateValidWords() {
     for(const word of dictionary) {
         let ok=true;
         for(const ch of word) if(!ls.has(ch)){ok=false;break;}
-        if(!ok||!canSpellOnBoard(word)) continue;
+        if(!ok||!canSpellOnBoard(word)||_gameDeleted(word)) continue;
         // Red-checkmarked words become Linguist Bonuses; everything else is valid.
         if (gameWordSelections.has(word)) bonusWords.add(word);
         else validWords.add(word);
@@ -4711,6 +4771,12 @@ async function loadGameWordSelections() {
         gameWordApprovals  = new Set(Object.keys(appr.val() || {}));
         _pbTrie = null; // rebuild trie with updated exclusion list
     } catch {}
+    // Read on its own: until the database lock lists dictionaryEdits, this read is refused.
+    try {
+        const ed = (await db.ref('dictionaryEdits').once('value')).val() || {};
+        gameDictEdits = new Map(Object.entries(ed).filter(([, k]) => k === 'added' || k === 'deleted'));
+        _gameDictVer++; _pbTrie = null;
+    } catch {}
 }
 
 // Compute this room board's valid words AND its Linguist Bonus words (board-
@@ -4725,15 +4791,16 @@ function computeRoomWords(board) {
         for (let c = 0; c < boardCols; c++)
             if (boardCells[r]?.[c]) ls.add(boardCells[r][c]);
     const words = [], bonus = [];
-    // Dictionary words, plus ✓ words the dictionary doesn't have (same as the editor).
+    // Dictionary words, plus ✓ and added words the dictionary doesn't have, never
+    // deleted ones (same as the editor).
     const check = word => {
         for (const ch of word) if (!ls.has(ch)) return;
         if (!canSpellOnBoard(word)) return;
         if (gameWordSelections.has(word)) bonus.push(word);
         else words.push(word);
     };
-    for (const word of dictionary) check(word);
-    for (const word of gameWordApprovals) if (!dictionary.has(word)) check(word);
+    for (const word of dictionary) if (!_gameDeleted(word)) check(word);
+    for (const word of _gameExtraWords()) check(word);
     boardRows = savedR; boardCols = savedC; boardCells = savedCells;
     return { words, bonusWords: bonus };
 }
@@ -5469,7 +5536,7 @@ function dataURLToBlob(dataURL) {
 }
 
 // Preview modal for the share card. Shows the text summary on top and the chart
-// (if any) below, with Share / Save / Copy actions. Sharing sends image + text
+// (if any) below, with Share / Share Text / Close. Share sends image + text
 // together where the platform supports files, else falls back to text.
 function openShareModal(text, canvas) {
     document.getElementById('share-modal-overlay')?.remove();
@@ -5521,36 +5588,23 @@ function openShareModal(text, canvas) {
 
     const canShareFiles = file && navigator.canShare && navigator.canShare({ files: [file] });
 
-    // Share → native sheet (image + text together when supported), else text only.
-    addBtn('Share', 'btn btn-sm', (b) => {
-        if (canShareFiles) {
-            navigator.share({ files: [file], text, title: 'Gobblegle' }).catch(() => {});
-        } else if (navigator.share) {
+    // Only Share (orange), Share Text and Close (Tom 2026-12-14).
+    // Text only → native sheet with just the text; with no sheet, copy it.
+    const shareText = (b) => {
+        if (navigator.share) {
             navigator.share({ title: 'Gobblegle', text }).catch(() => {});
         } else {
             navigator.clipboard?.writeText(text)
                 .then(() => flash(b, '✓ Copied')).catch(() => prompt('Copy this:', text));
         }
+    };
+    // Share → native sheet (image + text together when supported), else text only.
+    addBtn('Share', 'btn btn-sm', (b) => {
+        if (canShareFiles) navigator.share({ files: [file], text, title: 'Gobblegle' }).catch(() => {});
+        else shareText(b);
     });
-
-    if (dataURL) {
-        addBtn('Save image', 'btn btn-outline btn-sm', () => {
-            const a = document.createElement('a');
-            a.href = dataURL; a.download = 'gobblegle.png';
-            document.body.appendChild(a); a.click(); a.remove();
-        });
-        if (blob && window.ClipboardItem && navigator.clipboard?.write) {
-            addBtn('Copy image', 'btn btn-outline btn-sm', (b) => {
-                navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-                    .then(() => flash(b, '✓ Copied')).catch(() => {});
-            });
-        }
-    }
-
-    addBtn('Copy text', 'btn btn-outline btn-sm', (b) => {
-        navigator.clipboard?.writeText(text)
-            .then(() => flash(b, '✓ Copied')).catch(() => prompt('Copy this:', text));
-    });
+    // Share Text → the same as Share, without the image.
+    addBtn('Share Text', 'btn btn-outline btn-sm', shareText);
 
     addBtn('Close', 'btn btn-outline btn-sm', cleanup);
 
@@ -5608,7 +5662,8 @@ function showPanel(panel) {
    reuses the game's visual styles but runs its OWN board, pointer handling,
    validation and demo animation, so it never touches the live game state.
 
-   • Walkthrough: 4 swipe puzzles. After 7s idle on an animated step the swipe
+   • Walkthrough: 5 swipe puzzles (the 4th also shows the board's share, ↻ and
+     🧩 buttons; its ↻ really turns the tutorial board). After 7s idle on an animated step the swipe
      path is demonstrated on a 5s repeating loop; it stops the moment the player
      attempts the puzzle and resumes if they lift without solving.
    • Completion is remembered in localStorage (G2_tutorial_done) so returning
@@ -5666,6 +5721,22 @@ function showPanel(panel) {
       animate: true,
     },
     {
+      // Tom (2026-12-14): the page before the Versus page shows the puzzle, rotate and share buttons.
+      text: 'Press <span class="puzzle-emoji">🧩</span> to switch between the daily puzzle and a smaller <b>DAILY WATTLE</b>.<br>' +
+            'Press <span class="tut-rot-ico">↻</span> to rotate the board.<br>' +
+            'Press the share button to share with friends.<br>' +
+            'Spell <b>WATTLE</b>.',
+      rows: 2, cols: 3,
+      cells: [
+        ['W','A','T'],
+        ['E','L','T'],
+      ],
+      target: 'WATTLE',
+      path: [[0,0],[0,1],[0,2],[1,2],[1,1],[1,0]],
+      animate: true,
+      tools: true,
+    },
+    {
       text: "Check out <b>VERSUS</b> mode to battle it out with your friends. Simply start a room and share the link, or join an already existing room. You're all set! Swipe <b>PLAY</b> to start!",
       rows: 1, cols: 4,
       cells: [['P','L','A','Y']],
@@ -5688,6 +5759,7 @@ function showPanel(panel) {
   let listenersBound = false;
   let advanceTimer = null;    // the 950ms "success flash → next step" timer
   let resizeDemoTimer = null; // debounce for restarting the demo after a resize
+  let rot = null;             // the ↻ turn in progress on the buttons step: { layer, raf }
 
   const NS = 'http://www.w3.org/2000/svg';
   const $ = id => document.getElementById(id);
@@ -5727,7 +5799,7 @@ function showPanel(panel) {
   function finish() {
     if (!active) return;
     active = false;
-    clearIdle(); stopDemo(); removeVsRing();
+    cancelRotate(); clearIdle(); stopDemo(); removeVsRing();
     if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
     setFlag(DONE_KEY);
     $('tutorial-overlay').classList.remove('visible');
@@ -5795,7 +5867,12 @@ function showPanel(panel) {
   function loadStep(i) {
     if (!active) return;   // never render a step after Skip/finish
     stepIndex = i; solved = false; demoActive = false; selecting = false; path = [];
+    cancelRotate();
     const step = STEPS[i];
+    // Every step starts the way it's written (the ↻ on the buttons step turns the board).
+    if (step.orig) Object.assign(step, JSON.parse(JSON.stringify(step.orig)));
+    else step.orig = JSON.parse(JSON.stringify({ rows: step.rows, cols: step.cols, cells: step.cells, path: step.path }));
+    $('tut-board-wrap').classList.toggle('tools', !!step.tools);
     $('tut-text').innerHTML = step.text;
     const w = $('tut-word'); w.textContent = ''; w.classList.remove('success');
     $('tut-hint-label').textContent = '';
@@ -5820,7 +5897,7 @@ function showPanel(panel) {
         const cell = document.createElement('div');
         if (letter) {
           cell.className = 'grid-cell tut-cell';
-          cell.textContent = letter;
+          cell.innerHTML = `<span class="tile-letter">${letter}</span>`;   // like the game's tiles: the letter in its own span
           cellEls[r][c] = cell;
         } else {
           cell.className = 'grid-cell tut-cell empty';
@@ -5905,7 +5982,7 @@ function showPanel(panel) {
   }
 
   function startSel(r, c) {
-    if (solved) return;
+    if (solved || rot) return;
     selecting = true;
     path = [{ r, c }];
     stopDemo();   // the player is attempting → drop the demo
@@ -5917,6 +5994,7 @@ function showPanel(panel) {
   function hover(r, c) {
     const last = path[path.length - 1];
     if (last.r === r && last.c === c) return;
+    if (path.length >= MAX_PATH) return;   // the same 20-letter limit as the game
     if (Math.abs(last.r - r) <= 1 && Math.abs(last.c - c) <= 1) { path.push({ r, c }); drawPath(); }
   }
 
@@ -6072,6 +6150,79 @@ function showPanel(panel) {
     clearSvg();
   }
   function clearIdle() { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } }
+
+  // ── ↻ on the buttons step: turns the board a quarter turn clockwise, like the game ──
+  // The new board is drawn at once (hidden); copies of the old tiles swing round to
+  // their new spots, letters upright, then the real board shows.
+  function tutRotate() {
+    const step = STEPS[stepIndex];
+    if (!active || !step.tools || rot || selecting || solved) return;
+    const wasDemo = demoActive;
+    stopDemo(); clearIdle();
+    const R = step.rows, C = step.cols, grid = $('tut-grid');
+    const g0 = grid.getBoundingClientRect();
+    const old = [];   // the old tiles: where they are, how big, and a copy
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const el = cellEls[r]?.[c]; if (!el) continue;
+      const h = tileHome(el), cl = el.cloneNode(true);
+      cl.classList.remove('active');
+      old.push({ r, c, h, cl, font: getComputedStyle(el).fontSize });
+    }
+    // Quarter turn clockwise: tile (r,c) → (c, R-1-r)
+    const turn = ([r, c]) => [c, R - 1 - r];
+    const cells = Array.from({ length: C }, (_, nr) => Array.from({ length: R }, (_, nc) => step.cells[R - 1 - nc][nr]));
+    step.rows = C; step.cols = R; step.cells = cells; step.path = step.path.map(turn);
+    renderTutBoard(step);
+    grid.style.visibility = 'hidden';
+    const g1 = grid.getBoundingClientRect();
+    // The point the board turns around: it takes the old board's middle to the new one's.
+    const x0 = g0.left + g0.width / 2, y0 = g0.top + g0.height / 2, x1 = g1.left + g1.width / 2, y1 = g1.top + g1.height / 2;
+    const px = (x1 + y0 - y1 + x0) / 2, py = (x1 + y0 + y1 - x0) / 2;
+    const layer = document.createElement('div');
+    layer.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:90';
+    for (const o of old) {
+      const [nr, nc] = turn([o.r, o.c]), el = cellEls[nr]?.[nc];
+      o.to = el ? tileHome(el) : o.h;
+      o.dx = o.h.x - px; o.dy = o.h.y - py;
+      o.cl.style.cssText = `position:absolute;margin:0;transition:none;pointer-events:none;font-size:${o.font}`;
+      layer.appendChild(o.cl);
+    }
+    document.body.appendChild(layer);
+    rot = { layer, raf: 0 };
+    const T = 500, t0 = performance.now();
+    const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const place = u => {
+      const a = ease(u) * Math.PI / 2, cs = Math.cos(a), sn = Math.sin(a), e = ease(u);
+      for (const o of old) {
+        // swing round the turning point; any leftover gap (a new tile size) closes evenly on the way
+        const ex = px - o.dy, ey = py + o.dx;
+        const x = px + o.dx * cs - o.dy * sn + (o.to.x - ex) * e;
+        const y = py + o.dx * sn + o.dy * cs + (o.to.y - ey) * e;
+        const w = o.h.w + (o.to.w - o.h.w) * e;
+        o.cl.style.width = o.cl.style.height = w + 'px';
+        o.cl.style.left = (x - w / 2) + 'px'; o.cl.style.top = (y - w / 2) + 'px';
+      }
+    };
+    place(0);
+    const frame = now => {
+      if (!rot) return;
+      const u = Math.min(1, (now - t0) / T);
+      place(u);
+      if (u < 1) { rot.raf = requestAnimationFrame(frame); return; }
+      cancelRotate();
+      if (wasDemo) triggerDemo();
+      else if (step.animate) idleTimer = setTimeout(triggerDemo, IDLE_MS);
+    };
+    rot.raf = requestAnimationFrame(frame);
+  }
+  window.tutRotate = tutRotate;
+  function cancelRotate() {
+    if (!rot) return;
+    cancelAnimationFrame(rot.raf);
+    rot.layer.remove();
+    rot = null;
+    $('tut-grid').style.visibility = '';
+  }
 
   // ── VS / room button highlight ────────────────────────────────────────────
   function addVsRing() {

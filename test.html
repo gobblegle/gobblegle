@@ -176,7 +176,12 @@
         /* Board tiles while swiping (tileFx): the magnify sets their size every frame and takes the place of the picked-tile shrink */
         @media (prefers-reduced-motion: no-preference) {
             #board-container .grid-cell { transition: background 0.1s, border-color 0.1s; }
-            #board-container .grid-cell.active { transform: none; }
+            /* Tiles always rest at a hair of growth (tileFx's REST) and each letter at the exact opposite.
+               Computer screens draw a letter slightly differently once its tile is scaled at all, which made
+               letters hop as tiles started or stopped growing; always "scaled", a letter is drawn exactly the
+               same at rest and while its tile grows (tileFx holds it at its size). 2026-12-15. */
+            #board-container .grid-cell, #board-container .grid-cell.active { transform: scale(1.0001); }
+            #board-container .tile-letter { transform: scale(0.9999); }
         }
         #tile-fx { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
         #tile-fx > * { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform, opacity; }
@@ -1616,9 +1621,12 @@ var textFx = (() => {   // var: safe to check (textFx?.stop) before this line ha
 // 8%, fading out about a tile away), but that tile itself grows only as much as
 // the tiles right next to it (Tom: "the center tile caps its growth to that of
 // … the surrounding tiles"), with a soft lift shadow under it. Tiles only change
-// size: they never move or stretch. The swell slides from tile to tile (70 ms)
-// as letters are picked, and settles when the finger lifts. While this runs,
-// picked tiles don't shrink (the CSS keeps that shrink for reduced motion).
+// size: they never move or stretch. The swell glides from tile to tile as letters
+// are picked (about 0.3 s, easing in and out, so it never jumps: Tom 2026-12-15
+// "make it smooth so it doesn't look low frame rate"), and settles when the finger
+// lifts. Letters hold still and keep their size while their tile grows (Tom: the
+// letters must not move): see the CSS's resting hair of growth (REST). While this
+// runs, picked tiles don't shrink (the CSS keeps that shrink for reduced motion).
 // Swipe hits are judged where the tiles normally sit (tileHome).
 // The same runs on the first-run tutorial's board: it hands its own tiles to
 // start() and letGo() (Tom: "Do it on the tutorial page… and versus mode too";
@@ -1644,24 +1652,34 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
     // The board being swiped: the game's (Daily, Mini, Versus) unless start() is handed another one.
     const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting };
     let board = GAME;
-    let A = 0, cx = 0, cy = 0, snap = false, raf = 0, last = 0;
+    // How quickly things ease to where they're going (higher = quicker): the swell gliding to the
+    // next letter (~0.3 s), growing when a swipe starts (~0.25 s) and settling after it (~0.35 s).
+    const GLIDE_W = 16, GROW_W = 18, SETTLE_W = 14;
+    // Tiles always rest at this hair of growth (the CSS sets it), and each letter at the exact
+    // opposite. Computer screens draw a letter slightly differently once its tile is scaled at all,
+    // so with every tile always "scaled" a letter is drawn the same at rest and while growing (no hop).
+    const REST = 1.0001;
+    let A = 0, vA = 0, cx = 0, cy = 0, vx = 0, vy = 0, snap = false, raf = 0, last = 0;
     const eachTile = (b, fn) => { for (const row of b.cells() || []) for (const el of row || []) if (el) fn(el); };
+    const letterOf = el => el._letter || (el._letter = el.querySelector('.tile-letter'));
+    // One step of a smooth spring: eases in and out, never overshoots (critically damped, exact for any step)
+    const spring = (x, v, to, w, t) => { const x0 = x - to, k = v + w * x0, e = Math.exp(-w * t); return [to + (x0 + k * t) * e, (v - w * k * t) * e]; };
     function frame() {
         raf = 0;
-        const now = performance.now(), dt = Math.min(50, now - (last || now)); last = now;
+        const now = performance.now(), dt = Math.min(50, now - (last || now)) / 1000; last = now;
         const path = board.path() || [], live = board.live() && path.length > 0 && !reduce.matches;
-        const goal = live ? A_MAX : 0;
-        A += (goal - A) * (1 - Math.exp(-dt / (live ? 60 : 90)));
-        if (Math.abs(goal - A) < 0.0005) A = goal;
+        [A, vA] = spring(A, vA, live ? A_MAX : 0, live ? GROW_W : SETTLE_W, dt);
+        if (A < 0 || (!live && A < 0.0002 && Math.abs(vA) < 0.002)) { A = 0; vA = 0; }
         const tiles = [];   // read every position first, then write
         eachTile(board, el => tiles.push({ el, h: tileHome(el) }));
         let moving = false;
-        if (live) {   // the middle slides to the last letter picked
+        if (live) {   // the middle glides to the last letter picked
             const q = path[path.length - 1], el = board.cells()?.[q.r]?.[q.c];
             if (el) {
-                const h = tileHome(el), e = snap ? 1 : 1 - Math.exp(-dt / 70);
-                cx += (h.x - cx) * e; cy += (h.y - cy) * e;
-                moving = Math.hypot(h.x - cx, h.y - cy) > 0.3;
+                const h = tileHome(el);
+                if (snap) { cx = h.x; cy = h.y; vx = vy = 0; }
+                else { [cx, vx] = spring(cx, vx, h.x, GLIDE_W, dt); [cy, vy] = spring(cy, vy, h.y, GLIDE_W, dt); }
+                moving = Math.hypot(h.x - cx, h.y - cy) > 0.05 || Math.hypot(vx, vy) > 1;
             }
             snap = false;
         }
@@ -1669,7 +1687,9 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         for (const { el, h } of tiles) {
             const d = Math.hypot(h.x - cx, h.y - cy), g = Math.exp(-(d / reach) * (d / reach));
             const s = 1 + A * Math.min(g, CAP), lift = g * A / 0.14;
-            el.style.transform = s > 1.0005 ? `scale(${s.toFixed(4)})` : '';   // one size: never stretched
+            const grown = s > REST + 0.00002, ss = s.toFixed(5), lt = letterOf(el);
+            el.style.transform = grown ? `scale(${ss})` : '';   // one size: never stretched ('' = the CSS's resting REST)
+            if (lt) lt.style.transform = grown ? `scale(${(1 / ss).toFixed(6)})` : '';   // the letter holds still at its size
             el.style.boxShadow = lift > 0.02 ? `0 ${(3 * lift).toFixed(1)}px ${(10 * lift).toFixed(1)}px rgba(90,45,15,${(0.16 * Math.min(1.2, lift)).toFixed(3)})` : '';
             el.style.zIndex = A > 0.0005 ? String(2 + Math.round(g * 20)) : '';
         }
@@ -1679,8 +1699,12 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
     // A swipe begins on `on` ({ cells, path, live }), or on the game's board when left out.
     function start(on) {
         const next = on || GAME;
-        if (next !== board) { eachTile(board, el => { el.style.transform = el.style.boxShadow = el.style.zIndex = ''; }); board = next; A = 0; }
-        snap = true; kick();
+        if (next !== board) {
+            eachTile(board, el => { el.style.transform = el.style.boxShadow = el.style.zIndex = ''; const lt = letterOf(el); if (lt) lt.style.transform = ''; });
+            board = next; A = 0; vA = 0;
+        }
+        snap = A < 0.005;   // jump straight to the first letter only when nothing is still swollen; otherwise glide there
+        kick();
     }
 
     // ── Letting go ──
