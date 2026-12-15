@@ -293,7 +293,36 @@
         #undo-slider .us-knob i { display: block; width: 8px; height: 2px; border-radius: 1px; background: rgba(255,255,255,.8); }
         #board-container .grid-cell.undo-target { outline: 3px solid var(--primary); outline-offset: 3px; animation: usTarget .9s ease-in-out infinite; }
         @keyframes usTarget { 0%, 100% { outline-color: rgba(194,65,12,.95); outline-offset: 2px; } 50% { outline-color: rgba(194,65,12,.45); outline-offset: 7px; } }
-        @media (prefers-reduced-motion: reduce) { #board-container .grid-cell.undo-target { animation: none; } #undo-slider { transition: none; } }
+        /* At the top (pos: 'top'): a slim slider in the gap between the word and the board, a dot per letter */
+        #undo-slider.at-top { height: 32px; }
+        #undo-slider.at-top .us-track { border-radius: 16px; }
+        #undo-slider.at-top .us-knob { top: -5px; height: 42px; gap: 3px; }
+        #undo-slider .us-letters.dots span i { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+        #undo-slider .us-letters.dots span.gone { text-decoration: none; }
+        #undo-slider .us-letters.dots span.gone i { background: var(--word-default); }
+        /* ...and the word above the board shows a blinking cursor, the letters after it greyed out */
+        #word-preview .uc-gone { opacity: .25; }
+        #word-preview .uc-caret { display: inline-block; align-self: center; width: 3px; height: 1.1em; margin: 0 .08em 0 -.02em; border-radius: 2px;
+            background: var(--primary); animation: ucBlink 1s steps(1) infinite; }
+        @keyframes ucBlink { 50% { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { #board-container .grid-cell.undo-target { animation: none; } #undo-slider { transition: none; } #word-preview .uc-caret { animation: none; } }
+        /* Phone turned sideways (sidewaysCover): covers everything until it's upright again */
+        #sideways-cover { position: fixed; inset: 0; z-index: 2147483000; display: none; flex-direction: column; align-items: center;
+            justify-content: center; gap: 14px; padding: 20px; box-sizing: border-box; text-align: center;
+            background: var(--bg); color: var(--text); touch-action: none; user-select: none; -webkit-user-select: none; }
+        #sideways-cover.show { display: flex; }
+        #sideways-cover .sc-art { position: relative; width: 150px; height: 124px; }
+        #sideways-cover .sc-phone { position: absolute; left: 41px; top: 4px; width: 68px; height: 116px; box-sizing: border-box;
+            border: 5px solid var(--primary); border-radius: 16px; background: var(--surface); display: flex; align-items: center;
+            justify-content: center; animation: scTurn 3s ease-in-out infinite; }
+        #sideways-cover .sc-phone::before { content: ''; position: absolute; top: 5px; left: 50%; width: 18px; height: 4px; margin-left: -9px;
+            border-radius: 2px; background: var(--primary); opacity: .5; }
+        #sideways-cover .sc-phone img { width: 46px; height: auto; }
+        #sideways-cover .sc-arrow { position: absolute; right: -4px; top: -6px; width: 44px; height: 44px; color: var(--primary); opacity: .75; }
+        #sideways-cover .sc-1 { margin: 0; font-size: 1.3rem; font-weight: 600; }
+        #sideways-cover .sc-2 { margin: 0; font-size: 1.3rem; font-weight: 800; color: var(--primary); }
+        @keyframes scTurn { 0%, 18% { transform: rotate(-90deg); } 48%, 100% { transform: rotate(0); } }
+        @media (prefers-reduced-motion: reduce) { #sideways-cover .sc-phone { animation: none; } }
 
         .timer { text-align: center; font-size: 1.1rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.12em; }
         .timer.urgent { color: var(--error); animation: pulse 1s infinite; }
@@ -1950,8 +1979,11 @@ function loadProgress() {
         timerStarted = true;
         // Restoring while backgrounded starts paused; the visible event (or the first
         // interaction) resumes it, so a hidden tab can't bank time it never showed.
-        if ((saved.paused && saved.won) || answersRevealed || document.hidden) {
+        // A phone held sideways (sidewaysCover) starts paused too, and runs once it's upright.
+        const stopped = (saved.paused && saved.won) || answersRevealed || document.hidden;
+        if (stopped || sidewaysCover?.on) {
             timerPaused = true;
+            if (!stopped) sidewaysCover.resumeLater = true;
         } else {
             timerPaused = false;
             timerRunSince = Date.now();
@@ -3527,29 +3559,45 @@ void main() {
 // ── Swipe undo ─────────────────────────────────────────────────────────────
 // Tom's design, 2026-12-15 (worked out on the "Swipe undo test" page). Main game
 // board only (Daily, Mini, Versus); the tutorial has its own board and is left alone.
-// While swiping, keep the finger down and drag it below the board. After a short
-// wait (SHOW_DELAY) a slider appears with its knob right under the finger, so the
-// letters to the right of the finger come off at once: slide left to take more off,
-// right to put them back. The last letter kept pulses the whole time. Drag back up
-// to the board: the board ignores the finger until it reaches that letter, then the
-// swipe carries on from there. Letting go on the slider (or on the way back up)
-// enters the word as it stands; slide every letter off to cancel the swipe.
-// If the finger stopped on a letter and then went straight down past the board, the
-// letters it crossed on the way without pausing don't count.
+// While swiping, keep the finger down and drag it UP off the top of the board. After a
+// short wait a slim slider appears just under the word, its knob right under the finger,
+// and the word shows a blinking cursor: the letters after it are greyed out and come off.
+// Slide left to take more off, right to put them back. The last letter kept pulses the
+// whole time. Coming back down, the slider holds on until the finger is a good way past
+// it (30% of the board's width: 100 px on an iPhone 16 Pro), so a slight dip doesn't
+// drop it; then the board ignores the finger until it reaches that letter, and the swipe
+// carries on from there. Letting go enters the word as it stands; slide every letter off
+// to cancel the swipe. If the finger stopped on a letter and then went straight to the
+// slider, the letters it crossed on the way without pausing don't count.
+// (pos: 'bottom' is the first version: slider under the board, letters on the slider.)
 // Every finger move during a swipe comes through move() first.
-var undoSlide = (() => {   // var: safe to call before this line has run
-    const SHOW_DELAY = 200; // ms below the board before the slider appears (Tom: 0.20 s)
-    const REST_MS = 150;    // a stop: the finger stays within REST_PX of one spot this long (Tom: 0.15 s)
-    const ARM_GAP = 16;     // px the finger must be below the board before the wait starts
+var undoSlide = (() => {
+    const ARM_GAP = 16;     // px the finger must be past the board's edge before the wait starts
     const PAD = 22;         // room at each end of the slider for the knob
-    const GAP_BELOW = 14;   // px between the board and the slider
-    // The trip down: from the last stop, no pause, fairly straight (STRAIGHT) and mostly downward (DOWN)
-    const REST_PX = 14, TRIP_MAX_MS = 1500, STRAIGHT = 0.88, DOWN = 0.6, TRIP_MIN_PX = 30;
-    let mode = 'idle';      // 'idle' | 'waiting' (below the board, slider not shown yet) | 'sliding' | 'back' (heading back up)
+    const GAP_BELOW = 14;   // px between the board and the slider (Bottom)
+    const H_TOP = 32;       // the slider's height at the top (it sits in the gap between the word and the board)
+    // The trip to the slider: from the last stop, no pause, fairly straight (STRAIGHT) and mostly toward it (TOWARD)
+    const REST_PX = 14, TRIP_MAX_MS = 1500, STRAIGHT = 0.88, TOWARD = 0.6, TRIP_MIN_PX = 30;
+    // Tom's settings, picked on the test page (its panel swaps in its own)
+    const SETTINGS = { pos: 'top', showDelay: 200, skip: true, restMs: 150, lift: 'enter', exitPct: 30 };
+    const S = () => SETTINGS;
+    const settingTop = () => S().pos !== 'bottom';
+    const useCursor = () => top;   // at the top, the word above shows the letters, with a cursor
+    // Round 7 (Tom): at the top, you look at the word, not the board, so coming off the slider
+    // takes a longer way down: the finger must get exitPx below the slider's middle before the
+    // slider goes away.
+    // Round 8 (Tom): a share of the board's width, so it suits every screen: 100 px was right on
+    // his iPhone 16 Pro, where the board is 332 px wide → 30%.
+    const boardSize = () => { const b = boardBox(); return Math.max(b.width, b.height); };
+    const exitPx = () => (S().exitPct ?? 30) / 100 * boardSize();
+    let mode = 'idle';      // 'idle' | 'waiting' (off the board, slider not shown yet) | 'sliding' | 'back' (heading back onto the board)
     let full = [], kept = 0, pos = 1, grabDx = 0, ui = null, g = null, target = null;
-    let trail = [], seq = 0, wait = null, lastX = 0, lastY = 0, rise = [];
+    let trail = [], seq = 0, wait = null, lastX = 0, lastY = 0, toward = [], top = true;
     const boardBox = () => document.getElementById('board-container').getBoundingClientRect();
+    const preview = () => document.getElementById('word-preview');
     const letterOf = q => boardCells[q.r][q.c];
+    const offBoard = (y, b) => top ? y < b.top - ARM_GAP : y > b.bottom + ARM_GAP;   // far enough off to start the wait
+    const onBoard = (y, b) => top ? y > b.top + 6 : y < b.bottom;                    // back over the board (top: a little in, so a slight dip doesn't count)
 
     // ── The slider ──
     function make() {
@@ -3559,16 +3607,27 @@ var undoSlide = (() => {   // var: safe to call before this line has run
         ui.innerHTML = '<div class="us-track"><div class="us-fill"></div><div class="us-letters"></div></div><div class="us-knob"><i></i><i></i><i></i></div>';
         document.body.appendChild(ui);
     }
-    function place(y) {   // under the board, or lower if the finger is already further down
+    function place(y) {
         const b = boardBox(), w = Math.max(b.width, Math.min(300, innerWidth - 24));
         const left = Math.max(8, Math.min(innerWidth - 8 - w, b.left + b.width / 2 - w / 2));
-        const top = Math.min(innerHeight - 60, Math.max(b.bottom + GAP_BELOW, y - 24));
-        g = { left, w, x0: left + PAD, iw: w - 2 * PAD };
-        Object.assign(ui.style, { left: left + 'px', top: top + 'px', width: w + 'px' });
+        let t;
+        if (top) {   // in the gap between the word and the board
+            const p = preview().getBoundingClientRect();
+            t = Math.max(4, (p.bottom + b.top) / 2 - H_TOP / 2);
+        } else {     // under the board, or lower if the finger is already further down
+            t = Math.min(innerHeight - 60, Math.max(b.bottom + GAP_BELOW, y - 24));
+        }
+        g = { left, w, x0: left + PAD, iw: w - 2 * PAD, mid: t + (top ? H_TOP : 48) / 2 };
+        Object.assign(ui.style, { left: left + 'px', top: t + 'px', width: w + 'px' });
+        ui.classList.toggle('at-top', top);
         const L = ui.querySelector('.us-letters');
         L.style.left = PAD + 'px'; L.style.width = g.iw + 'px';
-        const fs = Math.max(11, Math.min(22, 0.62 * g.iw / full.length));
-        L.innerHTML = full.map(q => `<span style="font-size:${fs.toFixed(1)}px">${letterOf(q)}</span>`).join('');
+        L.classList.toggle('dots', useCursor());
+        if (useCursor()) L.innerHTML = full.map(() => '<span><i></i></span>').join('');   // the word above shows the letters
+        else {
+            const fs = Math.max(11, Math.min(22, 0.62 * g.iw / full.length));
+            L.innerHTML = full.map(q => `<span style="font-size:${fs.toFixed(1)}px">${letterOf(q)}</span>`).join('');
+        }
     }
     const knobX = () => g.x0 + pos * g.iw;
     function paint() {
@@ -3577,15 +3636,26 @@ var undoSlide = (() => {   // var: safe to call before this line has run
         ui.querySelector('.us-fill').style.width = k + 'px';
         ui.querySelectorAll('.us-letters span').forEach((s, j) => s.classList.toggle('gone', j >= kept));
     }
+    // The word above the board: a blinking cursor after the letters kept, the rest greyed out
+    function wordCursor() {
+        if (!useCursor()) return;
+        const caret = '<span class="uc-caret"></span>';
+        preview().innerHTML = full.map((q, j) => (j === kept ? caret : '') +
+            `<span${j >= kept ? ' class="uc-gone"' : ''}>${letterOf(q)}</span>`).join('') + (kept === full.length ? caret : '');
+    }
+    function plainWord() { preview().textContent = currentPath.map(letterOf).join(''); }
     function show(x, y) {   // the slider for the word as it stands now, its knob right under the finger
-        full = currentPath.slice(); kept = full.length; pos = 1; grabDx = 0; rise = [];
+        full = currentPath.slice(); kept = full.length; pos = 1; grabDx = 0; toward = [];
         make(); place(y);
         ui.classList.add('show');
         mode = 'sliding';
         slide(x);   // letters to the right of the finger come off straight away
+        wordCursor();
         markTarget();
     }
     function hide() { ui?.classList.remove('show'); }
+    const exitY = () => g.mid + exitPx();
+
     function clearTarget() { target?.classList.remove('undo-target'); target = null; }
     function markTarget() {   // the last letter kept pulses until the finger gets back to it
         clearTarget();
@@ -3601,23 +3671,23 @@ var undoSlide = (() => {   // var: safe to call before this line has run
         pos = Math.max(0, Math.min(1, (x - grabDx - g.x0) / g.iw));
         // a letter goes once the knob passes its middle
         const k = Math.max(0, Math.min(full.length, Math.ceil(pos * full.length - 0.5)));
-        if (k !== kept) { kept = k; currentPath = full.slice(0, k); updatePathUI(); markTarget(); }
+        if (k !== kept) { kept = k; currentPath = full.slice(0, k); updatePathUI(); wordCursor(); markTarget(); }
         paint();
     }
-    // Leaving the slider upward: the letters go back to how they were where the finger started
-    // rising, so a slanting trip back up toward a letter doesn't take one off (or put one back).
+    // Leaving the slider for the board: the letters go back to how they were where the finger
+    // started heading for the board, so a slanting trip toward a letter doesn't take one off.
     function settle() {
-        let i = rise.length - 1;
+        let i = toward.length - 1;
         if (i < 0) return;
-        // walk back over the moves that climbed (steeper than about 1 up for 2 across; a sideways
-        // slide that drifts up a little in an arc doesn't count)
-        const climbed = (a, b) => a.y - b.y > Math.max(0.3, 0.5 * Math.abs(b.x - a.x));
-        while (i > 0 && climbed(rise[i - 1], rise[i])) i--;
-        const k = rise[i].k;
+        // walk back over the moves that went toward the board (steeper than about 1 : 2;
+        // a sideways slide that drifts a little in an arc doesn't count)
+        const went = (a, b) => (top ? b.y - a.y : a.y - b.y) > Math.max(0.3, 0.5 * Math.abs(b.x - a.x));
+        while (i > 0 && went(toward[i - 1], toward[i])) i--;
+        const k = toward[i].k;
         if (k !== kept) { kept = k; currentPath = full.slice(0, k); updatePathUI(); }
     }
 
-    // ── The trip down ──
+    // ── The trip to the slider ──
     // Where the finger has been lately; each tile added to the swipe is stamped with the move that added it.
     function note(x, y) {
         const t = performance.now();
@@ -3633,36 +3703,37 @@ var undoSlide = (() => {   // var: safe to call before this line has run
             while (j > 0 && Math.hypot(trail[j - 1].x - p.x, trail[j - 1].y - p.y) <= REST_PX) j--;
             // a finger held still sends no moves, so the wait until the next move counts as time there
             const until = i + 1 < trail.length ? trail[i + 1].t : p.t;
-            if (until - trail[j].t >= REST_MS) return i;
+            if (until - trail[j].t >= (S().restMs ?? 150)) return i;
         }
         return null;
     }
     // How many letters to keep when the slider shows: letters picked up on a quick, straight trip
-    // from a stop down past the board don't count. Worked out the moment the finger leaves the
-    // board (a finger waiting below for the slider would otherwise look like a new stop).
+    // from a stop off the board don't count. Worked out the moment the finger leaves the board.
     function tripKeep() {
         const n = currentPath.length;
-        if (n < 2) return n;
+        if (S().skip === false || n < 2) return n;
         const i = lastStop();
         if (i == null) return n;
         const a = trail[i], z = trail[trail.length - 1];
         let len = 0;
         for (let k = i + 1; k < trail.length; k++) len += Math.hypot(trail[k].x - trail[k - 1].x, trail[k].y - trail[k - 1].y);
-        const d = Math.hypot(z.x - a.x, z.y - a.y);
-        if (d < TRIP_MIN_PX || d / len < STRAIGHT || (z.y - a.y) < DOWN * d) return n;   // not a straight trip down
+        const d = Math.hypot(z.x - a.x, z.y - a.y), off = top ? a.y - z.y : z.y - a.y;
+        if (d < TRIP_MIN_PX || d / len < STRAIGHT || off < TOWARD * d) return n;   // not a straight trip off the board
         let k = 1;   // the first letter always stays
         while (k < n && !(currentPath[k].s > a.s)) k++;
         return k;
     }
 
     // ── The wait before the slider shows ──
-    function startWait(from) {   // from: 'idle' (plain swiping) or 'back' (heading back up)
+    function startWait(from) {   // from: 'idle' (plain swiping) or 'back' (heading back onto the board)
         const keep = from === 'idle' ? tripKeep() : currentPath.length;
+        const ms = S().showDelay ?? 200;
         mode = 'waiting';
         wait = { keep, from, timer: 0 };
-        wait.timer = setTimeout(appear, SHOW_DELAY);
+        if (ms <= 0) return appear();
+        wait.timer = setTimeout(appear, ms);
     }
-    function appear() {   // still below after the wait: the slider, under wherever the finger is now
+    function appear() {   // still off the board after the wait: the slider, knob under wherever the finger is now
         if (mode !== 'waiting' || !wait) return;
         const { keep } = wait; wait = null;
         if (keep < currentPath.length) { currentPath = currentPath.slice(0, keep); updatePathUI(); }
@@ -3675,13 +3746,14 @@ var undoSlide = (() => {   // var: safe to call before this line has run
         const dx = x - lastX, dy = y - lastY;
         lastX = x; lastY = y;
         note(x, y);
-        const bottom = boardBox().bottom, below = y > bottom + ARM_GAP;
+        const b = boardBox();
         switch (mode) {
             case 'idle':
-                if (below && currentPath.length) { startWait('idle'); return true; }
+                top = settingTop();
+                if (offBoard(y, b) && currentPath.length) { startWait('idle'); return true; }
                 return false;
             case 'waiting':
-                if (y < bottom) {   // came back up before the slider showed: as you were
+                if (onBoard(y, b)) {   // came back before the slider showed: as you were
                     const from = cancelWait();
                     mode = from;
                     if (from === 'idle') return false;   // plain swiping (this move counts on the board)
@@ -3689,14 +3761,14 @@ var undoSlide = (() => {   // var: safe to call before this line has run
                 }
                 return true;
             case 'sliding':
-                if (y < bottom) { settle(); hide(); mode = 'back'; markTarget(); backOnBoard(x, y); return true; }
-                // a mostly up-or-down move leaves the knob where it is (heading back up shouldn't nudge it)
+                if (top ? y > exitY() : onBoard(y, b)) { settle(); hide(); plainWord(); mode = 'back'; markTarget(); backOnBoard(x, y); return true; }
+                // a mostly up-or-down move leaves the knob where it is (heading for the board shouldn't nudge it)
                 if (Math.abs(dy) > 1.2 * Math.abs(dx)) grabDx += dx;
                 slide(x);
-                rise.push({ x, y, k: kept }); if (rise.length > 90) rise.shift();
+                toward.push({ x, y, k: kept }); if (toward.length > 90) toward.shift();
                 return true;
             case 'back':
-                if (below && currentPath.length) { startWait('back'); return true; }
+                if (offBoard(y, b) && currentPath.length) { startWait('back'); return true; }
                 backOnBoard(x, y);
                 return true;
         }
@@ -3706,14 +3778,17 @@ var undoSlide = (() => {   // var: safe to call before this line has run
         const h = getCellAtPoint(x, y);
         if (!h) return;
         const q = currentPath[currentPath.length - 1];
-        // every letter taken off: nothing to go back to, so the board ignores the finger until
-        // it lets go (starting a new word here would pick up the bottom-row tile it crosses first)
+        // every letter taken off: nothing to go back to, so the board ignores the finger until it lets go
         if (!q) return;
         if (q.r === h.r && q.c === h.c) { mode = 'idle'; clearTarget(); }   // back on the last letter: carry on swiping
         // any other tile: ignored
     }
     // The finger came up; endSelection() runs right after and enters whatever currentPath holds
-    function lifted() { cancelWait(); hide(); clearTarget(); mode = 'idle'; }
+    function lifted() {
+        if (mode === 'waiting') mode = cancelWait();
+        if ((mode === 'sliding' || mode === 'back') && S().lift === 'cancel') currentPath = [];
+        hide(); clearTarget(); mode = 'idle';
+    }
     function reset() { cancelWait(); hide(); clearTarget(); mode = 'idle'; full = []; trail = []; }
     // stamp: the move a tile was added on (handleHover marks each swipe step with it)
     return { move, lifted, reset, stamp: () => seq };
@@ -3957,6 +4032,7 @@ function resumeTimer() {
     if (document.hidden) return;
     if (answersRevealed) return;   // board is over — the clock stays where it stopped
     if (!roomMode && validWords.size > 0 && foundWords.size >= validWords.size) return;
+    if (sidewaysCover?.on) { sidewaysCover.resumeLater = true; return; }   // phone sideways: once it's upright
     timerPaused = false;
     timerRunSince = Date.now();
     startTimerInterval();
@@ -3994,6 +4070,49 @@ document.addEventListener('visibilitychange', () => {
 ['pointerdown', 'touchstart', 'keydown'].forEach(ev =>
     document.addEventListener(ev, () => { if (timerPaused) resumeTimer(); }, { capture: true, passive: true }));
 window.addEventListener('pageshow', () => { pullStoredProgress(); if (timerPaused) resumeTimer(); });
+
+// ── Phone turned sideways: cover the game and stop the clock ────────────────
+// Tom, 2026-12-15: Gobblegle stays upright. iPhones won't let a web page lock itself
+// upright, so (like Wordle) a phone turned sideways gets a cover asking to turn it back,
+// and the solo clock stops until it's upright again. Versus runs everyone's clock
+// together, so that one keeps going. Phones only: tablets and computers have room
+// either way. A swipe in progress is dropped, not entered.
+var sidewaysCover = (() => {   // var: resumeTimer() may look before this line has run
+    const api = { on: false, resumeLater: false };
+    const el = document.createElement('div');
+    el.id = 'sideways-cover';
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<div class="sc-art"><div class="sc-phone"><img src="gobblegleturkey.png" alt=""></div>' +
+        '<svg class="sc-arrow" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M9 22a14 14 0 0 1 26-7"/><path d="M36 5v10H26"/></svg></div>' +
+        '<p class="sc-1">Gobblegle needs to stand upright</p><p class="sc-2">Please rotate your device</p>';
+    document.body.appendChild(el);
+    const touch = matchMedia('(hover: none) and (pointer: coarse)');
+    const phone = () => Math.min(screen.width, screen.height) <= 540;   // tablets are wider than this both ways
+    const landscape = () => {
+        const t = screen.orientation?.type;
+        return t ? t.startsWith('landscape') : innerWidth > innerHeight;
+    };
+    function check() {
+        const want = touch.matches && phone() && landscape();
+        if (want === api.on) return;
+        api.on = want;
+        el.classList.toggle('show', want);
+        el.setAttribute('aria-hidden', String(!want));
+        if (want) {
+            if (isSelecting) { undoSlide.reset(); isSelecting = false; clearPathUI(); }   // drop the swipe
+            if (!roomMode && timerStarted && !timerPaused) { pauseTimer(); api.resumeLater = true; }
+        } else if (api.resumeLater) {
+            api.resumeLater = false;
+            resumeTimer();
+        }
+    }
+    screen.orientation?.addEventListener('change', check);
+    addEventListener('orientationchange', check);
+    addEventListener('resize', check);
+    check();
+    return api;
+})();
 // Format seconds as MM:SS, or HH:MM:SS once it reaches an hour.
 function formatTime(totalSeconds) {
     const h = Math.floor(totalSeconds / 3600);
@@ -6980,7 +7099,7 @@ document.addEventListener('keydown', e => {
 // disappear, so every way of opening or closing one is covered.
 // Pop-ups on this page: #word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay
 (() => {
-    const SEL = '#word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay';
+    const SEL = '#word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay, #sideways-cover';
     const shown = el => el.isConnected && el.getClientRects().length > 0;
     const check = () => {
         const root = document.documentElement;
