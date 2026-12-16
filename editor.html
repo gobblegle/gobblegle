@@ -1234,8 +1234,8 @@
                    oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictAdd();}">
             <button class="btn" type="button" onclick="dictAdd()">Add</button>
             <label for="dict-del-input">Delete word</label>
-            <input type="text" id="dict-del-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                   oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictDelete();}">
+            <input type="text" id="dict-del-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="One word or a list"
+                   onpaste="_dictPasteList(event)" oninput="_dictMsg('')" onkeydown="if(event.key==='Enter'){event.preventDefault();dictDelete();}">
             <button class="btn btn-sec dict-del-btn" type="button" onclick="dictDelete()">Delete</button>
             <label for="dict-rm-input">Remove added word</label>
             <input type="text" id="dict-rm-input" class="field-input" autocomplete="off" autocapitalize="characters" spellcheck="false"
@@ -3334,7 +3334,12 @@ async function dictAdd() {
 }
 async function dictDelete() {
     if (!_dict || _dictBusy) return;
-    const inp = document.getElementById('dict-del-input'), w = _dictClean(inp.value);
+    const inp = document.getElementById('dict-del-input');
+    // Several words pasted in at once (Tom 2026-12-16: typing and deleting them one by
+    // one is a chore): spaces, commas or new lines between them.
+    const list = [...new Set(String(inp.value || '').toUpperCase().split(/[^A-Z]+/).filter(Boolean))];
+    if (list.length > 1) return _dictDeleteMany(inp, list);
+    const w = list[0];
     if (!w) return;
     if (!edAllWords.has(w)) { _dictMsg(`${w} isn't in the dictionary.`, 'err'); return; }
     if (edDictEdits.get(w) === 'deleted') { _dictMsg(`${w} is already deleted.`); inp.value = ''; _dictJump(w); return; }
@@ -3344,6 +3349,49 @@ async function dictDelete() {
     finally { _dictBusy = false; }
     inp.value = '';
     _dictJump(w);
+}
+// A one-line box drops the line breaks of a pasted one-word-per-line list, gluing the
+// words together: put a comma between them instead.
+function _dictPasteList(e) {
+    const t = (e.clipboardData || window.clipboardData)?.getData('text');
+    if (!t || !/[\r\n]/.test(t)) return;
+    e.preventDefault();
+    const inp = e.target, s = inp.selectionStart ?? inp.value.length, end = inp.selectionEnd ?? s;
+    const ins = t.split(/[\r\n]+/).map(x => x.trim()).filter(Boolean).join(', ');
+    inp.value = inp.value.slice(0, s) + ins + inp.value.slice(end);
+    inp.setSelectionRange(s + ins.length, s + ins.length);
+    _dictMsg('');
+}
+// Delete a whole list in one save, then show the Deleted list.
+async function _dictDeleteMany(inp, list) {
+    const todo = list.filter(w => edAllWords.has(w) && edDictEdits.get(w) !== 'deleted');
+    const already = list.filter(w => edDictEdits.get(w) === 'deleted');
+    const missing = list.filter(w => !edAllWords.has(w));
+    const extra = [];
+    if (already.length) extra.push(`${already.length} ${already.length === 1 ? 'was' : 'were'} already deleted.`);
+    if (missing.length) extra.push(`Not in the dictionary: ${missing.join(', ')}.`);
+    if (!todo.length) { _dictMsg(['Nothing new to delete.', ...extra].join(' '), missing.length ? 'err' : ''); return; }
+    _dictBusy = true; _dictMsg('Deleting…');
+    try {
+        if (!db) throw new Error("Firebase isn't connected");
+        const upd = {};
+        for (const w of todo) upd[w] = 'deleted';
+        await db.ref('dictionaryEdits').update(upd);
+    }
+    catch (e) { _dictSaveErr(e); return; }
+    finally { _dictBusy = false; }
+    // Every word was already listed, so the related-word index needn't rebuild.
+    for (const w of todo) edDictEdits.set(w, 'deleted');
+    _dictSaveLocal();
+    _dictRebuild();
+    for (const w of todo) _dictWordChanged(w);
+    inp.value = '';
+    if (_dict) {
+        document.getElementById('dict-filter').value = '';
+        _dict.view = 'deleted'; _dict.hi = null;
+        dictFilter();
+    }
+    _dictMsg([`Deleted ${todo.length} word${todo.length === 1 ? '' : 's'}.`, ...extra].join(' '));
 }
 // Remove added word (Tom 2026-12-15: "I need a way to fully remove added words"): a word
 // you added (or added and then deleted) disappears completely, as if never added: its
