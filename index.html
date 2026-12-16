@@ -732,7 +732,7 @@
             <button class="score-btn" id="score-btn" onclick="togglePopup(event)">Found: 0 / --</button>
             <div class="word-popup" id="word-popup" style="display:none;"></div>
         </div>
-        <span id="room-score-display" style="font-size:0.95rem;font-weight:700;color:var(--text)">Score: 0</span>
+        <span id="room-score-display" style="display:none;font-size:0.95rem;font-weight:700;color:var(--text)">Score: 0</span>
     </div>
     <div class="current-word" id="word-preview"></div>
     <div id="board-wrapper" style="position:relative;margin:0 auto;">
@@ -4231,11 +4231,14 @@ function updateTileHints() {
 function updateScoreUI() {
     if (roomMode) return;
     document.getElementById('score-btn').textContent = `Found: ${foundWords.size} / ${validWords.size}`;
-    document.getElementById('room-score-display').textContent = `Score: ${totalScore(foundWords)}`;
+    // Daily and Mini show no score — only Versus does.
+    document.getElementById('room-score-display').style.display = 'none';
 }
 function updateRoomScoreUI() {
     document.getElementById('score-btn').textContent = `Found: ${roomFoundWords.size} / ${validWords.size}`;
-    document.getElementById('room-score-display').textContent = `Score: ${totalScore(roomFoundWords)}`;
+    const sd = document.getElementById('room-score-display');
+    sd.textContent = `Score: ${totalScore(roomFoundWords)}`;
+    sd.style.display = '';
 }
 
 // ── Answer reveal (past puzzles) ────────────────────────────────────────────
