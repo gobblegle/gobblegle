@@ -522,6 +522,17 @@
             font-size: 1.6rem; font-weight: 800; letter-spacing: 0.12em; color: var(--word-default);
         }
         .tut-word.success { color: #22c55e; }
+        .tut-word.already { color: var(--word-already); }
+        /* The Found page: the game's Found bar above the word, and its practice Found list. */
+        .tut-found-bar {
+            display: flex; align-items: center; width: 100%; max-width: 440px;
+            background: var(--surface); padding: 10px 14px; border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .tut-found-btn { animation: tutBtnPulse 1.15s ease-in-out infinite; }
+        .tut-found-btn.open { animation: none; }
+        #tut-found-shade { position: fixed; inset: 0; z-index: 59; display: none; }
+        #tutorial-overlay.fl-open { overflow: hidden; }
         #tut-board { position: relative; touch-action: none; width: fit-content; margin: 0 auto; }
         .tut-cell {
             width: var(--tut-cell, 54px); height: var(--tut-cell, 54px);
@@ -847,6 +858,10 @@
     <div class="tut-progress" id="tut-progress"></div>
     <div class="tut-text" id="tut-text"></div>
     <div class="tut-stage">
+        <!-- The Found page only: a copy of the game's Found button; it opens a practice Found list. -->
+        <div class="tut-found-bar" id="tut-found-bar" style="display:none">
+            <button type="button" class="score-btn tut-found-btn" id="tut-found-btn" onclick="tutFoundToggle(event)">Found: 0 / 0</button>
+        </div>
         <div class="tut-word" id="tut-word"></div>
         <!-- The board's own buttons (share, rotate, puzzle) sit around it in their game spots on the "buttons" step only. -->
         <div class="tut-board-wrap" id="tut-board-wrap">
@@ -864,6 +879,9 @@
         </div>
         <div class="tut-hint-label" id="tut-hint-label"></div>
     </div>
+    <!-- The practice Found list, and the clear layer under it that closes it on any tap outside. -->
+    <div id="tut-found-shade" onclick="tutFoundClose()"></div>
+    <div class="word-popup" id="tut-found-popup" style="display:none" onclick="event.stopPropagation()"></div>
 </div>
 <button class="tut-skip-btn" id="tut-skip-btn" onclick="tutSkip()" style="display:none">Skip ▸</button>
 
@@ -6290,8 +6308,10 @@ function showPanel(panel) {
    reuses the game's visual styles but runs its OWN board, pointer handling,
    validation and demo animation, so it never touches the live game state.
 
-   • Walkthrough: 5 swipe puzzles (the 4th also shows the board's share, ↻ and
-     🧩 buttons; its ↻ really turns the tutorial board). After 7s idle on an animated step the swipe
+   • Walkthrough: 7 pages. GOBBLEGLE, GOBBLEGLE again, GRAMMATICAL; the goal
+     page (NICE, then REVEALED on the same board); the Found page (tap Found for
+     a practice Found list, close it to move on); the buttons page (share, ↻ and
+     🧩; its ↻ really turns the tutorial board); PLAY. After 7s idle on an animated step the swipe
      path is demonstrated on a 5s repeating loop; it stops the moment the player
      attempts the puzzle and resumes if they lift without solving.
    • Completion is remembered in localStorage (G2_tutorial_done) so returning
@@ -6347,6 +6367,48 @@ function showPanel(panel) {
       target: 'GRAMMATICAL',
       path: [[0,0],[0,1],[1,1],[1,2],[0,2],[1,1],[2,2],[2,1],[1,0],[1,1],[2,0]],
       animate: true,
+    },
+    {
+      // Tom (2026-12-16): the goal, then NICE and REVEALED on the same board (one page, one dot).
+      text: 'Your goal is to find all the words in the puzzle. Find the word <b>NICE</b>.',
+      rows: 3, cols: 3,
+      cells: [
+        ['N','I','C'],
+        ['D','E','L'],
+        ['V','R','A'],
+      ],
+      target: 'NICE',
+      path: [[0,0],[0,1],[0,2],[1,1]],
+      animate: true,
+    },
+    {
+      text: 'Great! Now find the word <b>REVEALED</b>.',
+      cont: true,   // same page and board as NICE
+      rows: 3, cols: 3,
+      cells: [
+        ['N','I','C'],
+        ['D','E','L'],
+        ['V','R','A'],
+      ],
+      target: 'REVEALED',
+      path: [[2,1],[1,1],[2,0],[1,1],[2,2],[1,2],[1,1],[1,0]],
+      animate: true,
+    },
+    {
+      // Tom (2026-12-16): the Found button page. Tapping Found opens a practice Found list;
+      // closing it moves on. Any of the board's words counts when swiped, like the game.
+      text: found => `Amazing! Tap the <b>${found}</b> button for information on remaining words, sort what you've found, and reveal hints.`,
+      rows: 3, cols: 3,
+      cells: [
+        ['R','F','U'],
+        ['E','O','G'],
+        ['R','T','H'],
+      ],
+      // Every word on this board (the game's dictionary with the Review-dictionary edits, 2026-12-16).
+      words: ['FETE','FORE','FORT','FRET','FROG','GOER','GORE','HOER','ROTE','THOU','TOFU','TORE','TORT','TOTE','TROT',
+              'FORTE','FORTH','FROTH','GOFER','OUGHT','REFER','RETRO','ROTOR','ROUGH','TORTE','TOUGH','TROTH',
+              'FOUGHT','RETORT','THOUGH','TROUGH','THOUGHT','FROUFROU','THOROUGH','RETHOUGHT','FORETHOUGHT'],
+      path: [],
     },
     {
       // Tom (2026-12-14): the page before the Versus page shows the puzzle, rotate and share buttons.
@@ -6427,7 +6489,7 @@ function showPanel(panel) {
   function finish() {
     if (!active) return;
     active = false;
-    cancelRotate(); clearIdle(); stopDemo(); removeVsRing();
+    cancelRotate(); clearIdle(); stopDemo(); removeVsRing(); flClose(false);
     if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
     setFlag(DONE_KEY);
     $('tutorial-overlay').classList.remove('visible');
@@ -6482,15 +6544,21 @@ function showPanel(panel) {
   }
 
   // ── step rendering ────────────────────────────────────────────────────────
+  // One dot per page: a step marked cont carries on the page before it (NICE → REVEALED).
   function renderProgress() {
     const prog = $('tut-progress');
     prog.innerHTML = '';
-    STEPS.forEach((_, i) => {
+    let pages = 0, cur = 0;
+    STEPS.forEach((s, i) => { if (!s.cont || !i) pages++; if (i === stepIndex) cur = pages - 1; });
+    for (let p = 0; p < pages; p++) {
       const d = document.createElement('div');
-      d.className = 'tut-dot' + (i === stepIndex ? ' active' : i < stepIndex ? ' done' : '');
+      d.className = 'tut-dot' + (p === cur ? ' active' : p < cur ? ' done' : '');
       prog.appendChild(d);
-    });
+    }
   }
+
+  // A step's words: plain text, or (the Found page) made from the Found button's label.
+  const stepText = step => typeof step.text === 'function' ? step.text(flLabel()) : step.text;
 
   function loadStep(i) {
     if (!active) return;   // never render a step after Skip/finish
@@ -6501,8 +6569,9 @@ function showPanel(panel) {
     if (step.orig) Object.assign(step, JSON.parse(JSON.stringify(step.orig)));
     else step.orig = JSON.parse(JSON.stringify({ rows: step.rows, cols: step.cols, cells: step.cells, path: step.path }));
     $('tut-board-wrap').classList.toggle('tools', !!step.tools);
-    $('tut-text').innerHTML = step.text;
-    const w = $('tut-word'); w.textContent = ''; w.classList.remove('success');
+    flReset();   // the Found page starts with nothing found and its list closed
+    $('tut-text').innerHTML = stepText(step);
+    const w = $('tut-word'); w.textContent = ''; w.classList.remove('success', 'already');
     $('tut-hint-label').textContent = '';
     renderProgress();
     renderTutBoard(step);
@@ -6567,6 +6636,7 @@ function showPanel(panel) {
     if (!active) return;
     positionOverlay();
     sizeBoard(STEPS[stepIndex]);
+    flPlace();
     if (STEPS[stepIndex].highlightVs) addVsRing();
     if (selecting) drawPath();
     else if (demoActive && demoRAF) {
@@ -6621,9 +6691,10 @@ function showPanel(panel) {
   }
 
   function startSel(r, c) {
-    if (solved || rot) return;
+    if (solved || rot || fl.open) return;
     selecting = true;
     path = [{ r, c }];
+    $('tut-word').classList.remove('success', 'already');   // the Found page: the last word's colour goes
     stopDemo();   // the player is attempting → drop the demo
     clearIdle();  // and stop the idle countdown while they interact
     window.tileFx?.start(TUT_TILES);
@@ -6647,6 +6718,7 @@ function showPanel(panel) {
     clearSvg();
     path = [];
     window.tileFx?.kick();
+    if (step.words) { flSwiped(picked, word); return; }   // the Found page: any of its words counts
     // the target word = a right word; any other 4+ letters = a wrong word (strength from its length)
     if (ok || word.length >= 4) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
     if (ok) { onSolved(); return; }
@@ -6664,12 +6736,218 @@ function showPanel(panel) {
     w.textContent = STEPS[stepIndex].target;
     w.classList.add('success');
     $('tut-hint-label').textContent = '';
+    nextStepIn(950);
+  }
+
+  function nextStepIn(ms) {
+    solved = true;
     advanceTimer = setTimeout(() => {
       advanceTimer = null;
       if (!active) return;   // Skip/finish during the success flash → don't advance
       if (stepIndex < STEPS.length - 1) loadStep(stepIndex + 1);
       else finish();
-    }, 950);
+    }, ms);
+  }
+
+  // ── The Found page: a practice copy of the game's Found list ─────────────
+  // Same look and buttons as the real one (# / ABC / 🕐, 💡 Hint), but it keeps its
+  // own made-up progress for the tutorial board and never touches the real game.
+  // There are no Reset Progress or Linguist Bonuses here. Closing it (the Found
+  // button again, or a tap anywhere outside it) moves on to the next page.
+  const fl = { found: new Set(), hints: new Set(), view: 'len', screen: null, open: false };
+  const flWords = () => STEPS[stepIndex]?.words || [];
+  const flLabel = () => `Found: ${fl.found.size} / ${flWords().length}`;
+  const mk = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
+  const mkBtn = (cls, txt, fn) => { const b = mk('button', cls, txt); b.type = 'button'; b.onclick = ev => { ev.stopPropagation(); fn(); }; return b; };
+
+  function flReset() {
+    flClose(false);
+    fl.found = new Set(); fl.hints = new Set(); fl.view = 'len'; fl.screen = null;
+    const on = !!STEPS[stepIndex].words;
+    $('tut-found-bar').style.display = on ? '' : 'none';
+    $('tut-found-btn').textContent = flLabel();
+  }
+
+  // The button and the page's words show the same count.
+  function flRefresh() {
+    $('tut-found-btn').textContent = flLabel();
+    $('tut-text').innerHTML = stepText(STEPS[stepIndex]);
+  }
+
+  function flShowWord(word, cls) {
+    const w = $('tut-word');
+    w.textContent = word;
+    w.classList.remove('success', 'already');
+    if (cls) w.classList.add(cls);
+  }
+
+  // A swipe on the Found page: new word → green and counted, found before → grey,
+  // anything else of 4+ letters → the wrong-word shake.
+  function flSwiped(picked, word) {
+    const words = flWords();
+    if (word.length >= 4 && words.includes(word)) {
+      if (!fl.found.has(word)) {
+        fl.found.add(word);
+        const longest = word.length >= Math.max(...words.map(x => x.length));
+        window.tileFx?.letGo(picked, word, 'good', longest, cellEls);
+        flShowWord(word, 'success');
+        flRefresh();
+      } else {
+        window.tileFx?.again(picked, false, cellEls);
+        flShowWord(word, 'already');
+      }
+      return;
+    }
+    if (word.length >= 4) window.tileFx?.letGo(picked, word, 'bad', false, cellEls);
+    flShowWord('', null);
+  }
+
+  function flToggle(e) {
+    e?.stopPropagation();
+    if (!active || !STEPS[stepIndex].words || solved) return;
+    if (fl.open) { flClose(true); return; }
+    if (selecting || rot) return;
+    fl.open = true; fl.view = 'len'; fl.screen = null;
+    $('tut-found-btn').classList.add('open');
+    $('tut-found-shade').style.display = 'block';
+    $('tutorial-overlay').classList.add('fl-open');
+    $('tut-found-popup').style.display = 'flex';
+    flRender();
+  }
+  window.tutFoundToggle = flToggle;
+
+  function flClose(moveOn) {
+    if (!fl.open) return;
+    fl.open = false;
+    $('tut-found-popup').style.display = 'none';
+    $('tut-found-shade').style.display = 'none';
+    $('tut-found-btn').classList.remove('open');
+    $('tutorial-overlay').classList.remove('fl-open');
+    if (moveOn && active) nextStepIn(250);
+  }
+  window.tutFoundClose = () => flClose(true);
+
+  // Like the game: hang under the Found button, leaving a strip below to tap out.
+  function flPlace() {
+    if (!fl.open) return;
+    const pop = $('tut-found-popup');
+    const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    const top = $('tut-found-btn').getBoundingClientRect().bottom + 8;
+    const gap = Math.max(64, vh * 0.12);
+    pop.style.top = Math.round(top) + 'px';
+    pop.style.maxHeight = Math.max(120, Math.round(vh - top - gap)) + 'px';
+  }
+
+  // Reveal Word lengths: every word length on the board except the two longest (as in the game).
+  function flRevealLengths() {
+    const all = [...new Set(flWords().map(w => w.length))].sort((a, b) => a - b);
+    return all.slice(0, Math.max(0, all.length - 2));
+  }
+
+  function flRender() {
+    const pop = $('tut-found-popup'), words = flWords();
+    pop.innerHTML = '';
+    const body = mk('div', 'popup-body');
+    const go = screen => { fl.screen = screen; flRender(); };
+    if (fl.screen === 'menu') {
+      body.appendChild(mkBtn('hint-back-btn', '‹ Back to words', () => go(null)));
+      body.appendChild(mk('div', 'hint-title', 'Hints'));
+      const used = fl.hints.has('reveal');
+      const canReveal = flRevealLengths().some(n => words.some(w => w.length === n && !fl.found.has(w)));
+      const rv = mkBtn('hint-option', used ? 'Reveal Word (used)' : 'Reveal Word', () => go('reveal'));
+      rv.disabled = used || !canReveal;
+      body.appendChild(rv);
+      // Each list hint unlocks the next: Alphabetical → First Letter → Last Letter.
+      const next = ['alpha', 'first', 'last'].find(k => !fl.hints.has(k));
+      if (next) {
+        const label = { alpha: 'Order Alphabetical', first: 'Show First Letter', last: 'Show Last Letter' }[next];
+        body.appendChild(mkBtn('hint-option', label, () => { fl.hints.add(next); go(null); }));
+      } else {
+        const note = mk('div', 'hint-note', 'All list hints applied to your word list.');
+        note.style.marginTop = '4px';
+        body.appendChild(note);
+      }
+    } else if (fl.screen === 'reveal') {
+      body.appendChild(mkBtn('hint-back-btn', '‹ Back', () => go('menu')));
+      body.appendChild(mk('div', 'hint-title', 'Reveal a Word'));
+      const lens = flRevealLengths();
+      if (!lens.length) body.appendChild(mk('div', 'hint-note', 'No words available to reveal.'));
+      else {
+        body.appendChild(mk('div', 'hint-note', 'Pick a length — one random word is revealed. One use per puzzle.'));
+        const row = mk('div'); row.style.paddingTop = '8px';
+        lens.forEach(n => {
+          const left = words.filter(w => w.length === n && !fl.found.has(w));
+          const b = mkBtn('hint-len-btn', `${n} letter word`, () => {
+            if (!left.length || fl.hints.has('reveal')) return;
+            const w = left[Math.floor(Math.random() * left.length)];
+            fl.hints.add('reveal'); fl.found.add(w);
+            flShowWord(w, 'success'); flRefresh();
+            go(null);   // back to the word list, where it now shows
+          });
+          b.disabled = !left.length;
+          if (!left.length) b.style.opacity = '0.4';
+          row.appendChild(b);
+        });
+        body.appendChild(row);
+      }
+    } else {
+      // The ordering buttons stay pinned at the top while the list scrolls.
+      const views = mk('div', 'popup-views');
+      [['len', '#'], ['abc', 'ABC'], ['time', '🕐']].forEach(([m, label]) =>
+        views.appendChild(mkBtn('popup-view-btn' + (fl.view === m ? ' active' : ''), label, () => { fl.view = m; flRender(); })));
+      pop.appendChild(views);
+      if (fl.view === 'len') flByLength(body, words); else flFlat(body, words);
+      const hb = mkBtn('popup-hint-btn', '💡 Hint', () => go('menu'));
+      hb.disabled = fl.found.size >= words.length;
+      body.appendChild(hb);
+    }
+    pop.appendChild(body);
+    flPlace();
+  }
+
+  // # view: words grouped by length with counts; after a list hint, the unfound ones as **** / F*** / F**T.
+  function flByLength(body, words) {
+    const hint = fl.hints.has('last') ? 'last' : fl.hints.has('first') ? 'first' : fl.hints.has('alpha') ? 'alpha' : null;
+    const hide = w => hint === 'first' ? w[0] + '*'.repeat(w.length - 1)
+                    : hint === 'last' ? w[0] + '*'.repeat(w.length - 2) + w[w.length - 1]
+                    : '*'.repeat(w.length);
+    [...new Set(words.map(w => w.length))].sort((a, b) => a - b).forEach(n => {
+      const all = words.filter(w => w.length === n).sort();
+      const got = all.filter(w => fl.found.has(w));
+      const sec = mk('div', 'popup-section');
+      const row = mk('div', 'popup-row');
+      row.innerHTML = `<span class="popup-label">${n}-letter words</span><span class="popup-count">${got.length} / ${all.length}</span>`;
+      sec.appendChild(row);
+      const list = hint ? all : got;
+      if (list.length) {
+        const wl = mk('div', 'popup-words');
+        list.forEach(w => {
+          const chip = mk('span', 'popup-chip');
+          if (fl.found.has(w)) chip.textContent = w;
+          else { chip.style.color = 'var(--word-already)'; chip.style.letterSpacing = '0.12em'; chip.textContent = hide(w); }
+          wl.appendChild(chip);
+        });
+        sec.appendChild(wl);
+      }
+      if (!hint && all.length > got.length) sec.appendChild(mk('div', 'popup-remaining', `${all.length - got.length} remaining`));
+      body.appendChild(sec);
+    });
+  }
+
+  // ABC and 🕐 views: one column of found words, alphabetical or in the order found.
+  function flFlat(body, words) {
+    let list = [...fl.found];
+    if (fl.view === 'abc') list = list.sort();
+    const sec = mk('div', 'popup-section');
+    const row = mk('div', 'popup-row');
+    row.innerHTML = `<span class="popup-label">Found</span><span class="popup-count">${list.length} / ${words.length}</span>`;
+    sec.appendChild(row);
+    if (list.length) {
+      const wl = mk('div', 'popup-words column');
+      list.forEach(w => wl.appendChild(mk('span', 'popup-chip', w)));
+      sec.appendChild(wl);
+    } else sec.appendChild(mk('div', 'popup-remaining', 'No words yet.'));
+    body.appendChild(sec);
   }
 
   // ── path drawing (mirrors the game's updatePathUI) ────────────────────────
