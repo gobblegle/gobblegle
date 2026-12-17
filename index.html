@@ -6570,11 +6570,17 @@ function showPanel(panel) {
     else step.orig = JSON.parse(JSON.stringify({ rows: step.rows, cols: step.cols, cells: step.cells, path: step.path }));
     $('tut-board-wrap').classList.toggle('tools', !!step.tools);
     flReset();   // the Found page starts with nothing found and its list closed
-    $('tut-text').innerHTML = stepText(step);
+    // A step that carries on the page before it (NICE → REVEALED) keeps the same board on
+    // screen and only changes the message (Tom 2026-12-16). The message box keeps its height,
+    // so a shorter message never moves the board.
+    const same = !!step.cont && cellEls.length > 0;
+    const txt = $('tut-text');
+    txt.style.minHeight = same ? txt.getBoundingClientRect().height + 'px' : '';
+    txt.innerHTML = stepText(step);
     const w = $('tut-word'); w.textContent = ''; w.classList.remove('success', 'already');
     $('tut-hint-label').textContent = '';
     renderProgress();
-    renderTutBoard(step);
+    if (!same) renderTutBoard(step);
     clearSvg();
     removeVsRing();
     if (step.highlightVs) addVsRing();
