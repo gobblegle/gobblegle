@@ -740,6 +740,7 @@
         .ws-modal-shell, .ws-modal-shell * { overscroll-behavior: contain; }
     </style>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-check-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 </head>
@@ -1353,10 +1354,24 @@ const firebaseConfig = {
     projectId: "gobblegle",
     storageBucket: "gobblegle.firebasestorage.app",
     messagingSenderId: "84213433658",
-    appId: "1:84213433658:web:43cff77a4b1f48049ded01"
+    // The game's app: the one registered in Firebase (an older editor app id no longer exists,
+    // and App Check only vouches for registered apps)
+    appId: "1:84213433658:web:b4a47e6c2d3fc76b35bc03"
 };
+// Google's invisible "is this a real visitor?" check (Firebase App Check), with the
+// same key as index.html ("gobblegle game"): the editor uses the game's app. Once Firebase enforces it, a page without it can't use the
+// database, so every page that talks to Firebase starts it. Empty key = off.
+const APP_CHECK = { provider: 'enterprise', siteKey: '6LeuA0wuAAAAAHkBRQM4Fj7opDEvaUHPBRUEYyPc' };
+function startAppCheck() {
+    try {
+        if (!APP_CHECK.siteKey || !firebase.appCheck) return;
+        if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+        const P = APP_CHECK.provider === 'v3' ? firebase.appCheck.ReCaptchaV3Provider : firebase.appCheck.ReCaptchaEnterpriseProvider;
+        firebase.appCheck().activate(new P(APP_CHECK.siteKey), true);
+    } catch (e) { console.warn('App Check not started:', e); }
+}
 let db = null, auth = null;
-try { firebase.initializeApp(firebaseConfig); db = firebase.database(); auth = firebase.auth(); } catch(e) {}
+try { firebase.initializeApp(firebaseConfig); startAppCheck(); db = firebase.database(); auth = firebase.auth(); } catch(e) {}
 
 // Loads the editor's data (word lists, calendar, today's board). Runs ONCE,
 // only after an approved account has signed in — see the sign-in gate below.
@@ -1476,6 +1491,9 @@ function _edRead(path) {
 async function edRoute(user) {
     const seq = ++edRouteSeq;
     const stale = () => seq !== edRouteSeq;
+    // The game signs each player in anonymously (for the stats) and shares the sign-in
+    // with this page, so a nameless sign-in counts as nobody here.
+    if (user?.isAnonymous) user = null;
     edUser = user;
     if (!user) {
         if (edStarted) { location.reload(); return; } // signed out while editing → back to the lock screen

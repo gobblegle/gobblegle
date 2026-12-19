@@ -12,7 +12,9 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link rel="manifest" href="site.webmanifest">
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-check-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script defer src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
     <style>
         :root {
             --primary: #c2410c;
@@ -468,6 +470,102 @@
             border: 1px solid var(--border); border-radius: 10px;
         }
         .share-modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        .share-modal-actions + .share-modal-actions { margin-top: -6px; }
+
+        /* ── Stats button (right end of the Found row) ── */
+        .stats-btn {
+            margin-left: auto; width: 34px; height: 34px; padding: 6px; border-radius: 8px;
+            background: transparent; border: 1px solid var(--border); color: var(--primary);
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+        .stats-btn svg { width: 20px; height: 20px; display: block; }
+        .stats-btn.open { background: var(--cell-border-active); border-color: var(--cell-border-active); color: #fff; }
+
+        /* ── Stats pop-up ── */
+        :root { --st-panel: #fbf3ec; --st-grid: #efe2d6; --st-axis: #d8c3b2; --st-floor: #f4e9df; --st-floor-line: #e3d2c3; --st-tile: #f6ece3; }
+        body.dark { --st-panel: #332923; --st-grid: #3e322a; --st-axis: #5a4a3f; --st-floor: #352b25; --st-floor-line: #4a3b31; --st-tile: #352b25; }
+        .stats-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 310;
+            display: flex; align-items: center; justify-content: center; padding: 14px;
+        }
+        .stats-modal {
+            background: var(--surface); color: var(--text); border-radius: 16px; width: 100%; max-width: 430px;
+            max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.25); font-size: 13px; overflow: hidden;
+        }
+        .stats-head { padding: 12px 14px 0; flex-shrink: 0; }
+        .stats-title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .stats-title { font-size: 1.05rem; font-weight: 800; }
+        .stats-track { display: flex; }
+        .stats-track button {
+            font: inherit; font-size: 12px; padding: 4px 12px; cursor: pointer;
+            border: 1px solid var(--border); background: transparent; color: var(--text-muted);
+        }
+        .stats-track button:first-child { border-radius: 8px 0 0 8px; }
+        .stats-track button:last-child { border-radius: 0 8px 8px 0; border-left: none; }
+        .stats-track button.on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
+        .stats-tabs { display: flex; border-bottom: 1px solid var(--border); }
+        .stats-tabs button {
+            flex: 1; font: inherit; font-size: 13px; padding: 7px 0; background: none; border: none;
+            border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; margin-bottom: -1px;
+        }
+        .stats-tabs button.on { border-bottom-color: var(--primary); color: var(--text); font-weight: 700; }
+        .stats-body { overflow-y: auto; flex: 1; padding: 0 14px 4px; position: relative; }
+        .stats-slider {
+            position: sticky; top: 0; z-index: 2; background: var(--st-panel);
+            border-bottom: 1px solid var(--border); margin: 0 -14px 10px; padding: 8px 18px 6px;
+        }
+        .stats-slider-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); }
+        .stats-slider-top b { color: var(--text); font-weight: 600; }
+        .stats-slider input { width: 100%; accent-color: var(--primary); margin: 6px 0 0; }
+        .stats-slider-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); padding: 0 2px; }
+        .stats-sub { text-align: center; color: var(--text-muted); font-size: 12px; }
+        .stats-headline { text-align: center; font-size: 20px; font-weight: 700; margin: 4px 0 10px; }
+        .stats-h { font-weight: 700; text-align: center; margin: 14px 0 4px; }
+        .stats-h:first-child { margin-top: 4px; }
+        /* The runs charts sit on white in both themes, like the share graph */
+        .stats-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 4px 4px 0; }
+        .stats-card svg, .stats-svg { width: 100%; height: auto; display: block; overflow: visible; }
+        .stats-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+        .stats-leg span { display: flex; align-items: center; gap: 4px; }
+        .stats-leg i { display: inline-block; border-radius: 2px; }
+        .stats-empty { text-align: center; color: var(--text-muted); padding: 18px 8px; line-height: 1.5; }
+        .stats-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; margin: 12px 0 4px; }
+        .stats-kpi b { display: block; font-size: 20px; font-weight: 700; }
+        .stats-kpi span { font-size: 11px; color: var(--text-muted); }
+        .stats-streaks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+        .stats-streaks div { background: var(--st-tile); border-radius: 10px; padding: 8px; text-align: center; }
+        .stats-streaks b { display: block; font-size: 22px; font-weight: 700; }
+        .stats-streaks span { font-size: 11px; color: var(--text-muted); }
+        .stats-ach { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 4px; text-align: center; font-size: 11px; margin-bottom: 12px; }
+        .stats-ach .ic {
+            width: 40px; height: 40px; margin: 0 auto 3px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            background: var(--st-tile); border: 1px solid var(--primary); font-size: 20px;
+        }
+        .stats-ach small { display: block; color: var(--text-muted); font-size: 11px; }
+        .stats-miles { display: flex; gap: 8px; justify-content: center; align-items: center; color: var(--text-muted); font-size: 12px; }
+        .stats-miles b { padding: 5px 14px; border-radius: 16px; font-size: 15px; background: var(--primary); color: #fff; }
+        .stats-foot { padding: 10px 14px 12px; text-align: center; border-top: 1px solid var(--border); flex-shrink: 0; }
+        .stats-tip {
+            position: fixed; z-index: 320; pointer-events: none; background: var(--text); color: var(--surface);
+            font-size: 12px; padding: 4px 8px; border-radius: 6px; max-width: 220px; line-height: 1.35;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2); display: none;
+        }
+
+        /* ── Achievement pop-up during play (3 s) ── */
+        #ach-toast {
+            position: fixed; left: 50%; top: 18%; transform: translate(-50%, -10px) scale(.92); z-index: 290;
+            background: var(--surface); color: var(--text); border: 2px solid var(--primary); border-radius: 14px;
+            padding: 10px 16px; box-shadow: 0 12px 36px rgba(0,0,0,0.25); opacity: 0; pointer-events: none;
+            transition: opacity .25s, transform .25s; min-width: 200px; max-width: 86vw; text-align: center;
+        }
+        #ach-toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        #ach-toast .at-k { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--primary); font-weight: 700; }
+        #ach-toast .at-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; text-align: left; }
+        #ach-toast .at-ic { font-size: 26px; line-height: 1; }
+        #ach-toast .at-n { font-weight: 800; font-size: 15px; }
+        #ach-toast .at-d { font-size: 12px; color: var(--text-muted); }
+        @media (prefers-reduced-motion: reduce) { #ach-toast { transition: none; } }
 
         /* ── Pre-game start countdown ── */
         .start-countdown-overlay {
@@ -641,6 +739,7 @@
         #def-popup, #def-popup *,
         .player-modal-overlay, .player-modal-overlay *,
         .share-modal-overlay, .share-modal-overlay *,
+        .stats-overlay, .stats-overlay *,
         .start-countdown-overlay, .start-countdown-overlay *,
         #tut-coach, #tut-coach *,
         #burger-panel, #burger-panel *,
@@ -744,6 +843,9 @@
             <div class="word-popup" id="word-popup" style="display:none;"></div>
         </div>
         <span id="room-score-display" style="display:none;font-size:0.95rem;font-weight:700;color:var(--text)">Score: 0</span>
+        <button class="stats-btn" id="stats-btn" onclick="openStats()" title="Stats" aria-label="Stats">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M6 21v-5M11 21v-8M16 21v-6"/><path d="M4 11l5-4 4 3 7-6"/><path d="M15.5 4H20v4.5"/></svg>
+        </button>
     </div>
     <div class="current-word" id="word-preview"></div>
     <div id="board-wrapper" style="position:relative;margin:0 auto;">
@@ -915,13 +1017,30 @@ const firebaseConfig = {
   appId: "1:84213433658:web:b4a47e6c2d3fc76b35bc03",
   measurementId: "G-TJERN9C80N"
 };
+// Google's invisible "is this a real visitor?" check (Firebase App Check). Once a site
+// key is pasted here, every database request carries a token proving it came from this
+// game in a real browser; Firebase can then refuse anything else (scripts, bots). Empty
+// = the check is off. provider: 'enterprise' (reCAPTCHA Enterprise key) or 'v3'.
+const APP_CHECK = { provider: 'enterprise', siteKey: '6LeuA0wuAAAAAHkBRQM4Fj7opDEvaUHPBRUEYyPc' };
 let db = null;
 try {
     if (firebaseConfig.apiKey !== 'REPLACE_ME') {
         firebase.initializeApp(firebaseConfig);
+        startAppCheck();   // before the database, so its very first request is covered
         db = firebase.database();
     }
 } catch(e) { console.warn('Firebase not initialized:', e); }
+function startAppCheck() {
+    try {
+        if (!APP_CHECK.siteKey || !firebase.appCheck) return;
+        // On this computer (localhost) Google can't vouch for the page; Firebase prints a
+        // debug token in the console instead, which can be allowed in the Firebase console.
+        if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+        const P = APP_CHECK.provider === 'v3' ? firebase.appCheck.ReCaptchaV3Provider : firebase.appCheck.ReCaptchaEnterpriseProvider;
+        firebase.appCheck().activate(new P(APP_CHECK.siteKey), true);
+        document.documentElement.classList.add('app-check-on');
+    } catch (e) { console.warn('App Check not started:', e); }
+}
 
 // ── State ──────────────────────────────────────────────────────────────────
 // v6 = the combined "in all three" dictionary (2of12inf ∩ NWL2023 ∩ Google Books
@@ -2635,6 +2754,7 @@ window.addEventListener('resize', () => { clearTimeout(_resizeTimer); _resizeTim
 function rotateBoard() {
     const wrapper = document.getElementById('board-wrapper');
     if (wrapper?.dataset.rotating === 'true') return;
+    if (!roomMode) window.gStats?.rotate();   // "Hands off" = a finish with no turns
     const grid = document.getElementById('grid');
     const cellSz = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--cell-size')) || 54;
 
@@ -3843,6 +3963,7 @@ function endSelection() {
                 if (!roomMode) wordEvents.push({ word, t: timerSeconds });
                 roomMode ? updateRoomScoreUI() : (saveProgress(), updateScoreUI());
                 if (roomMode) markRoomDoneIfComplete();
+                else window.gStats?.word(word);   // online stats + achievements
                 holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
                 if (!roomMode && typeof tutProgressCheck === 'function') tutProgressCheck();
                 preview.classList.add('found');
@@ -3860,7 +3981,7 @@ function endSelection() {
             const alreadyBonus = foundBonusWords.has(word);
             if (!alreadyBonus) {
                 foundBonusWords.add(word);
-                if (!roomMode) saveProgress();
+                if (!roomMode) { saveProgress(); window.gStats?.bonus(word); }
             }
             preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
             preview.classList.add('bonus','small');
@@ -3882,6 +4003,7 @@ function endSelection() {
             preview.textContent = 'Invalid word';
             preview.classList.add('error','small');
             tileFx?.letGo(path, word, 'bad', false);
+            if (!roomMode) window.gStats?.miss();
             if (!roomMode && typeof tutWrongCheck === 'function') tutWrongCheck();
             preview._fadeTimer = setTimeout(() => {
                 preview.textContent = word;
@@ -4220,6 +4342,7 @@ function updateTileHints() {
     if (winMsg) winMsg.style.display = (!roomMode && remaining.length === 0) ? 'flex' : 'none';
     if (!roomMode && remaining.length === 0 && timerStarted && !timerPaused) {
         pauseTimer();
+        window.gStats?.finished();   // records the finish; achievements wait for the word animation
         shareWhenFxDone();
     }
 
@@ -4255,14 +4378,16 @@ function updateTileHints() {
 function updateScoreUI() {
     if (roomMode) return;
     document.getElementById('score-btn').textContent = `Found: ${foundWords.size} / ${validWords.size}`;
-    // Daily and Mini show no score — only Versus does.
+    // Daily and Mini show no score — only Versus does. They get the Stats button there instead.
     document.getElementById('room-score-display').style.display = 'none';
+    document.getElementById('stats-btn').style.display = '';
 }
 function updateRoomScoreUI() {
     document.getElementById('score-btn').textContent = `Found: ${roomFoundWords.size} / ${validWords.size}`;
     const sd = document.getElementById('room-score-display');
     sd.textContent = `Score: ${totalScore(roomFoundWords)}`;
     sd.style.display = '';
+    document.getElementById('stats-btn').style.display = 'none';
 }
 
 // ── Answer reveal (past puzzles) ────────────────────────────────────────────
@@ -4332,6 +4457,7 @@ function revealAnswers() {
     if (timerStarted) pauseTimer();                       // banks elapsed time, stops the ticker
     else { stopTimerInterval(); timerPaused = true; }
     saveProgress();
+    window.gStats?.gaveUp();
     updateAnswerRevealSection();
 }
 
@@ -4584,7 +4710,7 @@ function renderHintScreen(popup) {
 function applyListHint(kind) {
     if (!hintsUsed.has(kind)) {
         hintsUsed.add(kind);
-        if (!roomMode) { hintEvents.push({ type: kind, t: timerSeconds }); saveProgress(); }
+        if (!roomMode) { hintEvents.push({ type: kind, t: timerSeconds }); saveProgress(); window.gStats?.hint(kind); }
     }
     hintScreen = null;
     renderPopup();
@@ -4641,6 +4767,7 @@ function revealHintWord(len) {
     if (!roomMode) wordEvents.push({ word, t: timerSeconds });
     if (!roomMode) hintEvents.push({ type: 'reveal', t: timerSeconds });
     saveProgress();
+    if (!roomMode) window.gStats?.word(word, true);
     updateScoreUI();
     holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
 
@@ -4808,6 +4935,7 @@ function calculateValidWords() {
 // ── Solo reset ─────────────────────────────────────────────────────────────
 function resetProgress() {
     const h = getBoardHash();
+    window.gStats?.reset();   // the online record keeps the first try; a replay isn't recorded
     // Stamp the reset so other open tabs adopt it instead of merging their old words
     // back in, and clear the stored lists so our own save below can't merge them back.
     const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -6152,7 +6280,8 @@ function shareWhenFxDone() {
         if (roomMode || gameMode + '|' + currentBoardDate !== board) return;
         if (![...validWords].every(w => foundWords.has(w))) return;
         if (isSelecting) { shareWaitTimer = setTimeout(due, 200); return; }   // not in the middle of a swipe
-        const fxEnd = Math.max(wordFx?.busyUntil?.() || 0, holeFx?.busyUntil?.() || 0);
+        // …and for any achievement pop-up (3 s) to finish
+        const fxEnd = Math.max(wordFx?.busyUntil?.() || 0, holeFx?.busyUntil?.() || 0, window.gStats?.busyUntil?.() || 0);
         const wait = Math.max(earliest, fxEnd + BEAT) - performance.now();
         if (wait > 1) { shareWaitTimer = setTimeout(due, wait); return; }
         shareGame();
@@ -6279,10 +6408,16 @@ function openShareModal(text, canvas) {
     });
     // Share Text → the same as Share, without the image.
     addBtn('Share Text', 'btn btn-outline btn-sm', shareText);
-
-    addBtn('Close', 'btn btn-outline btn-sm', cleanup);
+    // Stats → swaps this pop-up for the Stats pop-up (Tom 2026-12-19). Close gets its own line.
+    addBtn('Stats', 'btn btn-outline btn-sm', () => { cleanup(); openStats(); });
+    const closeRow = document.createElement('div');
+    closeRow.className = 'share-modal-actions';
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'btn btn-outline btn-sm'; closeBtn.textContent = 'Close'; closeBtn.onclick = cleanup;
+    closeRow.appendChild(closeBtn);
 
     modal.appendChild(actions);
+    modal.appendChild(closeRow);
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 }
@@ -7412,9 +7547,9 @@ document.addEventListener('keydown', e => {
 // While any pop-up is on screen, the page behind it is frozen, so the mouse
 // wheel or a finger only ever scrolls the pop-up. It watches pop-ups appear and
 // disappear, so every way of opening or closing one is covered.
-// Pop-ups on this page: #word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay
+// Pop-ups on this page: #word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .stats-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay
 (() => {
-    const SEL = '#word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay, #sideways-cover';
+    const SEL = '#word-popup, #def-popup, .player-modal-overlay, .share-modal-overlay, .stats-overlay, .start-countdown-overlay, #tut-coach, #burger-panel, .room-overlay, #tutorial-overlay, #sideways-cover';
     const shown = el => el.isConnected && el.getClientRects().length > 0;
     const check = () => {
         const root = document.documentElement;
@@ -7424,6 +7559,8 @@ document.addEventListener('keydown', e => {
         // The Found button stays orange exactly as long as its pop-up is open.
         const wp = document.getElementById('word-popup'), sb = document.getElementById('score-btn');
         if (sb) sb.classList.toggle('open', !!wp && shown(wp));
+        const st = document.querySelector('.stats-overlay'), stb = document.getElementById('stats-btn');
+        if (stb) stb.classList.toggle('open', !!st && shown(st));
     };
     const relevant = n => n.nodeType === 1 && (n.matches(SEL) || !!n.querySelector(SEL));
     let queued = false;
@@ -7439,6 +7576,683 @@ document.addEventListener('keydown', e => {
     }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
     check();
 })();
+</script>
+<script>
+// ── Stats & achievements (Tom 2026-12-19) ───────────────────────────────────
+// 1. Online record. Every Daily and Wattle find goes to Firebase under
+//    stats/{daily|mini}/{date}/{player}: each word with the clock time it was found,
+//    the hints used and the finish time. A "player" is one device, signed in without
+//    a name. The database only lets a player write their OWN record, each item once,
+//    for a real puzzle date (database.rules.json). A Reset keeps the first try:
+//    nothing more is sent for that puzzle, and no new achievements are earned on it.
+// 2. History on this device (G2_hist_daily / G2_hist_mini) for the You tab, filled
+//    in from the progress already saved on this device the first time it runs.
+// 3. Achievements pop up for 3 s while playing; the share screen waits for them.
+// 4. The Stats pop-up: Global (everyone on this puzzle) and You.
+var gStats = (() => {
+    const HINT_KINDS = ['alpha', 'first', 'last', 'reveal'];
+    const WORD_RE = /^[A-Z]{4,20}$/;
+    const GREEN = '#4fae5a', GREEN_D = '#2f7a3a', AVG = '#b8461a', HEAT = '#e0784a';
+    const ROWC = ['#e0784a', '#d68b5e', '#cc9c74', '#c3aa8b', '#bdb4a2'];
+    const ROWN = ['No hints', '0–1 hints', '0–2 hints', '0–3 hints', 'All'];
+    const ACH = [
+        { id: 'first',    ic: '📏', n: 'Longest first', d: 'Your first word was the longest one' },
+        { id: 'handsoff', ic: '🙌', n: 'Hands off',     d: 'Finished without turning the board' },
+        { id: 'nohints',  ic: '🧠', n: 'No hints',      d: 'Finished without a hint' },
+        { id: 'under5',   ic: '⚡', n: 'Under 5 min',   d: 'Finished in under 5 minutes' },
+        { id: 'linguist', ic: '📚', n: 'Linguist',      d: 'Found every Linguist Bonus word' },
+        { id: 'clean',    ic: '🧹', n: 'Clean sweep',   d: 'Every swipe was a real word' },
+        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: '5 words in 30 seconds' },
+        { id: 'early',    ic: '🌅', n: 'Early bird',    d: 'Finished before 7 am' },
+    ];
+    const isMilestone = n => [5, 10, 15, 25, 50, 75, 100].includes(n) || (n > 100 && n % 50 === 0);
+    const topMilestone = n => { let top = 0; for (const m of [5, 10, 15, 25, 50, 75, 100]) if (n >= m) top = m; if (n >= 150) top = Math.floor(n / 50) * 50; return top; };
+
+    const track = () => gameMode === 'mini' ? 'mini' : 'daily';
+    const trackName = t => t === 'mini' ? 'Wattle' : 'Daily';
+    // A dated Daily or Wattle board, played solo, fully loaded.
+    const solo = () => !roomMode && !!currentBoardDate && validWords.size > 0
+        && !(typeof modeSwitchInFlight !== 'undefined' && modeSwitchInFlight);
+    const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+    const statKey = h => `G2_stat_${h}`;   // what has been sent online for this puzzle
+    const histKey = t => `G2_hist_${t}`;
+    const won = () => validWords.size > 0 && foundWords.size >= validWords.size;
+    const frozen = () => !!lsGet(statKey(getBoardHash()), {}).fz;
+    const validEvents = () => wordEvents
+        .filter(e => e && validWords.has(e.word) && WORD_RE.test(e.word) && Number.isFinite(e.t))
+        .sort((a, b) => a.t - b.t);
+    const hotHand = ts => { for (let i = 0; i + 4 < ts.length; i++) if (ts[i + 4] - ts[i] <= 30) return true; return false; };
+
+    // ── Online record ───────────────────────────────────────────────────────
+    let uid = null, authStarted = false;
+    function startAuth() {
+        if (authStarted || !db || !window.firebase?.auth) return;
+        authStarted = true;
+        try {
+            const a = firebase.auth();
+            a.onAuthStateChanged(u => {
+                // Signed in already (on this device, or the editor's account): use it.
+                // Never replace someone's sign-in with a nameless one.
+                if (u) { uid = u.uid; syncSoon(); return; }
+                uid = null;
+                a.signInAnonymously().catch(e => console.warn('Stats: sign-in failed', e?.code || e));
+            });
+        } catch (e) { console.warn('Stats: sign-in unavailable', e); }
+    }
+    let syncTimer = 0;
+    function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 400); }
+    const inflight = new Set(), stFailed = new Set();
+    function mark(h, path, val, u) {
+        const s = lsGet(statKey(h), {});
+        if (u) s.u = u;
+        const [a, b] = path.split('/');
+        if (b) { s[a] = s[a] && typeof s[a] === 'object' ? s[a] : {}; s[a][b] = val; } else s[a] = val;
+        lsSet(statKey(h), s);
+    }
+    // Sends whatever this puzzle has that isn't online yet. Safe to call any time:
+    // it works out what's missing from the record of what was already sent.
+    function sync() {
+        if (!solo() || !db) return;
+        const h = getBoardHash(), s = lsGet(statKey(h), {});
+        if (s.fz) return;
+        const ev = validEvents();
+        if (!ev.length && !hintEvents.length) return;   // nothing played yet
+        if (!uid) { startAuth(); return; }
+        if (s.u && s.u !== uid) return;   // record was started under another sign-in: leave it be
+        const base = `stats/${track()}/${currentBoardDate}/${uid}`;
+        if (s.st !== 1) {
+            // Open the record first (the database stamps its own clock on it).
+            const key = h + '|st';
+            if (inflight.has(key) || stFailed.has(key)) return;
+            inflight.add(key);
+            const ref = db.ref(base + '/st');
+            ref.once('value')
+                .then(snap => snap.exists() ? null : ref.set(firebase.database.ServerValue.TIMESTAMP))
+                .then(() => mark(h, 'st', 1, uid),
+                      e => { stFailed.add(key); console.warn('Stats: not recorded', e?.code || e); })
+                .finally(() => { inflight.delete(key); if (!stFailed.has(key)) syncSoon(); });
+            return;
+        }
+        const jobs = [];
+        if (!s.N) jobs.push(['N', validWords.size]);
+        for (const e of ev) if (!s.w?.[e.word]) jobs.push([`w/${e.word}`, Math.max(0, Math.floor(e.t))]);
+        for (const e of hintEvents) if (HINT_KINDS.includes(e?.type) && !s.h?.[e.type]) jobs.push([`h/${e.type}`, Math.max(0, Math.floor(e.t || 0))]);
+        if (won() && !answersRevealed && !s.f) jobs.push(['f', Math.floor(timerSeconds)]);
+        if (answersRevealed && !won() && !s.ar) jobs.push(['ar', Math.floor(timerSeconds)]);
+        for (const [path, val] of jobs) {
+            const key = h + '|' + path;
+            if (inflight.has(key)) continue;
+            inflight.add(key);
+            // Done either way: a refusal means it's already there (or can't ever go).
+            db.ref(`${base}/${path}`).set(val)
+                .then(() => mark(h, path, 1), () => mark(h, path, 'x'))
+                .finally(() => inflight.delete(key));
+        }
+    }
+
+    // ── History on this device ──────────────────────────────────────────────
+    function loadHist(t) {
+        let all = lsGet(histKey(t), null);
+        if (!all || typeof all !== 'object' || Array.isArray(all)) { all = backfill(t); lsSet(histKey(t), all); }
+        return all;
+    }
+    // First run: build the history from the progress this device already saved.
+    // Only what can be worked out from it: no Hands off, Clean sweep, Early bird or
+    // Linguist for past games.
+    function backfill(t) {
+        const out = {}, re = new RegExp(`^G2_found_${t}_(\\d{4}-\\d{2}-\\d{2})$`);
+        for (let i = 0; i < localStorage.length; i++) {
+            const m = (localStorage.key(i) || '').match(re);
+            if (!m) continue;
+            const date = m[1], h = `${t}_${date}`;
+            const found = lsGet(`G2_found_${h}`, []);
+            if (!Array.isArray(found) || !found.length) continue;
+            const evs = lsGet(`G2_events_${h}`, []);
+            const ev = (Array.isArray(evs) ? evs : []).filter(e => e && typeof e.word === 'string' && Number.isFinite(e.t));
+            const timer = lsGet(`G2_timer_${h}`, {}) || {};
+            const total = Number(localStorage.getItem(`G2_total_${h}`)) || 0;
+            const hints = lsGet(`G2_hints_used_${h}`, []);
+            const fin = !!timer.won || (total > 0 && found.length >= total);
+            const e = { n: found.length, h: Array.isArray(hints) ? Math.min(4, hints.length) : 0, d: 1 };
+            if (total) e.N = total;
+            if (ev.length) e.r = ev.map(x => x.t).sort((a, b) => a - b);
+            if (fin && Number.isFinite(timer.s)) e.f = timer.s;
+            if (localStorage.getItem(`G2_answers_${h}`) === '1') e.ar = 1;
+            const a = [];
+            if (fin) {
+                if (!e.h) a.push('nohints');
+                if (e.f != null && e.f < 300) a.push('under5');
+                if (ev.length && ev[0].word.length === Math.max(...found.map(w => String(w).length))) a.push('first');
+            }
+            if (e.r && hotHand(e.r)) a.push('hothand');
+            if (a.length) e.a = a;
+            out[date] = e;
+        }
+        return out;
+    }
+    function recordHist(newAch) {
+        if (!solo() || frozen()) return;
+        const t = track(), all = loadHist(t), date = currentBoardDate;
+        const e = all[date] || {};
+        const ev = validEvents();
+        e.n = foundWords.size; e.N = validWords.size;
+        e.r = ev.map(x => x.t);
+        e.h = Math.min(4, hintsUsed.size);
+        if (won()) e.f = Math.floor(timerSeconds);
+        if (answersRevealed) e.ar = 1;
+        if (date === getPuzzleDate() && e.n > 0) e.d = 1;   // played on the puzzle's own day (streaks)
+        if (newAch?.length) e.a = [...new Set([...(e.a || []), ...newAch])];
+        all[date] = e;
+        lsSet(histKey(t), all);
+    }
+    // Records the game and returns the ids from `ids` that are new for this puzzle.
+    function earn(ids) {
+        if (!solo() || frozen()) return [];
+        const had = loadHist(track())[currentBoardDate]?.a || [];
+        const fresh = [...new Set(ids)].filter(id => !had.includes(id));
+        recordHist(fresh);
+        return fresh;
+    }
+    const counter = (k, add) => { const n = (Number(localStorage.getItem(k)) || 0) + add; try { localStorage.setItem(k, n); } catch {} return n; };
+
+    // ── Hooks from the game ─────────────────────────────────────────────────
+    const pendingFinish = [];   // earned on the last word: shown with the finish batch
+    function word(w, revealed) {
+        if (!solo()) return;
+        const got = [];
+        if (!revealed) {
+            const longest = Math.max(...[...validWords].map(x => x.length));
+            if (wordEvents.length === 1 && wordEvents[0].word === w && w.length === longest) got.push('first');
+            if (hotHand(validEvents().map(e => e.t).slice(-5))) got.push('hothand');
+        }
+        const fresh = earn(got);
+        if (fresh.length) { if (won()) pendingFinish.push(...fresh); else queueToast(fresh, false); }
+        syncSoon();
+    }
+    function bonus() {
+        if (!solo()) return;
+        if (bonusWords.size && [...bonusWords].every(b => foundBonusWords.has(b))) {
+            const fresh = earn(['linguist']);
+            if (fresh.length) queueToast(fresh, false);
+        }
+    }
+    function hint() { if (solo()) { recordHist(); syncSoon(); } }
+    function rotate() { if (solo()) counter(`G2_rot_${getBoardHash()}`, 1); }
+    function miss() { if (solo()) counter(`G2_miss_${getBoardHash()}`, 1); }
+    function gaveUp() { if (solo()) { recordHist(); syncSoon(); } }
+    function finished() {
+        if (!solo()) return;
+        const h = getBoardHash(), t = track();
+        const pend = pendingFinish.splice(0);
+        const wasDone = loadHist(t)[currentBoardDate]?.f != null;
+        const got = [];
+        if (!hintsUsed.size) got.push('nohints');
+        if (timerSeconds < 300) got.push('under5');
+        if (!(Number(localStorage.getItem(`G2_rot_${h}`)) > 0)) got.push('handsoff');
+        if (!(Number(localStorage.getItem(`G2_miss_${h}`)) > 0)) got.push('clean');
+        if (currentBoardDate === getPuzzleDate() && new Date().getHours() < 7) got.push('early');
+        const fresh = earn(got);
+        const items = [...pend, ...fresh];
+        if (!wasDone && !frozen()) {
+            const n = Object.values(loadHist(t)).filter(e => e.f != null).length;
+            if (isMilestone(n)) items.push({ milestone: n });
+        }
+        if (items.length) queueToast(items, true);
+        syncSoon();
+    }
+    function reset() {
+        if (roomMode || !currentBoardDate) return;
+        const h = getBoardHash();
+        if (wordEvents.length || hintEvents.length) mark(h, 'fz', 1);   // keep the first try
+        try { localStorage.removeItem(`G2_rot_${h}`); localStorage.removeItem(`G2_miss_${h}`); } catch {}
+    }
+
+    // ── Achievement pop-up ──────────────────────────────────────────────────
+    // Several at once share one pop-up: 3 s, plus 1 s for each extra.
+    const toastQ = [];
+    let toastEnd = 0, toastTimer = 0;
+    const fxEnd = () => Math.max(window.wordFx?.busyUntil?.() || 0, window.holeFx?.busyUntil?.() || 0);
+    const toastMs = items => 3000 + 1000 * (items.length - 1);
+    function queueToast(items, atFinish) {
+        const job = { items, atFinish, notBefore: Infinity };
+        toastQ.push(job);
+        // Once this find's word and tile animations have started, wait for them.
+        setTimeout(() => { job.notBefore = fxEnd() + 150; pump(); }, 0);
+    }
+    function pump() {
+        clearTimeout(toastTimer);
+        const now = performance.now();
+        if (!toastQ.length || now < toastEnd) { if (toastQ.length) toastTimer = setTimeout(pump, toastEnd - now + 20); return; }
+        const job = toastQ[0];
+        if (job.notBefore === Infinity) return;   // its start time is set in a moment
+        const nb = job.atFinish ? Math.max(job.notBefore, fxEnd() + 150) : job.notBefore;
+        if (now < nb) { toastTimer = setTimeout(pump, nb - now + 10); return; }
+        toastQ.shift();
+        showToast(job.items);
+        toastEnd = performance.now() + toastMs(job.items);
+        toastTimer = setTimeout(pump, toastMs(job.items) + 20);
+    }
+    // When the last queued pop-up will be gone (0 = none). The share screen waits for it.
+    function busyUntil() {
+        const now = performance.now();
+        if (!toastQ.length && now >= toastEnd) return 0;
+        let t = Math.max(now, toastEnd);
+        for (const j of toastQ) t = Math.max(t, j.notBefore === Infinity ? now + 1000 : j.notBefore, j.atFinish ? fxEnd() + 150 : 0) + toastMs(j.items);
+        return t;
+    }
+    function showToast(items) {
+        let el = document.getElementById('ach-toast');
+        if (!el) { el = document.createElement('div'); el.id = 'ach-toast'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+        const rows = items.map(it => {
+            if (it.milestone) return `<div class="at-row"><div class="at-ic">🏅</div><div><div class="at-n">${it.milestone} puzzles finished</div><div class="at-d">${trackName(track())} milestone</div></div></div>`;
+            const a = ACH.find(x => x.id === it);
+            return a ? `<div class="at-row"><div class="at-ic">${a.ic}</div><div><div class="at-n">${a.n}</div><div class="at-d">${a.d}</div></div></div>` : '';
+        }).join('');
+        el.innerHTML = `<div class="at-k">${items.length > 1 ? 'Achievements' : 'Achievement'}</div>${rows}`;
+        el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+        clearTimeout(el._hide);
+        el._hide = setTimeout(() => el.classList.remove('show'), toastMs(items) - 250);
+    }
+
+    // ── Stats pop-up ────────────────────────────────────────────────────────
+    const NS = 'http://www.w3.org/2000/svg';
+    const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+    function el(tag, attrs, parent) {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+    }
+    function tx(p, x, y, s, o = {}) { const e = el('text', Object.assign({ x, y, 'font-size': 11, fill: css('--text-muted') }, o), p); e.textContent = s; return e; }
+    const fmtM = m => formatShareTime(Math.max(0, Math.round(m * 60)));
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    function shade(hex, f) {
+        const n = parseInt(hex.slice(1), 16);
+        const c = [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v + ((f > 0 ? 255 : 0) - v) * Math.abs(f)));
+        return `rgb(${c})`;
+    }
+    function fmtDate(date) {
+        const M = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.'];
+        const [y, m, d] = date.split('-').map(Number);
+        return `${M[m - 1]} ${d}, ${y}`;
+    }
+    // When a puzzle opened (5 AM New York on its date), less an hour of slack.
+    // A record started before then was made before anyone could play it.
+    function puzzleOpenMs(date) {
+        const [y, m, d] = date.split('-').map(Number);
+        let t = Date.UTC(y, m - 1, d, 10);   // 5 AM EST
+        try {
+            const hh = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(t)));
+            if (hh === 6) t -= 3600e3;        // daylight time: 5 AM EDT is an hour earlier
+        } catch {}
+        return t - 3600e3;
+    }
+    // Minutes across: wide enough for nearly everyone and for you; fixed per puzzle.
+    const XSTEPS = [[10, 2], [15, 3], [20, 5], [30, 5], [45, 15], [60, 10], [90, 15], [120, 20], [180, 30], [240, 40], [360, 60], [480, 80], [720, 120]];
+    function xScale(times, you) {
+        const s = times.filter(Number.isFinite).sort((a, b) => a - b);
+        let q = s.length ? s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] : 0;
+        if (you && Number.isFinite(you.T)) q = Math.max(q, you.T);
+        for (const [m, st] of XSTEPS) if (q <= m) return { max: m, step: st };
+        return { max: 720, step: 120 };
+    }
+    const yStep = N => N <= 20 ? 5 : N <= 60 ? 10 : 20;
+
+    // Everyone's progress / your runs: heat map of runs (darker = more), the average
+    // run as a solid line, and you in green. Each run stops where its player stopped.
+    function heatGrid(pl, N, XM, C) {
+        const cw = XM / C, g = Array.from({ length: C }, () => new Array(N + 1).fill(0));
+        for (const p of pl) {
+            let w = 0;
+            for (let c = 0; c < C; c++) {
+                const t = (c + 0.5) * cw;
+                if (t > p.last) break;
+                while (w < p.ts.length && p.ts[w] <= t) w++;
+                g[c][Math.min(w, N)]++;
+            }
+        }
+        return g;
+    }
+    const gridMax = g => { let m = 0; for (const col of g) for (const n of col) if (n > m) m = n; return m; };
+    function race(svg, pl, o) {
+        svg.innerHTML = '';
+        const L = 26, T = 8, W = 266, H = 190, N = Math.max(1, o.N), XM = o.xs.max, C = 60, cw = XM / C;
+        const X = m => L + Math.min(Math.max(m, 0), XM) / XM * W, Y = w => T + H - Math.min(w, N) / N * H;
+        const ink = '#b5531f';
+        for (let w = 0; w <= N; w += yStep(N)) {
+            el('line', { x1: L, x2: L + W, y1: Y(w), y2: Y(w), stroke: '#efe2d6' }, svg);
+            tx(svg, L - 5, Y(w) + 4, w, { 'text-anchor': 'end', fill: ink });
+        }
+        const g = heatGrid(pl, N, XM, C);
+        for (let c = 0; c < C; c++) for (let w = 0; w <= N; w++) {
+            const n = g[c][w];
+            if (!n) continue;
+            el('rect', { x: X(c * cw), y: Y(w + 0.5), width: X(cw) - X(0) + 0.3, height: Y(0) - Y(1) + 0.3, fill: HEAT,
+                'fill-opacity': (Math.sqrt(n / o.max) * 0.85).toFixed(3),
+                'data-tip': `${o.who(n)} had ${plural(w, 'word', 'words')} at ${fmtM((c + 0.5) * cw)}` }, svg);
+        }
+        el('line', { x1: L, x2: L + W, y1: Y(0), y2: Y(0), stroke: '#d8c3b2' }, svg);
+        for (let m = 0; m <= XM + 1e-9; m += o.xs.step) tx(svg, X(m), T + H + 14, m, { 'text-anchor': 'middle', fill: ink });
+        tx(svg, L + W / 2, T + H + 28, 'Time (min)', { 'text-anchor': 'middle', fill: ink });
+        const step = (ts, endT) => {
+            let d = `M${X(0)},${Y(0)}`;
+            ts.forEach((t, i) => { d += `L${X(t)},${Y(i)}L${X(t)},${Y(i + 1)}`; });
+            if (endT != null && endT > (ts[ts.length - 1] || 0)) d += `L${X(endT)},${Y(ts.length)}`;
+            return d;
+        };
+        // The average run: for each word count, the typical time players reached it.
+        const avg = []; let prev = 0;
+        for (let k = 1; k <= N; k++) {
+            const v = pl.filter(p => p.ts.length >= k).map(p => p.ts[k - 1]).sort((a, b) => a - b);
+            if (!v.length) break;
+            prev = Math.max(prev, v[Math.floor(v.length / 2)]);
+            avg.push(prev);
+        }
+        if (avg.length) el('path', { d: step(avg), fill: 'none', stroke: AVG, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+        const you = o.you;
+        if (you && you.ts.length) {
+            el('path', { d: step(you.ts, you.T), fill: 'none', stroke: GREEN_D, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+            const cx = X(you.T), cy = Y(you.ts.length);
+            el('circle', { cx, cy, r: 4, fill: GREEN, stroke: '#fff', 'stroke-width': 2, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
+            if (you.fin) tx(svg, cx + (cx > L + W - 44 ? -40 : 6), cy + (cy < T + 14 ? 14 : 4), fmtM(you.T), { fill: GREEN_D, 'font-weight': 600 });
+        }
+    }
+
+    // Finish times: 3-minute groups, five thin slabs each (no hints at the front, all
+    // players at the back, each one including the ones in front), your slab green.
+    const NB = 10, BM = 3, TH = 28 * Math.PI / 180, PH = 24 * Math.PI / 180;
+    const ct = Math.cos(TH), st = Math.sin(TH), sp = Math.sin(PH);
+    const S = 23, OX = 145, OY = 156, XC = 5, ZC = 0.6, HPX = 104;
+    const pr = (x, y, z) => { const xx = x - XC, zz = z - ZC, xr = xx * ct + zz * st, zr = -xx * st + zz * ct; return [OX + xr * S, OY - y - zr * sp * S, zr]; };
+    function skew(p, x, y, s, dx, dy, o = {}) {
+        const l = Math.hypot(dx, dy), off = o.off || 0; delete o.off;
+        const e = el('text', Object.assign({ x: 0, y: off, 'font-size': 11, fill: css('--text-muted'),
+            transform: `matrix(${(dx / l).toFixed(3)},${(dy / l).toFixed(3)},0,1,${x.toFixed(1)},${y.toFixed(1)})` }, o), p);
+        e.textContent = s; return e;
+    }
+    function slabs(svg, list, you, who, label) {
+        svg.innerHTML = '';
+        const bin = t => Math.min(NB - 1, Math.max(0, Math.floor(t / BM)));
+        const yb = you?.fin ? bin(you.T) : -1;
+        const cnt = [0, 1, 2, 3, 4].map(r => {
+            const b = new Array(NB).fill(0);
+            list.filter(p => p.fin && p.h <= r).forEach(p => b[bin(p.last)]++);
+            if (you?.fin && you.h <= r) b[yb]++;
+            return b;
+        });
+        const MAX = Math.max(1, ...cnt[4]) * 1.06;
+        const surf = css('--surface'), poly = (pts, fill, g) => el('polygon', { points: pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '), fill }, g);
+        poly([pr(-0.1, 0, -0.15), pr(NB + 0.1, 0, -0.15), pr(NB + 0.1, 0, 1.45), pr(-0.1, 0, 1.45)], css('--st-floor'), svg);
+        for (let i = 0; i <= NB; i += 2) { const a = pr(i, 0, -0.15), b = pr(i, 0, 1.45); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: css('--st-floor-line') }, svg); }
+        const sl = [];
+        for (let r = 0; r < 5; r++) for (let i = 0; i < NB; i++) { const n = cnt[r][i]; if (n) sl.push({ r, i, n, z0: r * 0.28, zc: pr(i + 0.5, 0, r * 0.28 + 0.08)[2] }); }
+        sl.sort((a, b) => b.zc - a.zc);
+        let tip = null;
+        for (const o of sl) {
+            const x0 = o.i + 0.32, x1 = x0 + 0.36, z0 = o.z0, z1 = z0 + 0.16, h = o.n / MAX * HPX;
+            const me = you?.fin && o.r === you.h && o.i === yb, col = me ? GREEN : ROWC[o.r];
+            const range = o.i === NB - 1 ? `${o.i * BM}+ min` : `${o.i * BM}–${o.i * BM + BM} min`;
+            const g = el('g', { 'data-tip': `${range} · ${o.r === 4 ? 'all ' + who : ROWN[o.r]}: ${o.n}${me ? ' (' + label.toLowerCase() + ')' : ''}` }, svg);
+            poly([pr(x1, 0, z0), pr(x1, 0, z1), pr(x1, h, z1), pr(x1, h, z0)], shade(col, -0.35), g);
+            poly([pr(x0, h, z0), pr(x1, h, z0), pr(x1, h, z1), pr(x0, h, z1)], shade(col, 0.3), g);
+            poly([pr(x0, 0, z0), pr(x1, 0, z0), pr(x1, h, z0), pr(x0, h, z0)], col, g);
+            if (me) tip = pr((x0 + x1) / 2, h, (z0 + z1) / 2);
+        }
+        if (tip) {
+            const [x, y] = tip;
+            el('path', { d: `M${x - 6},${y - 14}L${x + 6},${y - 14}L${x},${y - 4}Z`, fill: GREEN, stroke: surf, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
+            tx(svg, x, y - 19, label, { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 13, stroke: surf, 'stroke-width': 3, 'paint-order': 'stroke' });
+        }
+        for (let i = 0; i <= NB; i += 2) { const q = pr(i, 0, -0.15); skew(svg, q[0], q[1], i * BM, ct, st * sp, { 'text-anchor': 'middle', off: 13 }); }
+        const qm = pr(NB / 2, 0, -0.15);
+        skew(svg, qm[0], qm[1], 'Minutes to finish', ct, st * sp, { 'text-anchor': 'middle', off: 29, fill: css('--text') });
+    }
+
+    // Every player: a dot per player, minutes across, words found up, coloured by hints.
+    function dots(svg, pl, you, N, xs) {
+        svg.innerHTML = '';
+        const l = 26, t = 8, w = 266, h = 176, XM = xs.max, N1 = Math.max(1, N);
+        const x = m => l + Math.min(Math.max(m, 0), XM) / XM * w, y = v => t + h - Math.min(v, N1) / N1 * h;
+        const surf = css('--surface');
+        for (let v = 0; v <= N1; v += yStep(N1)) {
+            el('line', { x1: l, x2: l + w, y1: y(v), y2: y(v), stroke: css('--st-grid') }, svg);
+            tx(svg, l - 5, y(v) + 4, v, { 'text-anchor': 'end' });
+        }
+        for (let m = 0; m <= XM + 1e-9; m += xs.step) tx(svg, x(m), t + h + 14, m, { 'text-anchor': 'middle' });
+        tx(svg, l + w / 2, t + h + 30, 'Minutes', { 'text-anchor': 'middle' });
+        el('text', { x: 10, y: t + h / 2, 'font-size': 11, fill: css('--text-muted'), transform: `rotate(-90 10 ${t + h / 2})`, 'text-anchor': 'middle' }, svg).textContent = 'Words';
+        [...pl].sort((a, b) => b.h - a.h).forEach(p => {
+            el('circle', { cx: x(p.last), cy: y(p.ts.length), r: 3.8, fill: ROWC[p.h], stroke: surf, 'stroke-width': 1.2,
+                'data-tip': `${fmtM(p.last)} · ${plural(p.ts.length, 'word', 'words')} · ${plural(p.h, 'hint', 'hints')}${p.fin ? ' · finished' : ''}` }, svg);
+        });
+        if (you && you.ts.length) {
+            el('circle', { cx: x(you.T), cy: y(you.ts.length), r: 6.5, fill: GREEN, stroke: surf, 'stroke-width': 2,
+                'data-tip': `You: ${fmtM(you.T)} · ${plural(you.ts.length, 'word', 'words')}` }, svg);
+            tx(svg, x(you.T), y(you.ts.length) + (y(you.ts.length) > t + h - 20 ? -12 : 18), 'You', { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 12, stroke: surf, 'stroke-width': 3, 'paint-order': 'stroke' });
+        }
+    }
+
+    const sw = (c, w, h, round) => `<i style="width:${w}px;height:${h}px;background:${c};${round ? 'border-radius:50%;' : ''}"></i>`;
+    const raceLegend = (a, b, c) => `<div class="stats-leg"><span>${sw(GREEN, 14, 3)}${a}</span><span>${sw(AVG, 14, 2)}${b}</span><span>${sw('rgba(224,120,74,.7)', 10, 10)}${c}</span></div>`;
+    const slabLegend = who => `<div class="stats-leg">${ROWN.map((n, i) => `<span>${sw(ROWC[i], 9, 12)}${n}</span>`).join('')}<span>${sw(GREEN, 9, 12)}${who}</span></div>`;
+    const dotLegend = () => `<div class="stats-leg">${['0', '1', '2', '3', '4'].map((n, i) => `<span>${sw(ROWC[i], 9, 9, true)}${n}</span>`).join('')}<span>hints</span><span>${sw(GREEN, 11, 11, true)}You</span></div>`;
+    const svgTag = (cls, h, label) => `<svg class="${cls}" viewBox="0 0 300 ${h}" role="img" aria-label="${label}"></svg>`;
+
+    // You, on one puzzle: the game in front of you live, otherwise this device's history.
+    function youFor(t, date) {
+        if (!date) return null;
+        if (t === track() && date === currentBoardDate && !roomMode && validWords.size) {
+            if (typeof syncTimerSeconds === 'function') syncTimerSeconds();
+            const ts = validEvents().map(e => e.t / 60);
+            const fin = won();
+            return { h: Math.min(4, hintsUsed.size), ts, fin, n: foundWords.size, N: validWords.size, T: timerSeconds / 60 };
+        }
+        const e = loadHist(t)[date];
+        if (!e || !e.n) return null;
+        const ts = (e.r || []).map(s => s / 60);
+        const fin = e.f != null;
+        return { h: e.h || 0, ts, fin, n: e.n, N: e.N, T: (fin ? e.f : (e.r?.length ? e.r[e.r.length - 1] : 0)) / 60 };
+    }
+    const dateFor = t => t === track() ? currentBoardDate : getPuzzleDate();
+
+    const dayCache = {};
+    async function fetchDay(t, date) {
+        const key = t + '/' + date, c = dayCache[key];
+        if (c && Date.now() - c.at < 60000) return c.list;
+        if (!db) throw new Error('offline');
+        const snap = await withTimeout(db.ref(`stats/${t}/${date}`).once('value'), 8000);
+        if (!snap) throw new Error('timeout');
+        const me = lsGet(statKey(`${t}_${date}`), {}).u || uid;
+        const open = puzzleOpenMs(date), list = [];
+        snap.forEach(ch => {
+            if (ch.key === me) return;
+            const r = ch.val() || {};
+            if (!(r.st >= open)) return;
+            const ts = Object.values(r.w || {}).filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b);
+            if (!ts.length) return;
+            const fin = Number.isFinite(r.f);
+            list.push({ h: Math.min(4, Object.keys(r.h || {}).length), ts, fin, last: fin ? r.f / 60 : ts[ts.length - 1], N: r.N });
+        });
+        dayCache[key] = { at: Date.now(), list };
+        return list;
+    }
+
+    let ui = null;   // { overlay, body, track, tab, hints }
+    function open(startTab) {
+        close();
+        const overlay = document.createElement('div');
+        overlay.className = 'stats-overlay';
+        overlay.innerHTML = `<div class="stats-modal" role="dialog" aria-modal="true" aria-label="Stats">
+            <div class="stats-head">
+                <div class="stats-title-row"><span class="stats-title">Stats</span>
+                    <div class="stats-track" role="group" aria-label="Puzzle"><button data-t="daily">Daily</button><button data-t="mini">Wattle</button></div></div>
+                <div class="stats-tabs" role="tablist"><button data-tab="global" role="tab">Global</button><button data-tab="you" role="tab">You</button></div>
+            </div>
+            <div class="stats-body"></div>
+            <div class="stats-foot"><button class="btn btn-outline btn-sm">Close</button></div>
+        </div><div class="stats-tip"></div>`;
+        overlay.onclick = e => { if (e.target === overlay) close(); };
+        document.body.appendChild(overlay);
+        ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), track: track(), tab: startTab || 'global', hints: null };
+        overlay.querySelector('.stats-foot button').onclick = close;
+        overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui.track = b.dataset.t; ui.hints = null; render(); });
+        overlay.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { ui.tab = b.dataset.tab; render(); });
+        wireTips(ui);
+        render();
+        overlay.querySelector('.stats-foot button').focus({ preventScroll: true });
+    }
+    function close() { ui?.overlay.remove(); ui = null; }
+    document.addEventListener('keydown', e => { if (ui && e.key === 'Escape') close(); });
+
+    // Hover or tap any slab, dot or heat cell for its numbers.
+    function wireTips(u) {
+        let hideT = 0;
+        const hide = () => { u.tip.style.display = 'none'; };
+        const show = e => {
+            const t = e.target.closest?.('[data-tip]');
+            if (!t || !u.body.contains(t)) { if (e.pointerType === 'mouse') hide(); return; }
+            u.tip.textContent = t.getAttribute('data-tip');
+            u.tip.style.display = 'block';
+            const r = u.tip.getBoundingClientRect();
+            u.tip.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, e.clientX - r.width / 2)) + 'px';
+            u.tip.style.top = Math.max(6, e.clientY - r.height - 14) + 'px';
+            clearTimeout(hideT);
+            if (e.pointerType !== 'mouse') hideT = setTimeout(hide, 2200);
+        };
+        u.body.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') show(e); });
+        u.body.addEventListener('pointerdown', show);
+        u.body.addEventListener('pointerleave', hide);
+        u.body.addEventListener('scroll', hide, { passive: true });
+    }
+
+    function render() {
+        if (!ui) return;
+        const { overlay } = ui;
+        overlay.querySelectorAll('[data-t]').forEach(b => { b.classList.toggle('on', b.dataset.t === ui.track); b.setAttribute('aria-pressed', b.dataset.t === ui.track); });
+        overlay.querySelectorAll('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === ui.tab); b.setAttribute('aria-selected', b.dataset.tab === ui.tab); });
+        ui.tip.style.display = 'none';
+        ui.body.scrollTop = 0;
+        if (ui.tab === 'you') renderYou(); else renderGlobal();
+    }
+
+    function renderGlobal() {
+        const t = ui.track, date = dateFor(t), body = ui.body;
+        const you = youFor(t, date);
+        if (ui.hints == null) ui.hints = you ? you.h : 0;
+        if (!date) { body.innerHTML = `<div class="stats-empty">Everyone's stats are kept for the daily puzzles only.</div>`; return; }
+        body.innerHTML = `<div class="stats-empty">Loading everyone's stats…</div>`;
+        const want = t + date + ui.tab;
+        fetchDay(t, date).then(list => { if (ui && ui.tab === 'global' && ui.track + dateFor(ui.track) + ui.tab === want) drawGlobal(list, you, t, date); },
+            () => { if (ui && ui.tab === 'global' && ui.track === t) body.innerHTML = `<div class="stats-empty">Couldn't load everyone's stats.<br>Check your connection and try again.</div>`; });
+    }
+    function drawGlobal(all, you, t, date) {
+        const body = ui.body;
+        if (!all.length) {
+            body.innerHTML = `<div class="stats-sub" style="margin-top:12px">${trackName(t)} · ${fmtDate(date)}</div>
+                <div class="stats-empty">${you ? "No one else has played this puzzle yet.<br>Check back later to see how you compare." : 'No one has played this puzzle yet.'}</div>`;
+            return;
+        }
+        body.innerHTML = `<div class="stats-slider">
+                <div class="stats-slider-top"><span>Hints used</span><b class="hint-lbl"></b></div>
+                <input type="range" min="0" max="4" step="1" aria-label="Include players who used up to this many hints">
+                <div class="stats-slider-ticks"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span></div>
+            </div>
+            <div class="stats-sub">${trackName(t)} · ${fmtDate(date)}</div>
+            <div class="stats-headline"></div>
+            <div class="stats-h">Everyone's progress</div>
+            <div class="stats-card">${svgTag('g-race', 232, "Heat map of players' words found over time, the average run as a solid line, your run in green")}</div>
+            ${raceLegend('You', 'Average run', 'Everyone (darker = more)')}
+            <div class="stats-h">Finish times</div>
+            <div class="stats-sub g-fin"></div>
+            ${svgTag('stats-svg g-slabs', 215, 'Finish times in 3-minute groups, five slabs each: no hints at the front through all players at the back; your slab is green')}
+            ${slabLegend('You')}
+            <div class="stats-h">Every player</div>
+            ${svgTag('stats-svg g-dots', 220, 'A dot for every player: minutes across, words found up, coloured by hints used; you in green')}
+            ${dotLegend()}`;
+        const N = Math.max(you?.N || 0, ...all.map(p => p.N || p.ts.length));
+        const xs = xScale(all.map(p => p.last), you);
+        const fullMax = Math.max(1, gridMax(heatGrid(all, N, xs.max, 60)));   // scale stays put as the slider moves
+        const fins = all.filter(p => p.fin);
+        body.querySelector('.g-fin').textContent = fins.length
+            ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / all.length * 100)}% of all players finished`
+            : 'No one else has finished yet';
+        slabs(body.querySelector('.g-slabs'), all, you, 'players', 'You');
+        const input = body.querySelector('input');
+        input.value = ui.hints;
+        const draw = () => {
+            const k = ui.hints = Number(input.value);
+            body.querySelector('.hint-lbl').textContent = k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`;
+            const pl = all.filter(p => p.h <= k);
+            const head = body.querySelector('.stats-headline');
+            if (!pl.length) head.textContent = 'No players with these hints yet';
+            else if (you?.fin) head.textContent = `Faster than ${Math.round(pl.filter(p => !p.fin || p.last > you.T).length / pl.length * 100)}% of players`;
+            else if (you && you.ts.length) {
+                const at = you.T, mine = you.ts.length;
+                head.textContent = `Ahead of ${Math.round(pl.filter(p => p.ts.filter(x => x <= at).length < mine).length / pl.length * 100)}% of players`;
+            } else head.textContent = 'Play this puzzle to see where you stand';
+            race(body.querySelector('.g-race'), pl, { N, xs, max: fullMax, you, youName: 'You', who: n => plural(n, 'player', 'players') });
+            dots(body.querySelector('.g-dots'), pl, you, N, xs);
+        };
+        input.addEventListener('input', draw);
+        draw();
+    }
+
+    function renderYou() {
+        const t = ui.track, date = dateFor(t), body = ui.body;
+        const all = loadHist(t), entries = Object.entries(all).filter(([, e]) => e && e.n > 0);
+        const you = youFor(t, date);
+        const played = entries.length;
+        const finished = entries.filter(([, e]) => e.f != null);
+        const times = finished.map(([, e]) => e.f);
+        const kpi = [
+            [played, 'Played'],
+            [played ? Math.round(finished.length / played * 100) + '%' : '–', 'Finished'],
+            [times.length ? formatShareTime(Math.min(...times)) : '–', 'Best time'],
+            [times.length ? formatShareTime(Math.round(times.reduce((a, b) => a + b, 0) / times.length)) : '–', 'Average'],
+        ];
+        // Streaks: puzzles played on their own day, in a row.
+        const days = new Set(entries.filter(([, e]) => e.d).map(([d]) => d));
+        const dayNum = d => { const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd) / 864e5; };
+        const nums = [...days].map(dayNum).sort((a, b) => a - b);
+        let longest = 0, run = 0;
+        nums.forEach((n, i) => { run = i && n === nums[i - 1] + 1 ? run + 1 : 1; longest = Math.max(longest, run); });
+        let cur = 0, at = dayNum(getPuzzleDate());
+        if (!days.has(getPuzzleDate())) at--;
+        while (nums.includes(at)) { cur++; at--; }
+        const achCounts = ACH.map(a => [a, entries.filter(([, e]) => (e.a || []).includes(a.id)).length]).filter(([, n]) => n > 0);
+        const top = topMilestone(finished.length);
+        if (!played) { body.innerHTML = `<div class="stats-empty">Play a ${trackName(t)} puzzle and your stats will show up here.</div>`; return; }
+        body.innerHTML = `<div class="stats-kpi">${kpi.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+            <div class="stats-h">Your runs</div>
+            <div class="stats-card">${svgTag('y-race', 232, "Heat map of your past runs, your average run as a solid line, today's run in green")}</div>
+            ${raceLegend('Today', 'Your average', 'Your past games')}
+            <div class="stats-h">Your finish times</div>
+            ${svgTag('stats-svg y-slabs', 215, "Your finish times in 3-minute groups by hints used; today's slab is green")}
+            ${slabLegend('Today')}
+            <div class="stats-h">Achievements</div>
+            <div class="stats-streaks"><div><b>📅 ${cur}</b><span>Current streak (days)</span></div><div><b>📅 ${longest}</b><span>Longest streak (days)</span></div></div>
+            ${achCounts.length ? `<div class="stats-ach">${achCounts.map(([a, n]) => `<div title="${a.d}"><div class="ic">${a.ic}</div>${a.n}<small>×${n}</small></div>`).join('')}</div>` : ''}
+            <div class="stats-miles">${top ? `<b>${top}+</b><span>puzzles finished (${finished.length} to date)</span>` : `<span>${plural(finished.length, 'puzzle', 'puzzles')} finished to date</span>`}</div>`;
+        const past = entries.filter(([d, e]) => d !== date && e.r?.length).map(([, e]) => {
+            const ts = e.r.map(s => s / 60).sort((a, b) => a - b);
+            return { h: e.h || 0, ts, fin: e.f != null, last: (e.f != null ? e.f : e.r[e.r.length - 1]) / 60 };
+        });
+        const N = Math.max(you?.N || 0, ...entries.map(([, e]) => e.N || e.n || 0), 1);
+        const xs = xScale(past.map(p => p.last), you);
+        race(body.querySelector('.y-race'), past, { N, xs, max: Math.max(1, gridMax(heatGrid(past, N, xs.max, 60))), you, youName: 'Today',
+            who: n => `${n} of your games` });
+        const pastFin = entries.filter(([d, e]) => d !== date && e.f != null).map(([, e]) => ({ h: e.h || 0, fin: true, last: e.f / 60 }));
+        slabs(body.querySelector('.y-slabs'), pastFin, you, 'your games', 'Today');
+    }
+
+    // Anything this device played on today's puzzle but hasn't sent yet (the page
+    // was closed while offline, say) goes once the page has settled.
+    addEventListener('load', () => setTimeout(syncSoon, 2500));
+
+    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, sync };
+})();
+function openStats() { gStats.open(); }
 </script>
 </body>
 </html>
