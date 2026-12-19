@@ -8150,7 +8150,7 @@ var gStats = (() => {
         const body = ui.body;
         if (!all.length) {
             body.innerHTML = `<div class="stats-sub" style="margin-top:12px">${trackName(t)} · ${fmtDate(date)}</div>
-                <div class="stats-empty">${you ? "No one else has played this puzzle yet.<br>Check back later to see how you compare." : 'No one has played this puzzle yet.'}</div>`;
+                <div class="stats-empty">${you?.ts.length ? "No one else has played this puzzle yet.<br>Check back later to see how you compare." : 'No one has played this puzzle yet.'}</div>`;
             return;
         }
         body.innerHTML = `<div class="stats-slider">
