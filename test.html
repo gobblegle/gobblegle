@@ -1542,6 +1542,7 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
     }
 
     let cur = null;   // the animation now running
+    let busyUntil = 0;   // when the last animation, its flying bits included, is over (performance.now time)
     function stop() {
         if (!cur) return;
         cancelAnimationFrame(cur.raf);
@@ -1659,9 +1660,12 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
             end = Math.max(end, P.sweep + blowMs + 20);
         }
         me.timers.push(setTimeout(() => { if (cur === me) stop(); }, end));
+        // Fully over once the last letter's shards (longest word: the 3D shatter) have flown off.
+        const bits = longest ? 1.1 * 900 * P.slow + 60 : (0.42 + 0.25 * P.t) * 1100;
+        busyUntil = Math.max(busyUntil, t0 + Math.max(end, P.sweep + bits));
         return end;
     }
-    return { play, stop };
+    return { play, stop, busyUntil: () => busyUntil };
 })();
 // The longest word length on this board (for the longest-word show).
 function longestWordLength() { let m = 0; for (const w of validWords) if (w.length > m) m = w.length; return m; }
@@ -2084,9 +2088,11 @@ void main() {
                    { transform: `scale(${GREY.swell})`, offset: (sw + ho) / T, easing: 'cubic-bezier(.6,0,.9,.5)' },
                    { transform: 'scale(0)' }], { duration: T, fill: 'forwards' }).onfinish = () => g.remove();
     }
+    let busyUntil = 0;   // when the last tile is gone (performance.now time)
     function vanish(els, delay = AFTER_FLASH) {
         els = els.filter(Boolean);
         if (!els.length || reduce.matches) return;   // reduced motion: the tiles simply turn grey
+        busyUntil = Math.max(busyUntil, performance.now() + delay + GREY.tSwell + GREY.tHold + GREY.tAccel + GREY.tSuck);
         els.forEach(el => el.classList.add('grey-hold'));
         setTimeout(() => {
             const go = els.filter(el => el.isConnected && el.classList.contains('grey-hold'));
@@ -2112,7 +2118,7 @@ void main() {
         updateTileHints();
         vanish(grey().filter(el => !was.has(el)), delay);
     }
-    return { vanish, updateTileHintsAndPull };
+    return { vanish, updateTileHintsAndPull, busyUntil: () => busyUntil };
 })();
 
 function endSelection() {
@@ -2341,7 +2347,7 @@ function updateTileHints() {
     if (winMsg) winMsg.style.display = (!roomMode && remaining.length === 0) ? 'flex' : 'none';
     if (!roomMode && remaining.length === 0 && timerStarted && !timerPaused) {
         pauseTimer();
-        setTimeout(() => shareGame(), 800);
+        shareWhenFxDone();
     }
 
     const orangeCount = new Map();
@@ -3091,6 +3097,26 @@ async function leaveRoom() {
     loadProgress();
     calculateValidWords();
     renderBoard();
+}
+
+// The last word is found: sharing waits until that word's animation has fully
+// played (its flying bits too) and the tiles have finished turning grey, then a
+// short beat — never sooner than 0.8 s. Checked again when it's due, in case
+// another animation started meanwhile (a Linguist Bonus swipe).
+let shareWaitTimer = 0;
+function shareWhenFxDone() {
+    const BEAT = 300, earliest = performance.now() + 800;
+    const due = () => {
+        shareWaitTimer = 0;
+        if (roomMode || ![...validWords].every(w => foundWords.has(w))) return;
+        if (isSelecting) { shareWaitTimer = setTimeout(due, 200); return; }   // not in the middle of a swipe
+        const fxEnd = Math.max(wordFx?.busyUntil?.() || 0, holeFx?.busyUntil?.() || 0);
+        const wait = Math.max(earliest, fxEnd + BEAT) - performance.now();
+        if (wait > 1) { shareWaitTimer = setTimeout(due, wait); return; }
+        shareGame();
+    };
+    clearTimeout(shareWaitTimer);
+    shareWaitTimer = setTimeout(due, 0);   // after this find's animations have started
 }
 
 function shareGame() {
