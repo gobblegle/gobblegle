@@ -2950,11 +2950,11 @@ function startSelection(r, c) {
 function handleHover(r, c) {
     const last = currentPath[currentPath.length-1];
     if (last.r===r && last.c===c) return;
-    if (currentPath.length >= MAX_PATH) return;   // a swipe stops growing at 20 letters
+    if (currentPath.length >= MAX_PATH) return;   // a swipe stops growing at 23 letters
     if (Math.abs(last.r-r)<=1 && Math.abs(last.c-c)<=1) { currentPath.push({r,c,s:undoSlide.stamp()}); updatePathUI(); }   // s: which finger move added it (swipe undo)
 }
 
-const MAX_PATH = 20;   // most letters one swipe can hold
+const MAX_PATH = 23;   // most letters one swipe can hold: the longest dictionary word (Tom 2026-12-20; was 20)
 
 // ── A newly found word: Shatter + Warp ─────────────────────────────────────
 // Tom's design, picked 2026-12-09. One bulge slides left to right across the
@@ -6949,7 +6949,7 @@ function showPanel(panel) {
   function hover(r, c) {
     const last = path[path.length - 1];
     if (last.r === r && last.c === c) return;
-    if (path.length >= MAX_PATH) return;   // the same 20-letter limit as the game
+    if (path.length >= MAX_PATH) return;   // the same 23-letter limit as the game
     if (Math.abs(last.r - r) <= 1 && Math.abs(last.c - c) <= 1) { path.push({ r, c }); drawPath(); }
   }
 
