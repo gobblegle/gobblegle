@@ -5755,6 +5755,7 @@ async function setRoomMinutes(m) {
 // Versus has no review step, so every other dictionary word counts as in.
 async function loadGameWordSelections() {
     if (!db) return;
+    await fbUser();   // the word lists are only open to signed-in browsers (the database rules)
     try {
         const [sel, appr] = await Promise.all([
             db.ref('wordSelections').once('value'),
@@ -8474,6 +8475,32 @@ var gStats = (() => {
     }
     const dateFor = t => t === track() ? currentBoardDate : getPuzzleDate();
 
+    // Anyone can add a result, so results that can't be real are left out of everyone's
+    // graph: words that aren't in the puzzle (2 are let through, in case the puzzle was
+    // touched up after someone played it), a pace no one can swipe at (10 words inside
+    // 5 seconds, or 10+ words at under a second each overall), or a finish that doesn't
+    // add up (before its own last word, or with most of the words missing).
+    const wordsCache = {};
+    function puzzleWords(t, date) {
+        if (t === track() && date === currentBoardDate && !roomMode && validWords.size) return Promise.resolve(validWords);
+        const key = t + '/' + date;
+        return wordsCache[key] || (wordsCache[key] = withTimeout(db.ref(`${FB_BOARDS(t)}/${date}/words`).once('value'), 8000)
+            .then(s => { const a = s && s.val(); return Array.isArray(a) && a.length ? new Set(a) : null; }, () => null)
+            .then(v => { if (!v) delete wordsCache[key]; return v; }));
+    }
+    function believable(r, words) {
+        const w = r.w || {};
+        if (words && Object.keys(w).filter(k => !words.has(k)).length > 2) return false;
+        const secs = Object.values(w).filter(Number.isFinite).sort((a, b) => a - b);
+        for (let i = 9; i < secs.length; i++) if (secs[i] - secs[i - 9] < 5) return false;
+        if (secs.length >= 10 && secs[secs.length - 1] < secs.length) return false;
+        if (Number.isFinite(r.f)) {
+            if (secs.length && r.f < secs[secs.length - 1] - 1) return false;
+            if (words && secs.length < words.size * 0.9) return false;
+        }
+        return true;
+    }
+
     const dayCache = {};
     async function fetchDay(t, date) {
         const key = t + '/' + date, c = dayCache[key];
@@ -8481,12 +8508,14 @@ var gStats = (() => {
         if (!db) throw new Error('offline');
         const snap = await withTimeout(db.ref(`stats/${t}/${date}`).once('value'), 8000);
         if (!snap) throw new Error('timeout');
+        const words = await puzzleWords(t, date);
         const me = lsGet(statKey(`${t}_${date}`), {}).u || uid;
         const open = puzzleOpenMs(date), list = [];
         snap.forEach(ch => {
             if (ch.key === me) return;
             const r = ch.val() || {};
             if (!(r.st >= open)) return;
+            if (!believable(r, words)) return;
             const ts = Object.values(r.w || {}).filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b);
             if (!ts.length) return;
             const fin = Number.isFinite(r.f);
