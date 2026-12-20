@@ -7726,7 +7726,7 @@ var gStats = (() => {
         { id: 'under5',   ic: '⚡', n: 'Under 5 min',   d: 'Found every word in under five minutes' },
         { id: 'linguist', ic: '📚', n: 'Linguist',      d: 'Found every Linguist Bonus word in a puzzle' },
         { id: 'clean',    ic: '🧹', n: 'Clean sweep',   d: 'Finished without a single invalid swipe' },
-        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: 'Found five words within thirty seconds' },
+        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: 'Found ten words within thirty seconds' },
         { id: 'early',    ic: '🌅', n: 'Early bird',    d: 'Finished a puzzle before 7 am' },
     ];
     const isMilestone = n => [5, 10, 15, 25, 50, 75, 100].includes(n) || (n > 100 && n % 50 === 0);
@@ -7746,7 +7746,9 @@ var gStats = (() => {
     const validEvents = () => wordEvents
         .filter(e => e && validWords.has(e.word) && WORD_RE.test(e.word) && Number.isFinite(e.t))
         .sort((a, b) => a.t - b.t);
-    const hotHand = ts => { for (let i = 0; i + 4 < ts.length; i++) if (ts[i + 4] - ts[i] <= 30) return true; return false; };
+    // Hot hand: HOT_N words found within 30 s of clock (Tom, 2026-12-20: ten, was five).
+    const HOT_N = 10;
+    const hotHand = ts => { for (let i = 0; i + HOT_N - 1 < ts.length; i++) if (ts[i + HOT_N - 1] - ts[i] <= 30) return true; return false; };
 
     // ── Online record ───────────────────────────────────────────────────────
     let uid = null, authStarted = false;
@@ -7888,7 +7890,7 @@ var gStats = (() => {
         if (!revealed) {
             const longest = Math.max(...[...validWords].map(x => x.length));
             if (wordEvents.length === 1 && wordEvents[0].word === w && w.length === longest) got.push('first');
-            if (hotHand(validEvents().map(e => e.t).slice(-5))) got.push('hothand');
+            if (hotHand(validEvents().map(e => e.t).slice(-HOT_N))) got.push('hothand');
         }
         const fresh = earn(got);
         if (fresh.length) { if (won()) pendingFinish.push(...fresh); else queueToast(fresh, false); }
