@@ -8367,7 +8367,11 @@ var gStats = (() => {
         ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), achTip: overlay.querySelector('.ach-tip'),
             track: track(), tab: startTab || 'global', hints: null };
         overlay.querySelector('.stats-foot button').onclick = close;
-        overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui.track = b.dataset.t; ui.hints = null; render(); });
+        overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+            if (ui.track === b.dataset.t) return;
+            const p = spot();
+            ui.track = b.dataset.t; ui.hints = null; render(p);
+        });
         overlay.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
         wireSwipe(ui, overlay.querySelector('.stats-modal'));
         wireTips(ui);
@@ -8426,15 +8430,36 @@ var gStats = (() => {
         u.body.addEventListener('scroll', hide, { passive: true });
     }
 
-    function render() {
+    // Tom, 2026-12-20: switching Daily/Wattle keeps your place, so you can flip back and
+    // forth comparing the same chart. spot() notes the piece at the top of the view (the
+    // heading, chart or key) and how far up it sits; goSpot() puts the other puzzle's
+    // matching piece in the same place, even when the pieces above it are taller or shorter.
+    const spotKey = (els, el) => {
+        const c = el.getAttribute('class') || el.tagName;
+        return c + '#' + els.filter(x => (x.getAttribute('class') || x.tagName) === c).indexOf(el);
+    };
+    function spot() {
+        const b = ui.body, top = b.getBoundingClientRect().top, els = [...b.children];
+        const el = els.find(x => x.getBoundingClientRect().bottom > top + 1);
+        return { y: b.scrollTop, key: el && spotKey(els, el), off: el ? el.getBoundingClientRect().top - top : 0 };
+    }
+    function goSpot(p) {
+        const b = ui.body, els = [...b.children];
+        const el = p.key && els.find(x => spotKey(els, x) === p.key);
+        if (el) b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - p.off;
+        else b.scrollTop = p.y;
+    }
+
+    function render(p) {
         if (!ui) return;
         const { overlay } = ui;
         overlay.querySelectorAll('[data-t]').forEach(b => { b.classList.toggle('on', b.dataset.t === ui.track); b.setAttribute('aria-pressed', b.dataset.t === ui.track); });
         overlay.querySelectorAll('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === ui.tab); b.setAttribute('aria-selected', b.dataset.tab === ui.tab); });
         ui.tip.style.display = 'none';
         ui.achTip.style.display = 'none';
-        ui.body.scrollTop = 0;
-        if (ui.tab === 'you') renderYou(); else renderGlobal();
+        ui.body.style.opacity = '';
+        if (!p) ui.body.scrollTop = 0;
+        if (ui.tab === 'you') { renderYou(); if (p) goSpot(p); } else renderGlobal(p);
     }
 
     // The hints slider (Global and You): k = include games with up to k hints. One value
@@ -8452,15 +8477,21 @@ var gStats = (() => {
         go();
     }
 
-    function renderGlobal() {
+    function renderGlobal(p) {
         const t = ui.track, date = dateFor(t), body = ui.body;
         const you = youFor(t, date);
         if (ui.hints == null) ui.hints = you ? you.h : 0;
         if (!date) { body.innerHTML = `<div class="stats-empty">Everyone's stats are kept for the daily puzzles only.</div>`; return; }
-        body.innerHTML = `<div class="stats-empty">Loading everyone's stats…</div>`;
+        // Switching puzzles: the old charts stay up, faded, until the new ones are in, so
+        // the page doesn't jump to the top while it loads.
+        if (p) body.style.opacity = '.45';
+        else body.innerHTML = `<div class="stats-empty">Loading everyone's stats…</div>`;
         const want = t + date + ui.tab;
-        fetchDay(t, date).then(list => { if (ui && ui.tab === 'global' && ui.track + dateFor(ui.track) + ui.tab === want) drawGlobal(list, you, t, date); },
-            () => { if (ui && ui.tab === 'global' && ui.track === t) body.innerHTML = `<div class="stats-empty">Couldn't load everyone's stats.<br>Check your connection and try again.</div>`; });
+        fetchDay(t, date).then(list => {
+            if (ui && ui.tab === 'global' && ui.track + dateFor(ui.track) + ui.tab === want) { body.style.opacity = ''; drawGlobal(list, you, t, date); if (p) goSpot(p); }
+        }, () => {
+            if (ui && ui.tab === 'global' && ui.track === t) { body.style.opacity = ''; body.innerHTML = `<div class="stats-empty">Couldn't load everyone's stats.<br>Check your connection and try again.</div>`; }
+        });
     }
     function drawGlobal(all, you, t, date) {
         const body = ui.body;
