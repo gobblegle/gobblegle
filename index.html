@@ -517,10 +517,8 @@
         }
         .stats-tabs button.on { border-bottom-color: var(--primary); color: var(--text); font-weight: 700; }
         .stats-body { overflow-y: auto; flex: 1; padding: 0 14px 4px; position: relative; }
-        .stats-slider {
-            position: sticky; top: 0; z-index: 2; background: var(--st-panel);
-            border-bottom: 1px solid var(--border); margin: 0 -14px 10px; padding: 8px 18px 6px;
-        }
+        /* Under the first chart's title on both tabs (Tom, 2026-12-19: not sticky) */
+        .stats-slider { margin: 2px 0 8px; padding: 0 4px; }
         .stats-slider-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); }
         .stats-slider-top b { color: var(--text); font-weight: 600; }
         .stats-slider input { width: 100%; accent-color: var(--primary); margin: 6px 0 0; }
@@ -8214,6 +8212,21 @@ var gStats = (() => {
         if (ui.tab === 'you') renderYou(); else renderGlobal();
     }
 
+    // The hints slider (Global and You): k = include games with up to k hints. One value
+    // for both tabs, starting at the hints you used on today's puzzle.
+    const sliderHtml = aria => `<div class="stats-slider">
+                <div class="stats-slider-top"><span>Hints used</span><b class="hint-lbl"></b></div>
+                <input type="range" min="0" max="4" step="1" aria-label="${aria}">
+                <div class="stats-slider-ticks"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span></div>
+            </div>`;
+    function wireSlider(body, label, draw) {
+        const input = body.querySelector('.stats-slider input'), lbl = body.querySelector('.hint-lbl');
+        input.value = ui.hints;
+        const go = () => { const k = ui.hints = Number(input.value); lbl.textContent = label(k); draw(k); };
+        input.addEventListener('input', go);
+        go();
+    }
+
     function renderGlobal() {
         const t = ui.track, date = dateFor(t), body = ui.body;
         const you = youFor(t, date);
@@ -8231,14 +8244,10 @@ var gStats = (() => {
                 <div class="stats-empty">${you?.ts.length ? "No one else has played this puzzle yet.<br>Check back later to see how you compare." : 'No one has played this puzzle yet.'}</div>`;
             return;
         }
-        body.innerHTML = `<div class="stats-slider">
-                <div class="stats-slider-top"><span>Hints used</span><b class="hint-lbl"></b></div>
-                <input type="range" min="0" max="4" step="1" aria-label="Include players who used up to this many hints">
-                <div class="stats-slider-ticks"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span></div>
-            </div>
-            <div class="stats-sub">${trackName(t)} · ${fmtDate(date)}</div>
+        body.innerHTML = `<div class="stats-sub" style="margin-top:12px">${trackName(t)} · ${fmtDate(date)}</div>
             <div class="stats-headline"></div>
             <div class="stats-h">Everyone's progress</div>
+            ${sliderHtml('Include players who used up to this many hints')}
             <div class="stats-card">${svgTag('g-race', 232, "Heat map of players' words found over time, the average run as a solid line, your run in green")}</div>
             ${raceLegend('You', 'Average run', 'Everyone (darker = more)')}
             <div class="stats-h">Finish times</div>
@@ -8256,11 +8265,7 @@ var gStats = (() => {
             ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / all.length * 100)}% of all players finished`
             : 'No one else has finished yet';
         slabs(body.querySelector('.g-slabs'), all, you, 'players', 'You');
-        const input = body.querySelector('input');
-        input.value = ui.hints;
-        const draw = () => {
-            const k = ui.hints = Number(input.value);
-            body.querySelector('.hint-lbl').textContent = k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`;
+        wireSlider(body, k => k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`, k => {
             const pl = all.filter(p => p.h <= k);
             const head = body.querySelector('.stats-headline');
             if (!pl.length) head.textContent = 'No players with these hints yet';
@@ -8271,15 +8276,14 @@ var gStats = (() => {
             } else head.textContent = 'Play this puzzle to see where you stand';
             race(body.querySelector('.g-race'), pl, { N, xs, max: fullMax, you, youName: 'You', who: n => plural(n, 'player', 'players') });
             dots(body.querySelector('.g-dots'), pl, you, N, xs);
-        };
-        input.addEventListener('input', draw);
-        draw();
+        });
     }
 
     function renderYou() {
         const t = ui.track, date = dateFor(t), body = ui.body;
         const all = loadHist(t), entries = Object.entries(all).filter(([, e]) => e && e.n > 0);
         const you = youFor(t, date);
+        if (ui.hints == null) ui.hints = you ? you.h : 0;
         const played = entries.length;
         const finished = entries.filter(([, e]) => e.f != null);
         const times = finished.map(([, e]) => e.f);
@@ -8305,6 +8309,7 @@ var gStats = (() => {
         if (!played) { body.innerHTML = `<div class="stats-empty">Play a ${trackName(t)} puzzle and your stats will show up here.</div>`; return; }
         body.innerHTML = `<div class="stats-kpi">${kpi.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
             <div class="stats-h">Your runs</div>
+            ${sliderHtml('Include your games with up to this many hints')}
             <div class="stats-card">${svgTag('y-race', 232, "Heat map of your past runs, your average run as a solid line, today's run in green")}</div>
             ${raceLegend('Today', 'Your average', 'Your past games')}
             <div class="stats-h">Your finish times</div>
@@ -8323,8 +8328,11 @@ var gStats = (() => {
         const lens = past.map(p => p.ts.length).sort((a, b) => a - b);
         const N = Math.max(you?.N || 0, you?.ts.length || 0, lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.95))] : 0, 1);
         const xs = xScale(past.map(p => p.last), you);
-        race(body.querySelector('.y-race'), past, { N, xs, max: Math.max(1, gridMax(heatGrid(past, N, xs.max, 60))), you, youName: 'Today',
-            who: n => `${n} of your games` });
+        const fullMax = Math.max(1, gridMax(heatGrid(past, N, xs.max, 60)));   // scales stay put as the slider moves
+        wireSlider(body, k => (k === 0 ? 'Your games with no hints' : k === 4 ? 'All your games' : `Your games with 0–${k} hints`)
+                + (past.some(p => p.h <= k) ? '' : ' (none yet)'),
+            k => race(body.querySelector('.y-race'), past.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'Today',
+                who: n => `${n} of your games` }));
         const pastFin = entries.filter(([d, e]) => d !== date && e.f != null).map(([, e]) => ({ h: e.h || 0, fin: true, last: e.f / 60 }));
         slabs(body.querySelector('.y-slabs'), pastFin, you, 'your games', 'Today');
     }
