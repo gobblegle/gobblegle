@@ -1253,9 +1253,17 @@ async function sweepEmptyRooms() {
         if (!await fbUser()) return;
         let off = 0;
         try { off = (await db.ref('.info/serverTimeOffset').once('value')).val() || 0; } catch {}
-        // 15 s of slack so this phone's clock can't ask a moment too early.
-        const cutoff = Date.now() + off - ROOM_EMPTY_MS - 15000;
-        const snap = await db.ref('rooms').orderByChild('activeAt').endAt(cutoff).limitToFirst(50).once('value');
+        // The database rule only lets anyone list rooms up to a cut-off at least 5 minutes
+        // back, rounded to 10 s (its engine can check "equals" on a query's end point but
+        // not "older than"). Round the same way; if this phone's clock is a step off and
+        // the first try is refused, try one step further back.
+        const t = Date.now() + off, STEP = 10000;
+        let snap = null, cutoff = 0;
+        for (const back of [1, 2]) {
+            cutoff = t - t % STEP - ROOM_EMPTY_MS - back * STEP;
+            try { snap = await db.ref('rooms').orderByChild('activeAt').endAt(cutoff).limitToFirst(50).once('value'); break; } catch {}
+        }
+        if (!snap) return;
         const gone = [];
         snap.forEach(ch => {
             const r = ch.val() || {};
