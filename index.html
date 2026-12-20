@@ -8164,8 +8164,10 @@ var gStats = (() => {
             el('path', { d: `M${x - 6},${y - 14}L${x + 6},${y - 14}L${x},${y - 4}Z`, fill: GREEN, stroke: surf, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, youTag);
             tx(youTag, x, y - 19, label, { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 13, stroke: surf, 'stroke-width': 3, 'paint-order': 'stroke' });
         }
-        // Every tick numbered, each number right under its tick; the last one says "+".
-        for (let i = 0; i <= NB; i++) { const q = pr(i, 0, -0.45); skew(svg, q[0], q[1], i === NB ? `${i * BM}+` : i * BM, ct, st * sp, { 'text-anchor': 'middle', off: 12.5, 'font-size': 10.5 }); }
+        // Every tick numbered, each number right under its tick. The last group holds
+        // everything slower, so its start says "+" (e.g. 18+) and the far end has no number
+        // (Tom, 2026-12-20: "20+" at the end read as a missing bar).
+        for (let i = 0; i < NB; i++) { const q = pr(i, 0, -0.45); skew(svg, q[0], q[1], i === NB - 1 ? `${i * BM}+` : i * BM, ct, st * sp, { 'text-anchor': 'middle', off: 12.5, 'font-size': 10.5 }); }
         const qm = pr(NB / 2, 0, -0.45);
         skew(svg, qm[0], qm[1], 'Minutes to finish', ct, st * sp, { 'text-anchor': 'middle', off: 28, fill: css('--text') });
 
