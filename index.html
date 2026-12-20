@@ -486,8 +486,8 @@
         .stats-btn.open { background: var(--cell-border-active); border-color: var(--cell-border-active); color: #fff; }
 
         /* ── Stats pop-up ── */
-        :root { --st-panel: #fbf3ec; --st-grid: #efe2d6; --st-axis: #d8c3b2; --st-floor: #f4e9df; --st-floor-line: #e3d2c3; --st-tile: #f6ece3; }
-        body.dark { --st-panel: #332923; --st-grid: #3e322a; --st-axis: #5a4a3f; --st-floor: #352b25; --st-floor-line: #4a3b31; --st-tile: #352b25; }
+        :root { --st-panel: #fbf3ec; --st-grid: #efe2d6; --st-axis: #d8c3b2; --st-floor: #f4e9df; --st-floor-line: #e3d2c3; --st-tick: #c9b29f; --st-tile: #f6ece3; }
+        body.dark { --st-panel: #332923; --st-grid: #3e322a; --st-axis: #5a4a3f; --st-floor: #352b25; --st-floor-line: #4a3b31; --st-tick: #6a5848; --st-tile: #352b25; }
         /* Widened over the board on wide screens (fitOverBoard): the menu itself stays this wide */
         #burger-drawer > * { max-width: 360px; }
         .stats-overlay {
@@ -2809,9 +2809,18 @@ function rotateBoard() {
 
     const overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:100';
+    // The whole board swings round the pivot as one piece while each tile turns back the
+    // other way about its own middle, so the letters stay upright all the way round. Both
+    // are transform animations, which the phone's graphics chip runs by itself: the turn
+    // stays smooth even while the page is busy with something else. (Tom, 2026-12-20: it
+    // was choppy when every tile was moved by hand on each frame.)
+    const arm = document.createElement('div');
+    arm.style.cssText = `position:absolute;inset:0;transform-origin:${cx}px ${cy}px;will-change:transform`;
+    overlay.appendChild(arm);
     document.body.appendChild(overlay);
 
-    const layers = [];
+    const clones = [];
+    let base = '';   // the tile's own resting transform, kept under the turn
     for (let r = 0; r < boardRows; r++) {
         for (let c = 0; c < boardCols; c++) {
             const el = cellElements[r]?.[c];
@@ -2819,31 +2828,22 @@ function rotateBoard() {
             const eR  = el.getBoundingClientRect();
             const ecx = eR.left + cellSz / 2;
             const ecy = eR.top  + cellSz / 2;
-            const dx = ecx - cx, dy = ecy - cy;
-            const radius = Math.sqrt(dx * dx + dy * dy);
-            const sa = radius < 0.5 ? 0 : Math.atan2(dy, dx);
+            if (!clones.length) { const t = getComputedStyle(el).transform; base = t && t !== 'none' ? ' ' + t : ''; }
             const clone = el.cloneNode(true);
             clone.style.cssText = `position:absolute;width:${cellSz}px;height:${cellSz}px;left:${ecx - cellSz/2}px;top:${ecy - cellSz/2}px;margin:0;z-index:10;pointer-events:none;transition:none`;
-            overlay.appendChild(clone);
-            layers.push({ clone, radius, sa });
+            arm.appendChild(clone);
+            clones.push(clone);
         }
     }
 
     grid.style.visibility = 'hidden';
     wrapper.dataset.rotating = 'true';
 
-    const T = 500, t0 = performance.now();
-    function ease(t) { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; }
-
-    function frame(now) {
-        const raw = Math.min((now - t0) / T, 1);
-        const da  = ease(raw) * Math.PI / 2;
-        for (const {clone, radius, sa} of layers) {
-            const a = sa + da;
-            clone.style.left = (cx + radius * Math.cos(a) - cellSz / 2) + 'px';
-            clone.style.top  = (cy + radius * Math.sin(a) - cellSz / 2) + 'px';
-        }
-        if (raw < 1) { requestAnimationFrame(frame); return; }
+    const T = 500;
+    let ended = false;
+    function done() {
+        if (ended) return;
+        ended = true;
         overlay.remove();
         grid.style.visibility = '';
         wrapper.dataset.rotating = 'false';
@@ -2858,7 +2858,15 @@ function rotateBoard() {
         updateCellSize();
         renderBoard();
     }
-    requestAnimationFrame(frame);
+    if (typeof arm.animate !== 'function') { done(); return; }   // very old browser: just turn
+    // Same ease-in-out as before (cubic), the same 0.5 s, every piece started together.
+    const opts = { duration: T, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+    const anims = [arm.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(90deg)' }], opts)];
+    for (const cl of clones) anims.push(cl.animate([{ transform: `rotate(0deg)${base}` }, { transform: `rotate(-90deg)${base}` }], opts));
+    const st = document.timeline?.currentTime;
+    if (st != null) for (const a of anims) a.startTime = st;
+    anims[0].onfinish = done;
+    setTimeout(done, T + 600);   // in case the finish never arrives (tab hidden mid-turn)
 }
 
 // ── Board rendering ────────────────────────────────────────────────────────
@@ -6672,7 +6680,7 @@ function showPanel(panel) {
   let listenersBound = false;
   let advanceTimer = null;    // the 950ms "success flash → next step" timer
   let resizeDemoTimer = null; // debounce for restarting the demo after a resize
-  let rot = null;             // the ↻ turn in progress on the buttons step: { layer, raf }
+  let rot = null;             // the ↻ turn in progress on the buttons step: { layer, timer }
 
   const NS = 'http://www.w3.org/2000/svg';
   const $ = id => document.getElementById(id);
@@ -6701,6 +6709,10 @@ function showPanel(panel) {
     clearFlag(HINT_START); clearFlag(HINT_USAGE); clearFlag(HINT_FOUND); clearFlag(WRONG_KEY);
     document.body.classList.add('tutorial-active');
     const loader = $('loader'); if (loader) loader.style.display = 'none';
+    // Opened from the ☰ menu after scrolling down the game: go back to the top first, so
+    // the whole header shows and the tutorial starts right under it (Tom, 2026-12-20: the
+    // game's Found bar peeked out between them).
+    window.scrollTo(0, 0);
     positionOverlay();
     $('tutorial-overlay').classList.add('visible');
     const skip = $('tut-skip-btn'); if (skip) skip.style.display = '';
@@ -6761,8 +6773,11 @@ function showPanel(panel) {
   // walkthrough plays again and the in-game tips reappear during the next play.
   window.tutRestart = function () { start(); };
 
+  // Right under the header as it sits on screen now (its height alone is wrong when the
+  // page is scrolled: the game would show through the gap).
   function positionOverlay() {
-    const h = document.querySelector('header')?.offsetHeight || 67;
+    const hd = document.querySelector('header');
+    const h = hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) : 67;
     $('tutorial-overlay').style.top = h + 'px';
   }
 
@@ -7041,6 +7056,9 @@ function showPanel(panel) {
     $('tut-found-shade').style.display = 'block';
     $('tutorial-overlay').classList.add('fl-open');
     $('tut-found-popup').style.display = 'flex';
+    // Skip hides while the list is open: it looked like the way out, but you close the
+    // list by tapping outside it or the Found button again (Tom, 2026-12-20).
+    $('tut-skip-btn').style.visibility = 'hidden';
     flRender();
   }
   window.tutFoundToggle = flToggle;
@@ -7052,6 +7070,7 @@ function showPanel(panel) {
     $('tut-found-shade').style.display = 'none';
     $('tut-found-btn').classList.remove('open');
     $('tutorial-overlay').classList.remove('fl-open');
+    $('tut-skip-btn').style.visibility = '';
     if (moveOn && active) nextStepIn(250);
   }
   window.tutFoundClose = () => flClose(true);
@@ -7326,45 +7345,49 @@ function showPanel(panel) {
     const px = (x1 + y0 - y1 + x0) / 2, py = (x1 + y0 + y1 - x0) / 2;
     const layer = document.createElement('div');
     layer.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:90';
-    for (const o of old) {
-      const [nr, nc] = turn([o.r, o.c]), el = cellEls[nr]?.[nc];
-      o.to = el ? tileHome(el) : o.h;
-      o.dx = o.h.x - px; o.dy = o.h.y - py;
-      o.cl.style.cssText = `position:absolute;margin:0;transition:none;pointer-events:none;font-size:${o.font}`;
-      layer.appendChild(o.cl);
-    }
     document.body.appendChild(layer);
-    rot = { layer, raf: 0 };
-    const T = 500, t0 = performance.now();
-    const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    const place = u => {
-      const a = ease(u) * Math.PI / 2, cs = Math.cos(a), sn = Math.sin(a), e = ease(u);
-      for (const o of old) {
-        // swing round the turning point; any leftover gap (a new tile size) closes evenly on the way
-        const ex = px - o.dy, ey = py + o.dx;
-        const x = px + o.dx * cs - o.dy * sn + (o.to.x - ex) * e;
-        const y = py + o.dx * sn + o.dy * cs + (o.to.y - ey) * e;
-        const w = o.h.w + (o.to.w - o.h.w) * e;
-        o.cl.style.width = o.cl.style.height = w + 'px';
-        o.cl.style.left = (x - w / 2) + 'px'; o.cl.style.top = (y - w / 2) + 'px';
-      }
-    };
-    place(0);
-    const frame = now => {
-      if (!rot) return;
-      const u = Math.min(1, (now - t0) / T);
-      place(u);
-      if (u < 1) { rot.raf = requestAnimationFrame(frame); return; }
+    const T = 500, me = rot = { layer, timer: 0 };
+    const end = () => {
+      if (rot !== me) return;   // cancelled (Skip, next page) or already ended
       cancelRotate();
       if (wasDemo) triggerDemo();
       else if (step.animate) idleTimer = setTimeout(triggerDemo, IDLE_MS);
     };
-    rot.raf = requestAnimationFrame(frame);
+    // Like the game (Tom, 2026-12-20: it was choppy): no tile is moved by hand on each
+    // frame. Each copy sits in an arm that swings round the turning point while the copy
+    // turns back the other way about its own middle (letters stay upright), inside a
+    // shift that closes any leftover gap (a new tile size) evenly on the way. All of it
+    // is transform animations, which the phone's graphics chip runs by itself.
+    const opts = { duration: T, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'forwards' };
+    const anims = [], canAnimate = typeof layer.animate === 'function';
+    for (const o of old) {
+      const [nr, nc] = turn([o.r, o.c]), el = cellEls[nr]?.[nc];
+      o.to = el ? tileHome(el) : o.h;
+      const t = el ? getComputedStyle(el).transform : 'none', base = t && t !== 'none' ? ' ' + t : '';
+      const shift = document.createElement('div'), arm = document.createElement('div');
+      shift.style.cssText = 'position:absolute;inset:0';
+      arm.style.cssText = `position:absolute;inset:0;transform-origin:${px}px ${py}px`;
+      o.cl.style.cssText = `position:absolute;margin:0;transition:none;pointer-events:none;font-size:${o.font};` +
+        `width:${o.h.w}px;height:${o.h.w}px;left:${o.h.x - o.h.w / 2}px;top:${o.h.y - o.h.w / 2}px`;
+      arm.appendChild(o.cl); shift.appendChild(arm); layer.appendChild(shift);
+      if (!canAnimate) continue;
+      // where the swing alone would leave it, and the size it grows to
+      const ex = px - (o.h.y - py), ey = py + (o.h.x - px), k = o.h.w ? o.to.w / o.h.w : 1;
+      anims.push(arm.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(90deg)' }], opts));
+      anims.push(o.cl.animate([{ transform: `rotate(0deg) scale(1)${base}` }, { transform: `rotate(-90deg) scale(${k})${base}` }], opts));
+      if (Math.abs(o.to.x - ex) > 0.1 || Math.abs(o.to.y - ey) > 0.1)
+        anims.push(shift.animate([{ transform: 'translate(0px, 0px)' }, { transform: `translate(${o.to.x - ex}px, ${o.to.y - ey}px)` }], opts));
+    }
+    if (!anims.length) { end(); return; }
+    const st = document.timeline?.currentTime;
+    if (st != null) for (const a of anims) a.startTime = st;   // every piece in step
+    anims[0].onfinish = end;
+    me.timer = setTimeout(end, T + 600);   // in case the finish never arrives (hidden mid-turn)
   }
   window.tutRotate = tutRotate;
   function cancelRotate() {
     if (!rot) return;
-    cancelAnimationFrame(rot.raf);
+    clearTimeout(rot.timer);
     rot.layer.remove();
     rot = null;
     $('tut-grid').style.visibility = '';
@@ -8076,9 +8099,21 @@ var gStats = (() => {
             stroke: P.bg, 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' });
     }
 
-    // Finish times: 3-minute groups, five thin slabs each (no hints at the front, all
+    // Finish times: ten groups, five thin slabs each (no hints at the front, all
     // players at the back, each one including the ones in front), your slab green.
-    const NB = 10, BM = 3, TH = 28 * Math.PI / 180, PH = 24 * Math.PI / 180;
+    // The group size comes from the times themselves (Tom, 2026-12-20): the time 95% of
+    // finishers beat, split ten ways and rounded up to a friendly size. The slowest few
+    // land in the last group, marked "+".
+    const SIZES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60];
+    function groupSize(list, you) {
+        const t = list.filter(p => p.fin).map(p => p.last);
+        if (you?.fin) t.push(you.T);
+        if (!t.length) return 3;
+        t.sort((a, b) => a - b);
+        const p95 = t[Math.min(t.length - 1, Math.floor(t.length * 0.95))];
+        return SIZES.find(m => m * NB >= p95) || 90;
+    }
+    const NB = 10, TH = 28 * Math.PI / 180, PH = 24 * Math.PI / 180;
     const ct = Math.cos(TH), st = Math.sin(TH), sp = Math.sin(PH);
     const S = 23, OX = 145, OY = 156, XC = 5, ZC = 0.6, HPX = 104;
     const pr = (x, y, z) => { const xx = x - XC, zz = z - ZC, xr = xx * ct + zz * st, zr = -xx * st + zz * ct; return [OX + xr * S, OY - y - zr * sp * S, zr]; };
@@ -8090,6 +8125,7 @@ var gStats = (() => {
     }
     function slabs(svg, list, you, who, label) {
         svg.innerHTML = '';
+        const BM = groupSize(list, you);
         const bin = t => Math.min(NB - 1, Math.max(0, Math.floor(t / BM)));
         const yb = you?.fin ? bin(you.T) : -1;
         const cnt = [0, 1, 2, 3, 4].map(r => {
@@ -8101,7 +8137,12 @@ var gStats = (() => {
         const MAX = Math.max(1, ...cnt[4]) * 1.06;
         const surf = css('--surface'), poly = (pts, fill, g) => el('polygon', { points: pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '), fill }, g);
         poly([pr(-0.1, 0, -0.15), pr(NB + 0.1, 0, -0.15), pr(NB + 0.1, 0, 1.45), pr(-0.1, 0, 1.45)], css('--st-floor'), svg);
-        for (let i = 0; i <= NB; i += 2) { const a = pr(i, 0, -0.15), b = pr(i, 0, 1.45); el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: css('--st-floor-line') }, svg); }
+        // A floor line at every group edge, with a tick sticking out the front.
+        for (let i = 0; i <= NB; i++) {
+            const a = pr(i, 0, -0.15), b = pr(i, 0, 1.45), c = pr(i, 0, -0.45);
+            el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: css('--st-floor-line') }, svg);
+            el('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1], stroke: css('--st-tick'), 'stroke-width': 1.5 }, svg);
+        }
         const sl = [];
         for (let r = 0; r < 5; r++) for (let i = 0; i < NB; i++) { const n = cnt[r][i]; if (n) sl.push({ r, i, n, z0: r * 0.28, zc: pr(i + 0.5, 0, r * 0.28 + 0.08)[2] }); }
         sl.sort((a, b) => b.zc - a.zc);
@@ -8123,11 +8164,12 @@ var gStats = (() => {
             el('path', { d: `M${x - 6},${y - 14}L${x + 6},${y - 14}L${x},${y - 4}Z`, fill: GREEN, stroke: surf, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, youTag);
             tx(youTag, x, y - 19, label, { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 13, stroke: surf, 'stroke-width': 3, 'paint-order': 'stroke' });
         }
-        for (let i = 0; i <= NB; i += 2) { const q = pr(i, 0, -0.15); skew(svg, q[0], q[1], i * BM, ct, st * sp, { 'text-anchor': 'middle', off: 13 }); }
-        const qm = pr(NB / 2, 0, -0.15);
-        skew(svg, qm[0], qm[1], 'Minutes to finish', ct, st * sp, { 'text-anchor': 'middle', off: 29, fill: css('--text') });
+        // Every tick numbered, each number right under its tick; the last one says "+".
+        for (let i = 0; i <= NB; i++) { const q = pr(i, 0, -0.45); skew(svg, q[0], q[1], i === NB ? `${i * BM}+` : i * BM, ct, st * sp, { 'text-anchor': 'middle', off: 12.5, 'font-size': 10.5 }); }
+        const qm = pr(NB / 2, 0, -0.45);
+        skew(svg, qm[0], qm[1], 'Minutes to finish', ct, st * sp, { 'text-anchor': 'middle', off: 28, fill: css('--text') });
 
-        // Pressing the key (wireKey) shows one number per 3-minute group, above the slab for
+        // Pressing the key (wireKey) shows one number per group, above the slab for
         // that key item, on top of everything. A halo and a soft shadow keep a number over a
         // short front slab readable against the taller slabs behind it.
         const fid = 'st-sh' + (++shadowId);
@@ -8423,7 +8465,7 @@ var gStats = (() => {
             ${sliderHtml('Include players who used up to this many hints')}
             <div class="stats-h">Finish times</div>
             <div class="stats-sub g-fin"></div>
-            ${svgTag('stats-svg g-slabs', 215, 'Finish times in 3-minute groups, five slabs each: no hints at the front through all players at the back; your slab is green')}
+            ${svgTag('stats-svg g-slabs', 220, 'Finish times in ten groups, five slabs each: no hints at the front through all players at the back; your slab is green')}
             ${slabLegend('You')}
             <div class="stats-h">Every player</div>
             ${svgTag('stats-svg g-dots', 220, 'A dot for every player: minutes across, words found up, coloured by hints used; you in green')}
@@ -8485,7 +8527,7 @@ var gStats = (() => {
             ${raceLegend('Today', 'Your average', 'Your past games')}
             ${sliderHtml('Include your games with up to this many hints')}
             <div class="stats-h">Your finish times</div>
-            ${svgTag('stats-svg y-slabs', 215, "Your finish times in 3-minute groups by hints used; today's slab is green")}
+            ${svgTag('stats-svg y-slabs', 220, "Your finish times in ten groups by hints used; today's slab is green")}
             ${slabLegend('Today')}
             <div class="stats-h">Achievements</div>
             <div class="stats-streaks"><div><b>📅 ${cur}</b><span>Current streak (days)</span></div><div><b>📅 ${longest}</b><span>Longest streak (days)</span></div>${fastE ? `<div><b>⏱️ ${formatShareTime(fastE.f)}</b><span>Fastest game<br>${fmtDate(fastD)}</span></div><div><b>🐢 ${formatShareTime(slowE.f)}</b><span>Longest game<br>${fmtDate(slowD)}</span></div>` : ''}</div>
