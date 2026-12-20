@@ -7726,7 +7726,7 @@ var gStats = (() => {
         { id: 'under5',   ic: '⚡', n: 'Under 5 min',   d: 'Found every word in under five minutes' },
         { id: 'linguist', ic: '📚', n: 'Linguist',      d: 'Found every Linguist Bonus word in a puzzle' },
         { id: 'clean',    ic: '🧹', n: 'Clean sweep',   d: 'Finished without a single invalid swipe' },
-        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: 'Found ten words within fifteen seconds' },
+        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: 'Found ten words within twenty seconds' },
         { id: 'early',    ic: '🌅', n: 'Early bird',    d: 'Finished a puzzle before 7 am' },
     ];
     const isMilestone = n => [5, 10, 15, 25, 50, 75, 100].includes(n) || (n > 100 && n % 50 === 0);
@@ -7747,8 +7747,8 @@ var gStats = (() => {
         .filter(e => e && validWords.has(e.word) && WORD_RE.test(e.word) && Number.isFinite(e.t))
         .sort((a, b) => a.t - b.t);
     // Hot hand: HOT_N words found within HOT_S seconds of clock (Tom, 2026-12-20: ten words
-    // in fifteen seconds; was five in thirty). Find times are whole clock seconds.
-    const HOT_N = 10, HOT_S = 15;
+    // in twenty seconds; was five in thirty). Find times are whole clock seconds.
+    const HOT_N = 10, HOT_S = 20;
     const UNDER_S = 300;   // Under 5 min
     const hotHand = ts => { for (let i = 0; i + HOT_N - 1 < ts.length; i++) if (ts[i + HOT_N - 1] - ts[i] <= HOT_S) return true; return false; };
 
