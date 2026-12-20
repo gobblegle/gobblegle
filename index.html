@@ -8478,8 +8478,8 @@ var gStats = (() => {
     // Anyone can add a result, so results that can't be real are left out of everyone's
     // graph: words that aren't in the puzzle (2 are let through, in case the puzzle was
     // touched up after someone played it), a pace no one can swipe at (10 words inside
-    // 5 seconds, or 10+ words at under a second each overall), or a finish that doesn't
-    // add up (before its own last word, or with most of the words missing).
+    // 2 seconds), or a finish that doesn't add up (before its own last word, or with
+    // most of the words missing).
     const wordsCache = {};
     function puzzleWords(t, date) {
         if (t === track() && date === currentBoardDate && !roomMode && validWords.size) return Promise.resolve(validWords);
@@ -8492,8 +8492,7 @@ var gStats = (() => {
         const w = r.w || {};
         if (words && Object.keys(w).filter(k => !words.has(k)).length > 2) return false;
         const secs = Object.values(w).filter(Number.isFinite).sort((a, b) => a - b);
-        for (let i = 9; i < secs.length; i++) if (secs[i] - secs[i - 9] < 5) return false;
-        if (secs.length >= 10 && secs[secs.length - 1] < secs.length) return false;
+        for (let i = 9; i < secs.length; i++) if (secs[i] - secs[i - 9] < 2) return false;
         if (Number.isFinite(r.f)) {
             if (secs.length && r.f < secs[secs.length - 1] - 1) return false;
             if (words && secs.length < words.size * 0.9) return false;
