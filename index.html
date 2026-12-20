@@ -1161,6 +1161,113 @@ let lobbyGameTimerInterval = null;     // ticker for the "game in progress" cloc
 let connectedListenerSet = false;      // .info/connected presence listener registered once
 const ROOM_START_COUNTDOWN_MS = 5000;  // shared lobby countdown before a game begins
 
+// ── Room safety (2026-12-20) ────────────────────────────────────────────────
+// Anyone who has a room's code can write anything into that room, so everything read
+// from a room is untrusted: names go on the page only as plain text, scores are forced
+// to numbers, and board letters and words must be capital letters. Without this, a
+// "name" could carry code that runs in every player's browser.
+function escHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, ch =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+const roomNum  = v => (typeof v === 'number' && Number.isFinite(v)) ? v : 0;
+const roomName = p => (typeof p?.name === 'string' && p.name) ? p.name : '?';
+const ROOM_ID_RE = /^[A-Z0-9]{4,8}$/;
+function roomWords(arr) {
+    if (!arr || typeof arr !== 'object') return [];
+    return (Array.isArray(arr) ? arr : Object.values(arr))
+        .filter(w => typeof w === 'string' && /^[A-Z]{1,30}$/.test(w));
+}
+// A room board with only what the game uses, each part checked. null = unusable.
+function cleanRoomBoard(b) {
+    if (!b || typeof b !== 'object') return null;
+    const { rows, cols } = b;
+    if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1 || rows > 8 || cols > 8) return null;
+    const cells = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => {
+        const v = b.cells?.[r]?.[c];
+        return (typeof v === 'string' && /^[A-Z]{1,3}$/.test(v)) ? v : null;
+    }));
+    const out = { rows, cols, cells }, w = roomWords(b.words), bo = roomWords(b.bonusWords);
+    if (w.length)  out.words = w;
+    if (bo.length) out.bonusWords = bo;
+    return out;
+}
+
+// ── Sign-in shared by Versus and the stats record ──────────────────────────
+// The database only lets signed-in browsers into rooms. Reuse whoever is signed in on
+// this device (the editor's account included), otherwise sign in without a name.
+// Resolves the user, or null if sign-in isn't possible (offline, no Firebase).
+let _fbUserP = null;
+function fbUser() {
+    if (!db) return Promise.resolve(null);
+    if (!window.firebase?.auth) {
+        // firebase-auth loads deferred: wait for it once, then try again.
+        if (document.readyState === 'loading')
+            return new Promise(res => document.addEventListener('DOMContentLoaded', () => res(fbUser()), { once: true }));
+        return Promise.resolve(null);
+    }
+    let a;
+    try { a = firebase.auth(); } catch { return Promise.resolve(null); }
+    if (a.currentUser) return Promise.resolve(a.currentUser);
+    if (_fbUserP) return _fbUserP;
+    _fbUserP = new Promise(resolve => {
+        let tried = false, stop = () => {};
+        const done = u => { stop(); resolve(u); };
+        stop = a.onAuthStateChanged(u => {
+            if (u) { done(u); return; }
+            if (tried) return;
+            tried = true;
+            a.signInAnonymously().catch(e => { console.warn('Sign-in failed', e?.code || e); done(null); });
+        });
+        setTimeout(() => done(a.currentUser || null), 15000);   // never hang the caller
+    }).then(u => { _fbUserP = null; return u; });
+    return _fbUserP;
+}
+
+// ── Empty rooms are deleted (Tom 2026-12-20) ───────────────────────────────
+// Every open copy of the game that's in a room stamps the room's activeAt (database
+// clock) once a minute. A room whose stamp is 5 minutes old has nobody in it, and is
+// deleted. There's no server to do that, so every open copy of the game looks for such
+// rooms on load and once a minute after. The database rules allow listing only those
+// rooms and deleting only those rooms.
+const ROOM_EMPTY_MS     = 5 * 60000;
+const ROOM_HEARTBEAT_MS = 60000;
+let roomHeartbeatTimer = null;
+function roomHeartbeat() {
+    // Only into a room that's still there: a stamp alone would bring a deleted room back.
+    if (!roomRef || !lastRoomData?.state) return;
+    roomRef.child('activeAt').set(firebase.database.ServerValue.TIMESTAMP).catch(() => {});
+}
+function startRoomHeartbeat() {
+    stopRoomHeartbeat();
+    roomHeartbeatTimer = setInterval(roomHeartbeat, ROOM_HEARTBEAT_MS);
+}
+function stopRoomHeartbeat() {
+    if (roomHeartbeatTimer) { clearInterval(roomHeartbeatTimer); roomHeartbeatTimer = null; }
+}
+let roomSweepBusy = false;
+async function sweepEmptyRooms() {
+    if (!db || roomSweepBusy || document.hidden) return;
+    roomSweepBusy = true;
+    try {
+        if (!await fbUser()) return;
+        let off = 0;
+        try { off = (await db.ref('.info/serverTimeOffset').once('value')).val() || 0; } catch {}
+        // 15 s of slack so this phone's clock can't ask a moment too early.
+        const cutoff = Date.now() + off - ROOM_EMPTY_MS - 15000;
+        const snap = await db.ref('rooms').orderByChild('activeAt').endAt(cutoff).limitToFirst(50).once('value');
+        const gone = [];
+        snap.forEach(ch => {
+            const r = ch.val() || {};
+            if (typeof r.activeAt === 'number') { if (r.activeAt <= cutoff) gone.push(ch.key); }
+            // A room from before rooms were stamped: leave a game that might still be
+            // going (made in the last hour) alone.
+            else if (!(typeof r.created === 'number' && r.created > Date.now() - 3600000)) gone.push(ch.key);
+        });
+        await Promise.all(gone.map(id => db.ref(`rooms/${id}`).remove().catch(() => {})));
+    } catch {} finally { roomSweepBusy = false; }
+}
+
 // ── Shared clock ───────────────────────────────────────────────────────────
 // Every cross-device timestamp (countdownStartAt, startedAt, joined) is stamped by ONE
 // device and then compared against Date.now() on EVERY OTHER device. Phone clocks drift
@@ -2585,6 +2692,9 @@ async function setGameMode(newMode) {
 window.addEventListener('DOMContentLoaded', async () => {
     setupPointerListeners();
     syncDarkModeToggle();
+    // Delete Versus rooms that have been empty for 5 minutes (see sweepEmptyRooms).
+    setTimeout(sweepEmptyRooms, 4000);
+    setInterval(sweepEmptyRooms, ROOM_HEARTBEAT_MS);
 
     const rid = new URLSearchParams(location.search).get('room');
 
@@ -2883,7 +2993,7 @@ function renderBoard() {
             const cell   = document.createElement('div');
             if (letter) {
                 cell.className = 'grid-cell';
-                cell.innerHTML = `<span class="tile-letter">${letter}</span><span class="tile-hint-start"></span><span class="tile-hint-usage"></span>`;
+                cell.innerHTML = `<span class="tile-letter">${escHtml(letter)}</span><span class="tile-hint-start"></span><span class="tile-hint-usage"></span>`;
                 cell.dataset.r = r; cell.dataset.c = c;
                 cellElements[r][c] = cell;
             } else {
@@ -4245,6 +4355,7 @@ function resetTimer() {
 }
 document.addEventListener('visibilitychange', () => {
     if (roomMode) {
+        if (!document.hidden) roomHeartbeat();   // back: the room isn't empty (a frozen phone can miss stamps)
         // While I'm actively playing a round the room overlay is hidden — don't touch
         // my presence (the competitive clock keeps running and I'm still "in" the game).
         const inGame = !document.getElementById('room-overlay').classList.contains('visible');
@@ -5064,6 +5175,7 @@ function showJoinInput() {
 async function joinRoomByCode() {
     const code = document.getElementById('join-code-input').value.trim().toUpperCase();
     if (!code) return;
+    if (!ROOM_ID_RE.test(code)) { alert('Room not found.'); return; }
     if (!db) {
         alert('Rooms need Firebase.\n\nCreate a free project at firebase.google.com, enable Realtime Database, then paste the config into index.html where it says REPLACE_ME.');
         return;
@@ -5078,15 +5190,29 @@ async function createRoom() {
         alert('Rooms need Firebase.\n\nCreate a free project at firebase.google.com, enable Realtime Database, then paste the config into index.html where it says REPLACE_ME.');
         return;
     }
+    const noRoom = () => { roomRef = null; roomId = null; alert("Couldn't start a room. Check your connection and try again."); };
+    if (!await fbUser()) { noRoom(); return; }   // rooms are for signed-in browsers only
     playerId  = getPlayerId();
     roomId    = generateRoomId();
     roomRef   = db.ref(`rooms/${roomId}`);
-    await roomRef.set({ created: Date.now(), state: 'lobby', settings: { rows: 3, cols: 3, minutes: 5 }, currentRound: -1 });
+    try {
+        // activeAt: the database's clock, restamped once a minute while anyone has the
+        // room open. Five minutes without a stamp = an empty room, which is deleted.
+        await roomRef.set({ created: Date.now(), activeAt: firebase.database.ServerValue.TIMESTAMP,
+                            state: 'lobby', settings: { rows: 3, cols: 3, minutes: 5 }, currentRound: -1 });
+    } catch { noRoom(); return; }
     history.pushState({}, '', `?room=${roomId}`);
     await initRoomMode(roomId);
 }
 
 async function initRoomMode(rid) {
+    rid = String(rid || '').trim().toUpperCase();
+    if (!ROOM_ID_RE.test(rid)) {   // not a room code (and not safe to use as a database path)
+        alert('Room not found.');
+        updateUrlParams({ room: null });
+        location.reload();
+        return;
+    }
     saveProgress(); // snapshot solo state before room board overwrites boardCells
     pauseTimer();   // stop auto-save interval so it can't write under the wrong hash
     await loadGameWordSelections(); // needed by host for filtered board generation
@@ -5108,13 +5234,19 @@ async function initRoomMode(rid) {
     } catch {}
     db.ref('.info/serverTimeOffset').on('value', s => { serverTimeOffset = s.val() || 0; });
 
-    const snap = await roomRef.once('value');
-    if (!snap.exists()) {
-        alert('Room not found.');
+    // Rooms are only open to signed-in browsers (the database rules).
+    let snap = null;
+    if (await fbUser()) { try { snap = await roomRef.once('value'); } catch {} }
+    if (!snap || !snap.val()?.state) {
+        alert(snap ? 'Room not found.' : "Couldn't open the room. Check your connection and try again.");
         updateUrlParams({ room: null });   // reload lands on solo, keeping ?wattle if set
         location.reload();
         return;
     }
+    // Someone's here: stamp the room now (before anything else is written; the rules
+    // want every room to carry a stamp), then once a minute while it's open.
+    try { await roomRef.child('activeAt').set(firebase.database.ServerValue.TIMESTAMP); } catch {}
+    startRoomHeartbeat();
 
     document.getElementById('game-container').style.display = 'none';
     document.getElementById('start-room-btn').style.display = 'none';
@@ -5162,7 +5294,10 @@ function setupPresence() {
 }
 
 function handleRoomUpdate(data) {
-    if (!data) { alert('This room has been closed.'); leaveRoom(); return; }
+    // Gone (deleted after 5 empty minutes) or not a real room any more.
+    if (!data || !data.state) { lastRoomData = null; alert('This room has been closed.'); leaveRoom(); return; }
+    // Only a checked copy of the board is used (letters and words must be capitals).
+    if (data.board) data.board = cleanRoomBoard(data.board);
     lastRoomData = data;
     // Drop a STALE snapshot that regresses below the round we've already locally
     // entered. Firebase can deliver an in-flight server echo of the pre-start 'lobby'
@@ -5535,10 +5670,11 @@ function renderLobby(data) {
             const el = document.createElement('div');
             el.className = 'player-item' + (pid===playerId?' me':'') + (st.idle?' idle':'');
             const hostTag = pid===hostId ? ' <span style="font-size:.75rem;color:var(--text-muted);font-weight:400">(host)</span>' : '';
-            const pts = p.gamePoints || 0;
+            const pts = roomNum(p.gamePoints);
             const scoreTag = `<span style="font-size:.78rem;color:var(--text-muted);margin-left:4px">${pts} pt${pts!==1?'s':''}</span>`;
             const dotColor = st.idle ? ' style="background:var(--text-muted)"' : '';
-            el.innerHTML = `<span class="player-dot"${dotColor}></span>${p.name||'?'}${hostTag}${scoreTag}<span class="ready-badge ${st.cls}">${st.label}</span>`;
+            // The name is plain text only (escHtml): it's typed by another player.
+            el.innerHTML = `<span class="player-dot"${dotColor}></span>${escHtml(roomName(p))}${hostTag}${scoreTag}<span class="ready-badge ${st.cls}">${st.label}</span>`;
             pl.appendChild(el);
         });
     }
@@ -5948,17 +6084,18 @@ function renderScoreboard(data) {
         bonusWords.clear();
         if (data.board?.bonusWords?.length) for (const w of data.board.bonusWords) bonusWords.add(w);
         const mine = players[playerId]?.rounds?.[round];
-        roomFoundWords  = new Set(mine?.words || []);
-        foundBonusWords = new Set(mine?.bonusWords || []);
+        roomFoundWords  = new Set(roomWords(mine?.words));
+        foundBonusWords = new Set(roomWords(mine?.bonusWords));
     }
     const pointsDone = (data[`pointsRound${round}`] || '').toString().startsWith('done:');
-    const entries = Object.entries(players).map(([pid,p]) => ({
+    // Other players' records are untrusted: plain-text names, numbers, capital words.
+    const entries = Object.entries(players).filter(([, p]) => p && typeof p === 'object').map(([pid,p]) => ({
         pid,
-        name:       p.name || '?',
-        gamePoints: p.gamePoints || 0,
-        roundScore: p.rounds?.[round]?.score ?? null,
-        roundWords: p.rounds?.[round]?.words || [],
-        roundBonus: p.rounds?.[round]?.bonusWords || []
+        name:       roomName(p),
+        gamePoints: roomNum(p.gamePoints),
+        roundScore: typeof p.rounds?.[round]?.score === 'number' ? roomNum(p.rounds[round].score) : null,
+        roundWords: roomWords(p.rounds?.[round]?.words),
+        roundBonus: roomWords(p.rounds?.[round]?.bonusWords)
     })).sort((a,b) =>
         (a.roundScore===null)-(b.roundScore===null)   // players with no score yet ('…') sink to the bottom
         || (b.roundScore||0)-(a.roundScore||0)        // then THIS round's score, highest first
@@ -5983,7 +6120,7 @@ function renderScoreboard(data) {
         const gameLeader = pointsDone && topPoints > 0 && e.gamePoints === topPoints;
         const row=document.createElement('div');
         row.className='score-row'+(wonRound?' gold':'');
-        row.innerHTML=`<span class="score-name">${e.name}${gameLeader?' <span class="score-crown" title="Game leader">👑</span>':''}</span>
+        row.innerHTML=`<span class="score-name">${escHtml(e.name)}${gameLeader?' <span class="score-crown" title="Game leader">👑</span>':''}</span>
             <span class="score-gp">${e.gamePoints} pt${e.gamePoints!==1?'s':''}</span>
             <span class="score-rnd">${e.roundScore!==null?'+'+e.roundScore:'…'}</span>`;
         row.onclick = () => openPlayerModal(e.name, e.roundWords, e.roundBonus);
@@ -6123,12 +6260,14 @@ async function backToLobby() {
 }
 
 async function leaveRoom() {
+    stopRoomHeartbeat();
     if (roomRef) {
         try {
             roomRef.child(`players/${playerId}/online`).onDisconnect().cancel();
             // `left` distinguishes a deliberate exit from a transient "away" — a left
             // player drops out of the roster instead of lingering as "Away".
-            await roomRef.child(`players/${playerId}`).update({ online: false, ready: false, left: true });
+            // (Not into a room that's already gone: that would leave a scrap of it behind.)
+            if (lastRoomData) await roomRef.child(`players/${playerId}`).update({ online: false, ready: false, left: true });
         } catch {}
         roomRef.off(); roomRef=null;
     }
@@ -7771,7 +7910,7 @@ var gStats = (() => {
                 // Never replace someone's sign-in with a nameless one.
                 if (u) { uid = u.uid; syncSoon(); return; }
                 uid = null;
-                a.signInAnonymously().catch(e => console.warn('Stats: sign-in failed', e?.code || e));
+                fbUser();   // the page's one shared sign-in (Versus uses it too)
             });
         } catch (e) { console.warn('Stats: sign-in unavailable', e); }
     }

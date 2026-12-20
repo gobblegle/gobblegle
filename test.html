@@ -2545,6 +2545,9 @@ async function joinRoomByCode() {
     await initRoomMode(code);
 }
 
+// Names come from other players: plain text only.
+function escHtml(v) { return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]); }
+
 async function createRoom() {
     if (!db) {
         alert('Rooms need Firebase.\n\nCreate a free project at firebase.google.com, enable Realtime Database, then paste the config into index.html where it says REPLACE_ME.');
@@ -2691,7 +2694,7 @@ function renderLobby(data) {
             const pts = p.gamePoints || 0;
             const scoreTag = `<span style="font-size:.78rem;color:var(--text-muted);margin-left:4px">${pts} pt${pts!==1?'s':''}</span>`;
             const badge = `<span class="ready-badge ${p.ready?'yes':'no'}">${p.ready?'Ready':'Waiting'}</span>`;
-            el.innerHTML=`<span class="player-dot"></span>${p.name||'?'}${hostTag}${scoreTag}${badge}`;
+            el.innerHTML=`<span class="player-dot"></span>${escHtml(p.name||'?')}${hostTag}${scoreTag}${badge}`;
             pl.appendChild(el);
         });
     }
@@ -2984,7 +2987,7 @@ function renderScoreboard(data) {
         const row=document.createElement('div');
         // Gold every co-leader (tied for most points), not just the first row.
         row.className='score-row'+(pointsDone && e.gamePoints>0 && e.gamePoints===topPoints?' gold':'');
-        row.innerHTML=`<span class="score-name">${e.name}</span>
+        row.innerHTML=`<span class="score-name">${escHtml(e.name)}</span>
             <span class="score-gp">${e.gamePoints} pt${e.gamePoints!==1?'s':''}</span>
             <span class="score-rnd">${e.roundScore!==null?'+'+e.roundScore:'…'}</span>`;
         row.onclick = () => openPlayerModal(e.name, e.roundWords);

@@ -1376,6 +1376,7 @@ try { firebase.initializeApp(firebaseConfig); startAppCheck(); db = firebase.dat
 // Loads the editor's data (word lists, calendar, today's board). Runs ONCE,
 // only after an approved account has signed in — see the sign-in gate below.
 async function edStartEditor() {
+    _edFixOpenAt();   // in the background: hide every saved puzzle until its day
     try { await _edOpenFirstBoard(); }
     finally { _edMarkClean(); }   // whatever opens first counts as the unchanged board
 }
@@ -1803,6 +1804,32 @@ function _puzzleToday() {
     if (hour < 5) nyMidnight.setUTCDate(nyMidnight.getUTCDate() - 1); // before 5 AM ET → previous day
     return nyMidnight.toISOString().slice(0, 10);
 }
+// When players may first read a date's puzzle (Tom 2026-12-20: future puzzles stay
+// hidden). The database rules refuse a puzzle before its openAt, so every save writes
+// it. 08:00 UTC = 3 AM New York time in winter, 4 AM in summer: an hour or two before
+// the 5 AM switch, so a phone whose clock runs a little fast still gets its puzzle.
+function _edOpenAt(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return Date.UTC(y, m - 1, d, 8);
+}
+// Puzzles saved before openAt existed (or by an older copy of this page) get it
+// filled in, once per sign-in. Until a puzzle has one, players can still read it.
+async function _edFixOpenAt() {
+    if (!db) return;
+    for (const boards of ['dailyBoards', 'dailyMiniBoards']) {
+        try {
+            const all = (await db.ref(boards).once('value')).val() || {};
+            const upd = {};
+            for (const [date, b] of Object.entries(all)) {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !b || typeof b !== 'object' || !b.rows) continue;
+                const want = _edOpenAt(date);
+                if (b.openAt !== want) upd[`${boards}/${date}/openAt`] = want;
+            }
+            const n = Object.keys(upd).length;
+            if (n) { await db.ref().update(upd); console.log(`Puzzle lock: openAt set on ${n} ${boards}`); }
+        } catch (e) { console.warn('Puzzle lock: openAt not set', e?.code || e); }
+    }
+}
 let edSelectedDate  = _puzzleToday();
 let edCalendarYear  = +edSelectedDate.slice(0, 4);
 let edCalendarMonth = +edSelectedDate.slice(5, 7) - 1; // show the month that contains "today"
@@ -2111,6 +2138,7 @@ async function saveBoard() {
         // again for this track. Saving over a date replaces (frees) its old one.
         const seedWord = _bbSeedForSave(cells);
         if (seedWord) payload.seedWord = seedWord;
+        payload.openAt = _edOpenAt(edSelectedDate);   // players can't read it before its day
         _vwOutdated();   // Validate All's copy of this board is about to be out of date
         await db.ref(`${EBOARDS()}/${edSelectedDate}`).set(payload);
         _vwOutdated();   // …and again, in case it was read while this was saving
@@ -5988,6 +6016,7 @@ async function btPush() {
         const paths = _btPaths(bt.track), updates = {};
         okItems.forEach((it, i) => {
             const p = _btPayload(it), d = targets[i];
+            p.openAt = _edOpenAt(d);   // players can't read it before its day
             updates[`${paths.boards}/${d}`] = p;
             updates[`${paths.dates}/${d}`] = true;
             if (d === today) updates[paths.config] = p;   // today's board is mirrored live
@@ -6628,6 +6657,7 @@ async function fpSave() {
         const upd = {}, payloads = new Map();
         for (const it of okItems) {
             const p = _fpPayload(it), paths = _btPaths(it.track);
+            p.openAt = _edOpenAt(it.date);   // players can't read it before its day
             payloads.set(it, p);
             upd[`${paths.boards}/${it.date}`] = p;
             upd[`${paths.dates}/${it.date}`] = true;
