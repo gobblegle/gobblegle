@@ -1074,14 +1074,15 @@ function startAppCheck() {
 }
 
 // ── State ──────────────────────────────────────────────────────────────────
-// v6 = the combined "in all three" dictionary (2of12inf ∩ NWL2023 ∩ Google Books
-// top 500k; see googlebooks/README.txt). v5 used Google Books top 333k (Tom
-// 2026-12-15: BASTES was missing), v4 Google's web top 333k.
+// v7 = the combined "in both" dictionary (2of12inf ∩ Google Books top 500k; see
+// googlebooks/README.txt). NWL2023 was dropped 2026-12-20 (Tom: NASPA list
+// needs a license). v6 also required NWL2023, v5 used Google Books top 333k
+// (Tom 2026-12-15: BASTES was missing), v4 Google's web top 333k.
 // Bumping the key makes every browser fetch the new list instead of its cached
-// old one; the stale v3–v5 copies are deleted below to free storage.
-const DICT_CACHE_KEY = 'G2_dict_v6';
-const DICT_FILE = './in_all_three_books500k.txt';
-try { ['G2_dict_v3', 'G2_dict_v4', 'G2_dict_v5'].forEach(k => localStorage.removeItem(k)); } catch {}
+// old one; the stale v3–v6 copies are deleted below to free storage.
+const DICT_CACHE_KEY = 'G2_dict_v7';
+const DICT_FILE = './in_both_books500k.txt';
+try { ['G2_dict_v3', 'G2_dict_v4', 'G2_dict_v5', 'G2_dict_v6'].forEach(k => localStorage.removeItem(k)); } catch {}
 const DAILY_CFG_CACHE_KEY = 'G2_dailycfg_v1'; // last good daily board, for offline "continue"
 const MINI_CFG_CACHE_KEY  = 'G2_minicfg_v1';  // last good mini board, for offline "continue"
 const FB_TIMEOUT_MS = 5000;                    // max wait for a Firebase board read

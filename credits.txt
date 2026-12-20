@@ -1,9 +1,16 @@
 GOBBLEGLE CREDITS
 =================
 
+SPECIAL THANKS
+--------------
+Special thanks to Dave Watson, Amanda Kurowski, Kristin Kurowski, and
+Matt Kurowski for their help in testing and providing feedback for the
+development of the game.
+
+
 THE WORD LIST
 -------------
-A word counts in Gobblegle when it is in all three of these lists.
+A word counts in Gobblegle when it is in both of these lists.
 
 1. 2of12inf, from the 12dicts word lists by Alan Beale
    http://wordlist.aspell.net/12dicts/
@@ -13,18 +20,14 @@ A word counts in Gobblegle when it is in all three of these lists.
    notice also applies. That notice is copied word for word at the end of
    this file.
 
-2. NWL2023, the NASPA Word List 2023
-   Copyright NASPA. All rights reserved.
-   https://scrabbleplayers.org/w/NWL2023
-
-3. The 500,000 most used English words in Google Books, from
+2. The 500,000 most used English words in Google Books, from
    "top-english-wordlists" by david47k
    https://github.com/david47k/top-english-wordlists
    Made from the Google Books Ngram English data set (version 20120701,
    years 1950 to 2012). Licensed under the Creative Commons Attribution 3.0
    Unported License: https://creativecommons.org/licenses/by/3.0/
    Changes: Gobblegle uses only the words of
-   top_english_words_lower_500000.txt that are also in the other two lists.
+   top_english_words_lower_500000.txt that are also in 2of12inf.
 
 
 WORD FAMILIES (BOARD EDITOR)
