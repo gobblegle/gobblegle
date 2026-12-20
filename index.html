@@ -8521,7 +8521,13 @@ var gStats = (() => {
         let cur = 0, at = dayNum(getPuzzleDate());
         if (!days.has(getPuzzleDate())) at--;
         while (nums.includes(at)) { cur++; at--; }
-        const achCounts = ACH.map(a => [a, entries.filter(([, e]) => (e.a || []).includes(a.id)).length]).filter(([, n]) => n > 0);
+        // Hot hand is recounted from every game's saved find times under the rule as it is
+        // now, so the count always matches its description (Tom, 2026-12-20: it sat at an
+        // old-rule count). The other badges come from what was saved when they were earned.
+        const has = (e, id) => id === 'hothand'
+            ? Array.isArray(e.r) && hotHand(e.r.filter(Number.isFinite).sort((a, b) => a - b))
+            : (e.a || []).includes(id);
+        const achCounts = ACH.map(a => [a, entries.filter(([, e]) => has(e, a.id)).length]).filter(([, n]) => n > 0);
         const top = topMilestone(finished.length);
         const byTime = finished.slice().sort((a, b) => a[1].f - b[1].f);
         const [fastD, fastE] = byTime[0] || [], [slowD, slowE] = byTime[byTime.length - 1] || [];
