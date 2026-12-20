@@ -524,8 +524,8 @@
         .stats-body.in-r { animation: stIn 0.2s ease-out; --st-from: 28px; }
         @keyframes stIn { from { transform: translateX(var(--st-from)); opacity: 0.3; } to { transform: none; opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .stats-body.in-l, .stats-body.in-r { animation: none; } }
-        /* Under the first chart's title on both tabs (Tom, 2026-12-19: not sticky) */
-        .stats-slider { margin: 2px 0 8px; padding: 0 4px; }
+        /* Under the first chart's key on both tabs (Tom, 2026-12-20; not sticky) */
+        .stats-slider { margin: 10px 0 4px; padding: 0 4px; }
         .stats-slider-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); }
         .stats-slider-top b { color: var(--text); font-weight: 600; }
         .stats-slider input { width: 100%; accent-color: var(--primary); margin: 6px 0 0; }
@@ -534,8 +534,16 @@
         .stats-headline { text-align: center; font-size: 20px; font-weight: 700; margin: 4px 0 10px; }
         .stats-h { font-weight: 700; text-align: center; margin: 14px 0 4px; }
         .stats-h:first-child { margin-top: 4px; }
-        /* The runs charts sit on white in both themes, like the share graph */
+        /* The runs charts sit on white like the share graph; dark brown in dark mode (Tom, 2026-12-20) */
         .stats-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 4px 4px 0; }
+        body.dark .stats-card { background: var(--st-panel); }
+        /* Finish-times key: press and slide along it to see each group's number (Tom, 2026-12-20).
+           It never scrolls the pop-up or switches tabs, and a long press never selects text. */
+        .stats-leg.press { gap: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+        .stats-leg.press span { padding: 6px; border-radius: 8px; }
+        .stats-leg.press span.on { background: var(--st-tile); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+        .st-nums, .st-you { pointer-events: none; }
+        .st-num { transition: transform .15s ease-out; }
         .stats-card svg, .stats-svg { width: 100%; height: auto; display: block; overflow: visible; }
         .stats-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--text-muted); margin-top: 6px; }
         .stats-leg span { display: flex; align-items: center; gap: 4px; }
@@ -554,6 +562,18 @@
             background: var(--st-tile); border: 1px solid var(--primary); font-size: 20px;
         }
         .stats-ach small { display: block; color: var(--text-muted); font-size: 11px; }
+        /* Hold an achievement to see what it's for (Tom, 2026-12-20): a bubble a little above
+           it, on top of everything; it fades out over 0.25 s when you let go. */
+        .stats-ach > div { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+        .ach-tip {
+            position: fixed; z-index: 321; pointer-events: none; display: none; opacity: 0;
+            background: var(--text); color: var(--surface); font-size: 12.5px; line-height: 1.35; text-align: center;
+            padding: 7px 10px; border-radius: 8px; max-width: 200px; box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+        }
+        .ach-tip::after {
+            content: ''; position: absolute; top: 100%; left: var(--ax, 50%); transform: translateX(-50%);
+            border: 6px solid transparent; border-top-color: var(--text);
+        }
         .stats-miles { display: flex; gap: 8px; justify-content: center; align-items: center; color: var(--text-muted); font-size: 12px; }
         .stats-miles b { padding: 5px 14px; border-radius: 16px; font-size: 15px; background: var(--primary); color: #fff; }
         .stats-foot { padding: 10px 14px 12px; text-align: center; border-top: 1px solid var(--border); flex-shrink: 0; }
@@ -7675,15 +7695,16 @@ var gStats = (() => {
     const GREEN = '#4fae5a', GREEN_D = '#2f7a3a', AVG = '#b8461a', HEAT = '#e0784a';
     const ROWC = ['#e0784a', '#d68b5e', '#cc9c74', '#c3aa8b', '#bdb4a2'];
     const ROWN = ['No hints', '0–1 hints', '0–2 hints', '0–3 hints', 'All'];
+    // d: shown in the pop-up while you hold an achievement (Tom, 2026-12-20: all about the same length)
     const ACH = [
-        { id: 'first',    ic: '📏', n: 'Longest first', d: 'Your first word was the longest one' },
-        { id: 'handsoff', ic: '🙌', n: 'Hands off',     d: 'Finished without turning the board' },
-        { id: 'nohints',  ic: '🧠', n: 'No hints',      d: 'Finished without a hint' },
-        { id: 'under5',   ic: '⚡', n: 'Under 5 min',   d: 'Finished in under 5 minutes' },
-        { id: 'linguist', ic: '📚', n: 'Linguist',      d: 'Found every Linguist Bonus word' },
-        { id: 'clean',    ic: '🧹', n: 'Clean sweep',   d: 'Every swipe was a real word' },
-        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: '5 words in 30 seconds' },
-        { id: 'early',    ic: '🌅', n: 'Early bird',    d: 'Finished before 7 am' },
+        { id: 'first',    ic: '📏', n: 'Longest first', d: 'Your first word was the longest on the board' },
+        { id: 'handsoff', ic: '🙌', n: 'Hands off',     d: 'Finished without ever rotating the board' },
+        { id: 'nohints',  ic: '🧠', n: 'No hints',      d: 'Finished the puzzle without a single hint' },
+        { id: 'under5',   ic: '⚡', n: 'Under 5 min',   d: 'Found every word in under five minutes' },
+        { id: 'linguist', ic: '📚', n: 'Linguist',      d: 'Found every Linguist Bonus word in a puzzle' },
+        { id: 'clean',    ic: '🧹', n: 'Clean sweep',   d: 'Finished without a single invalid swipe' },
+        { id: 'hothand',  ic: '🔥', n: 'Hot hand',      d: 'Found five words within thirty seconds' },
+        { id: 'early',    ic: '🌅', n: 'Early bird',    d: 'Finished a puzzle before 7 am' },
     ];
     const isMilestone = n => [5, 10, 15, 25, 50, 75, 100].includes(n) || (n > 100 && n % 50 === 0);
     const topMilestone = n => { let top = 0; for (const m of [5, 10, 15, 25, 50, 75, 100]) if (n >= m) top = m; if (n >= 150) top = Math.floor(n / 50) * 50; return top; };
@@ -7996,26 +8017,33 @@ var gStats = (() => {
         return g;
     }
     const gridMax = g => { let m = 0; for (const col of g) for (const n of col) if (n > m) m = n; return m; };
+    // Runs-chart colours. Light: on white, like the share graph. Dark (Tom, 2026-12-20): dark
+    // brown box, lighter orange numbers, brighter heat and green, and Tom's gold average line.
+    const RACE_LIGHT = { bg: '#fff', heat: HEAT, op: f => Math.sqrt(f) * 0.85, ink: '#b5531f', grid: '#efe2d6', axis: '#d8c3b2',
+        avg: AVG, line: GREEN_D, dot: GREEN, youText: GREEN_D, key: GREEN, more: 'darker' };
+    const RACE_DARK = { bg: '#332923', heat: '#f28a52', op: f => Math.pow(f, 0.65) * 0.95, ink: '#e8935f', grid: '#40342c', axis: '#5a4a3f',
+        avg: '#b49d1d', line: '#5cc46a', dot: '#5cc46a', youText: '#7ad487', key: '#5cc46a', more: 'brighter' };
+    const racePal = () => document.body.classList.contains('dark') ? RACE_DARK : RACE_LIGHT;
     function race(svg, pl, o) {
         svg.innerHTML = '';
+        const P = racePal();
         const L = 26, T = 8, W = 266, H = 190, N = Math.max(1, o.N), XM = o.xs.max, C = 60, cw = XM / C;
         const X = m => L + Math.min(Math.max(m, 0), XM) / XM * W, Y = w => T + H - Math.min(w, N) / N * H;
-        const ink = '#b5531f';
         for (let w = 0; w <= N; w += yStep(N)) {
-            el('line', { x1: L, x2: L + W, y1: Y(w), y2: Y(w), stroke: '#efe2d6' }, svg);
-            tx(svg, L - 5, Y(w) + 4, w, { 'text-anchor': 'end', fill: ink });
+            el('line', { x1: L, x2: L + W, y1: Y(w), y2: Y(w), stroke: P.grid }, svg);
+            tx(svg, L - 5, Y(w) + 4, w, { 'text-anchor': 'end', fill: P.ink });
         }
         const g = heatGrid(pl, N, XM, C);
         for (let c = 0; c < C; c++) for (let w = 0; w <= N; w++) {
             const n = g[c][w];
             if (!n) continue;
-            el('rect', { x: X(c * cw), y: Y(w + 0.5), width: X(cw) - X(0) + 0.3, height: Y(0) - Y(1) + 0.3, fill: HEAT,
-                'fill-opacity': (Math.sqrt(n / o.max) * 0.85).toFixed(3),
+            el('rect', { x: X(c * cw), y: Y(w + 0.5), width: X(cw) - X(0) + 0.3, height: Y(0) - Y(1) + 0.3, fill: P.heat,
+                'fill-opacity': P.op(n / o.max).toFixed(3),
                 'data-tip': `${o.who(n)} had ${plural(w, 'word', 'words')} at ${fmtM((c + 0.5) * cw)}` }, svg);
         }
-        el('line', { x1: L, x2: L + W, y1: Y(0), y2: Y(0), stroke: '#d8c3b2' }, svg);
-        for (let m = 0; m <= XM + 1e-9; m += o.xs.step) tx(svg, X(m), T + H + 14, m, { 'text-anchor': 'middle', fill: ink });
-        tx(svg, L + W / 2, T + H + 28, 'Time (min)', { 'text-anchor': 'middle', fill: ink });
+        el('line', { x1: L, x2: L + W, y1: Y(0), y2: Y(0), stroke: P.axis }, svg);
+        for (let m = 0; m <= XM + 1e-9; m += o.xs.step) tx(svg, X(m), T + H + 14, m, { 'text-anchor': 'middle', fill: P.ink });
+        tx(svg, L + W / 2, T + H + 28, 'Time (min)', { 'text-anchor': 'middle', fill: P.ink });
         const step = (ts, endT) => {
             let d = `M${X(0)},${Y(0)}`;
             ts.forEach((t, i) => { d += `L${X(t)},${Y(i)}L${X(t)},${Y(i + 1)}`; });
@@ -8032,14 +8060,20 @@ var gStats = (() => {
             prev = Math.max(prev, v[Math.floor(v.length / 2)]);
             avg.push(prev);
         }
-        if (avg.length) el('path', { d: step(avg), fill: 'none', stroke: AVG, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+        if (avg.length) el('path', { d: step(avg), fill: 'none', stroke: P.avg, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
         const you = o.you;
-        if (you && you.ts.length) {
-            el('path', { d: step(you.ts, you.T), fill: 'none', stroke: GREEN_D, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
-            const cx = X(you.T), cy = Y(you.ts.length);
-            el('circle', { cx, cy, r: 4, fill: GREEN, stroke: '#fff', 'stroke-width': 2, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
-            if (you.fin) tx(svg, cx + (cx > L + W - 44 ? -40 : 6), cy + (cy < T + 14 ? 14 : 4), fmtM(you.T), { fill: GREEN_D, 'font-weight': 600 });
-        }
+        if (!you || !you.ts.length) return;
+        // Your finish time sits on the time axis, on a small green arrow like the share
+        // graph's hint arrows, with a faint dashed line up to your dot (Tom, 2026-12-20).
+        const cx = X(you.T), cy = Y(you.ts.length), y0 = Y(0), ah = 5, aw = 3;
+        if (you.fin && cy + 6 < y0 - ah - 16)
+            el('line', { x1: cx, x2: cx, y1: y0 - ah - 16, y2: cy + 6, stroke: P.dot, 'stroke-opacity': 0.55, 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
+        el('path', { d: step(you.ts, you.T), fill: 'none', stroke: P.line, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+        el('circle', { cx, cy, r: 4, fill: P.dot, stroke: P.bg, 'stroke-width': 2, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
+        if (!you.fin) return;
+        el('path', { d: `M${cx},${y0 - ah}L${cx - aw},${y0}L${cx + aw},${y0}Z`, fill: P.dot }, svg);
+        tx(svg, Math.min(Math.max(cx, L + 14), L + W - 14), y0 - ah - 4, fmtM(you.T), { 'text-anchor': 'middle', fill: P.youText, 'font-weight': 700, 'font-size': 12,
+            stroke: P.bg, 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' });
     }
 
     // Finish times: 3-minute groups, five thin slabs each (no hints at the front, all
@@ -8071,7 +8105,7 @@ var gStats = (() => {
         const sl = [];
         for (let r = 0; r < 5; r++) for (let i = 0; i < NB; i++) { const n = cnt[r][i]; if (n) sl.push({ r, i, n, z0: r * 0.28, zc: pr(i + 0.5, 0, r * 0.28 + 0.08)[2] }); }
         sl.sort((a, b) => b.zc - a.zc);
-        let tip = null;
+        let tip = null; const tops = {};
         for (const o of sl) {
             const x0 = o.i + 0.32, x1 = x0 + 0.36, z0 = o.z0, z1 = z0 + 0.16, h = o.n / MAX * HPX;
             const me = you?.fin && o.r === you.h && o.i === yb, col = me ? GREEN : ROWC[o.r];
@@ -8080,16 +8114,115 @@ var gStats = (() => {
             poly([pr(x1, 0, z0), pr(x1, 0, z1), pr(x1, h, z1), pr(x1, h, z0)], shade(col, -0.35), g);
             poly([pr(x0, h, z0), pr(x1, h, z0), pr(x1, h, z1), pr(x0, h, z1)], shade(col, 0.3), g);
             poly([pr(x0, 0, z0), pr(x1, 0, z0), pr(x1, h, z0), pr(x0, h, z0)], col, g);
+            tops[o.r + '_' + o.i] = { n: o.n, at: pr((x0 + x1) / 2, h, (z0 + z1) / 2) };
             if (me) tip = pr((x0 + x1) / 2, h, (z0 + z1) / 2);
         }
+        const youTag = el('g', { class: 'st-you' }, svg);
         if (tip) {
             const [x, y] = tip;
-            el('path', { d: `M${x - 6},${y - 14}L${x + 6},${y - 14}L${x},${y - 4}Z`, fill: GREEN, stroke: surf, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, svg);
-            tx(svg, x, y - 19, label, { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 13, stroke: surf, 'stroke-width': 3, 'paint-order': 'stroke' });
+            el('path', { d: `M${x - 6},${y - 14}L${x + 6},${y - 14}L${x},${y - 4}Z`, fill: GREEN, stroke: surf, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, youTag);
+            tx(youTag, x, y - 19, label, { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 13, stroke: surf, 'stroke-width': 3, 'paint-order': 'stroke' });
         }
         for (let i = 0; i <= NB; i += 2) { const q = pr(i, 0, -0.15); skew(svg, q[0], q[1], i * BM, ct, st * sp, { 'text-anchor': 'middle', off: 13 }); }
         const qm = pr(NB / 2, 0, -0.15);
         skew(svg, qm[0], qm[1], 'Minutes to finish', ct, st * sp, { 'text-anchor': 'middle', off: 29, fill: css('--text') });
+
+        // Pressing the key (wireKey) shows one number per 3-minute group, above the slab for
+        // that key item, on top of everything. A halo and a soft shadow keep a number over a
+        // short front slab readable against the taller slabs behind it.
+        const fid = 'st-sh' + (++shadowId);
+        el('feDropShadow', { dx: 0, dy: 1, stdDeviation: 1.4, 'flood-color': '#000', 'flood-opacity': 0.5 },
+            el('filter', { id: fid, x: '-60%', y: '-60%', width: '220%', height: '220%' }, el('defs', {}, svg)));
+        const layer = el('g', { class: 'st-nums', style: 'opacity:0' }, svg);
+        const nums = Array.from({ length: NB }, () => {
+            const g = el('g', { class: 'st-num' }, layer);
+            const t = tx(g, 0, 0, '', { 'text-anchor': 'middle', fill: css('--text'), 'font-weight': 700, 'font-size': 12.5,
+                stroke: surf, 'stroke-width': 3.5, 'paint-order': 'stroke', 'stroke-linejoin': 'round', filter: `url(#${fid})` });
+            return { g, t, on: false };
+        });
+        const move = (k, x, y, glide) => {
+            if (!glide) k.g.style.transition = 'none';
+            k.g.style.transform = `translate(${x}px,${y}px)`;
+            if (!glide) { void k.g.getBoundingClientRect(); k.g.style.transition = ''; }
+        };
+        return {
+            // r: a hints row (0-4), or 'you' for your own slab only
+            show(r, first) {
+                nums.forEach((k, i) => {
+                    const s = r === 'you' ? (you?.fin && i === yb ? tops[you.h + '_' + yb] : null) : tops[r + '_' + i];
+                    if (!s) { k.g.style.display = 'none'; k.on = false; return; }
+                    k.t.textContent = s.n;
+                    k.g.style.display = '';
+                    move(k, s.at[0], s.at[1] - 7, k.on && !first);
+                    k.on = true;
+                });
+            },
+            // While pressed, the You tag steps aside so every number sits the same way.
+            press() { layer.style.transition = 'none'; layer.style.opacity = 1; youTag.style.transition = 'none'; youTag.style.opacity = 0; },
+            // Let go: the numbers fade out over 1 s, then the You tag fades back in over 0.25 s (Tom).
+            release() {
+                layer.style.transition = 'opacity 1s linear'; layer.style.opacity = 0;
+                youTag.style.transition = 'opacity 0.25s linear 1s'; youTag.style.opacity = 1;
+            },
+        };
+    }
+    let shadowId = 0;
+    // Press the finish-times key and slide along it: the numbers follow your finger.
+    function wireKey(leg, chart) {
+        if (!leg || !chart) return;
+        let down = false, last = null;
+        const pick = (e, first) => {
+            const it = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-r]');
+            if (!it || !leg.contains(it) || (it === last && !first)) return;
+            last = it;
+            leg.querySelectorAll('[data-r]').forEach(s => s.classList.toggle('on', s === it));
+            chart.show(it.dataset.r, first);
+        };
+        leg.addEventListener('pointerdown', e => {
+            if (!e.target.closest('[data-r]')) return;
+            e.preventDefault();
+            down = true; last = null;
+            try { leg.setPointerCapture(e.pointerId); } catch {}
+            pick(e, true);
+            chart.press();
+        });
+        leg.addEventListener('pointermove', e => { if (down) pick(e, false); });
+        const up = () => {
+            if (!down) return;
+            down = false;
+            leg.querySelectorAll('.on').forEach(s => s.classList.remove('on'));
+            chart.release();
+        };
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) leg.addEventListener(t, up);
+        leg.addEventListener('contextmenu', e => e.preventDefault());
+    }
+    // Hold an achievement: its description pops up a little above it, on top of everything,
+    // and fades out over 0.25 s when you let go (or start scrolling).
+    function wireAch(body) {
+        const grid = body.querySelector('.stats-ach'), tip = ui?.achTip;
+        if (!grid || !tip) return;
+        let held = false;
+        const show = it => {
+            held = true;
+            tip.textContent = it.dataset.d;
+            tip.style.transition = 'none';
+            tip.style.display = 'block';
+            tip.style.opacity = '1';
+            const ic = it.querySelector('.ic').getBoundingClientRect(), r = tip.getBoundingClientRect(), cx = ic.left + ic.width / 2;
+            const left = Math.max(8, Math.min(innerWidth - r.width - 8, cx - r.width / 2));
+            tip.style.left = left + 'px';
+            tip.style.top = Math.max(6, ic.top - r.height - 12) + 'px';
+            tip.style.setProperty('--ax', Math.max(10, Math.min(r.width - 10, cx - left)) + 'px');   // the point stays over the icon
+        };
+        const hide = () => {
+            if (!held) return;
+            held = false;
+            tip.style.transition = 'opacity 0.25s linear';
+            tip.style.opacity = '0';
+        };
+        grid.addEventListener('pointerdown', e => { const it = e.target.closest('[data-d]'); if (it && grid.contains(it)) show(it); });
+        for (const t of ['pointerup', 'pointercancel', 'pointerleave']) grid.addEventListener(t, hide);
+        grid.addEventListener('contextmenu', e => e.preventDefault());
     }
 
     // Every player: a dot per player, minutes across, words found up, coloured by hints.
@@ -8117,8 +8250,8 @@ var gStats = (() => {
     }
 
     const sw = (c, w, h, round) => `<i style="width:${w}px;height:${h}px;background:${c};${round ? 'border-radius:50%;' : ''}"></i>`;
-    const raceLegend = (a, b, c) => `<div class="stats-leg"><span>${sw(GREEN, 14, 3)}${a}</span><span>${sw(AVG, 14, 2)}${b}</span><span>${sw('rgba(224,120,74,.7)', 10, 10)}${c}</span></div>`;
-    const slabLegend = who => `<div class="stats-leg">${ROWN.map((n, i) => `<span>${sw(ROWC[i], 9, 12)}${n}</span>`).join('')}<span>${sw(GREEN, 9, 12)}${who}</span></div>`;
+    const raceLegend = (a, b, c) => { const P = racePal(); return `<div class="stats-leg"><span>${sw(P.key, 14, 3)}${a}</span><span>${sw(P.avg, 14, 2)}${b}</span><span>${sw('rgba(224,120,74,.7)', 10, 10)}${c}</span></div>`; };
+    const slabLegend = who => `<div class="stats-leg press">${ROWN.map((n, i) => `<span data-r="${i}">${sw(ROWC[i], 9, 12)}${n}</span>`).join('')}<span data-r="you">${sw(GREEN, 9, 12)}${who}</span></div>`;
     const dotLegend = () => `<div class="stats-leg">${['0', '1', '2', '3', '4'].map((n, i) => `<span>${sw(ROWC[i], 9, 9, true)}${n}</span>`).join('')}<span>hints</span><span>${sw(GREEN, 11, 11, true)}You</span></div>`;
     const svgTag = (cls, h, label) => `<svg class="${cls}" viewBox="0 0 300 ${h}" role="img" aria-label="${label}"></svg>`;
 
@@ -8174,10 +8307,11 @@ var gStats = (() => {
             </div>
             <div class="stats-body"></div>
             <div class="stats-foot"><button class="btn btn-outline btn-sm">Close</button></div>
-        </div><div class="stats-tip"></div>`;
+        </div><div class="stats-tip"></div><div class="ach-tip" role="tooltip"></div>`;
         overlay.onclick = e => { if (e.target === overlay) close(); };
         document.body.appendChild(overlay);
-        ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), track: track(), tab: startTab || 'global', hints: null };
+        ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), achTip: overlay.querySelector('.ach-tip'),
+            track: track(), tab: startTab || 'global', hints: null };
         overlay.querySelector('.stats-foot button').onclick = close;
         overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui.track = b.dataset.t; ui.hints = null; render(); });
         overlay.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
@@ -8198,12 +8332,12 @@ var gStats = (() => {
         b.classList.add(tab === 'you' ? 'in-r' : 'in-l');
     }
     // Tom, 2026-12-19: swipe left for You, right for Global. Only a clearly sideways,
-    // quick swipe counts, so scrolling up and down never switches; the hints slider is
-    // left alone, since dragging it is sideways too.
+    // quick swipe counts, so scrolling up and down never switches; the hints slider and the
+    // finish-times key are left alone, since sliding along them is sideways too.
     function wireSwipe(u, el) {
         let s = null;
         el.addEventListener('touchstart', e => {
-            s = e.touches.length === 1 && !e.target.closest('.stats-slider')
+            s = e.touches.length === 1 && !e.target.closest('.stats-slider, .stats-leg.press')
                 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
         }, { passive: true });
         el.addEventListener('touchmove', e => { if (e.touches.length > 1) s = null; }, { passive: true });
@@ -8244,6 +8378,7 @@ var gStats = (() => {
         overlay.querySelectorAll('[data-t]').forEach(b => { b.classList.toggle('on', b.dataset.t === ui.track); b.setAttribute('aria-pressed', b.dataset.t === ui.track); });
         overlay.querySelectorAll('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === ui.tab); b.setAttribute('aria-selected', b.dataset.tab === ui.tab); });
         ui.tip.style.display = 'none';
+        ui.achTip.style.display = 'none';
         ui.body.scrollTop = 0;
         if (ui.tab === 'you') renderYou(); else renderGlobal();
     }
@@ -8283,9 +8418,9 @@ var gStats = (() => {
         body.innerHTML = `<div class="stats-sub" style="margin-top:12px">${trackName(t)} · ${fmtDate(date)}</div>
             <div class="stats-headline"></div>
             <div class="stats-h">Everyone's progress</div>
-            ${sliderHtml('Include players who used up to this many hints')}
             <div class="stats-card">${svgTag('g-race', 232, "Heat map of players' words found over time, the average run as a solid line, your run in green")}</div>
-            ${raceLegend('You', 'Average run', 'Everyone (darker = more)')}
+            ${raceLegend('You', 'Average run', `Everyone (${racePal().more} = more)`)}
+            ${sliderHtml('Include players who used up to this many hints')}
             <div class="stats-h">Finish times</div>
             <div class="stats-sub g-fin"></div>
             ${svgTag('stats-svg g-slabs', 215, 'Finish times in 3-minute groups, five slabs each: no hints at the front through all players at the back; your slab is green')}
@@ -8300,7 +8435,8 @@ var gStats = (() => {
         body.querySelector('.g-fin').textContent = fins.length
             ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / all.length * 100)}% of all players finished`
             : 'No one else has finished yet';
-        slabs(body.querySelector('.g-slabs'), all, you, 'players', 'You');
+        const gs = body.querySelector('.g-slabs');
+        wireKey(gs.nextElementSibling, slabs(gs, all, you, 'players', 'You'));
         wireSlider(body, k => k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`, k => {
             const pl = all.filter(p => p.h <= k);
             const head = body.querySelector('.stats-headline');
@@ -8345,15 +8481,15 @@ var gStats = (() => {
         if (!played) { body.innerHTML = `<div class="stats-empty">Play a ${trackName(t)} puzzle and your stats will show up here.</div>`; return; }
         body.innerHTML = `<div class="stats-kpi">${kpi.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
             <div class="stats-h">Your runs</div>
-            ${sliderHtml('Include your games with up to this many hints')}
             <div class="stats-card">${svgTag('y-race', 232, "Heat map of your past runs, your average run as a solid line, today's run in green")}</div>
             ${raceLegend('Today', 'Your average', 'Your past games')}
+            ${sliderHtml('Include your games with up to this many hints')}
             <div class="stats-h">Your finish times</div>
             ${svgTag('stats-svg y-slabs', 215, "Your finish times in 3-minute groups by hints used; today's slab is green")}
             ${slabLegend('Today')}
             <div class="stats-h">Achievements</div>
             <div class="stats-streaks"><div><b>📅 ${cur}</b><span>Current streak (days)</span></div><div><b>📅 ${longest}</b><span>Longest streak (days)</span></div>${fastE ? `<div><b>⏱️ ${formatShareTime(fastE.f)}</b><span>Fastest game<br>${fmtDate(fastD)}</span></div><div><b>🐢 ${formatShareTime(slowE.f)}</b><span>Longest game<br>${fmtDate(slowD)}</span></div>` : ''}</div>
-            ${achCounts.length ? `<div class="stats-ach">${achCounts.map(([a, n]) => `<div title="${a.d}"><div class="ic">${a.ic}</div>${a.n}<small>×${n}</small></div>`).join('')}</div>` : ''}
+            ${achCounts.length ? `<div class="stats-ach">${achCounts.map(([a, n]) => `<div data-d="${a.d.replace(/"/g, '&quot;')}" aria-label="${a.n}: ${a.d.replace(/"/g, '&quot;')}"><div class="ic">${a.ic}</div>${a.n}<small>×${n}</small></div>`).join('')}</div>` : ''}
             <div class="stats-miles">${top ? `<b>${top}+</b><span>puzzles finished (${finished.length} to date)</span>` : `<span>${plural(finished.length, 'puzzle', 'puzzles')} finished to date</span>`}</div>`;
         const past = entries.filter(([d, e]) => d !== date && e.r?.length).map(([, e]) => {
             const ts = e.r.map(s => s / 60).sort((a, b) => a - b);
@@ -8370,7 +8506,9 @@ var gStats = (() => {
             k => race(body.querySelector('.y-race'), past.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'Today',
                 who: n => `${n} of your games` }));
         const pastFin = entries.filter(([d, e]) => d !== date && e.f != null).map(([, e]) => ({ h: e.h || 0, fin: true, last: e.f / 60 }));
-        slabs(body.querySelector('.y-slabs'), pastFin, you, 'your games', 'Today');
+        const ys = body.querySelector('.y-slabs');
+        wireKey(ys.nextElementSibling, slabs(ys, pastFin, you, 'your games', 'Today'));
+        wireAch(body);
     }
 
     // Anything this device played on today's puzzle but hasn't sent yet (the page
