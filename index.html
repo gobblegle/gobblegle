@@ -7749,7 +7749,13 @@ var gStats = (() => {
     // Hot hand: HOT_N words found within HOT_S seconds of clock (Tom, 2026-12-20: ten words
     // in twenty seconds; was five in thirty). Find times are whole clock seconds.
     const HOT_N = 10, HOT_S = 20;
-    const UNDER_S = 300;   // Under 5 min
+    // The fast-finish badge: Under 5 min on the Wattle, Under 10 min on the Daily (Tom,
+    // 2026-12-20). Same badge (id under5), its time, name and description by puzzle.
+    const FAST = {
+        mini:  { s: 300, n: 'Under 5 min',  d: 'Found every word in under five minutes' },
+        daily: { s: 600, n: 'Under 10 min', d: 'Found every word in under ten minutes' },
+    };
+    const achFor = (a, t) => a && a.id === 'under5' ? { ...a, n: FAST[t].n, d: FAST[t].d } : a;
     const hotHand = ts => { for (let i = 0; i + HOT_N - 1 < ts.length; i++) if (ts[i + HOT_N - 1] - ts[i] <= HOT_S) return true; return false; };
 
     // ── Online record ───────────────────────────────────────────────────────
@@ -7850,7 +7856,7 @@ var gStats = (() => {
             const a = [];
             if (fin) {
                 if (!e.h) a.push('nohints');
-                if (e.f != null && e.f < UNDER_S) a.push('under5');
+                if (e.f != null && e.f < FAST[t].s) a.push('under5');
                 if (ev.length && ev[0].word.length === Math.max(...found.map(w => String(w).length))) a.push('first');
             }
             if (e.r && hotHand(e.r)) a.push('hothand');
@@ -7916,7 +7922,7 @@ var gStats = (() => {
         const wasDone = loadHist(t)[currentBoardDate]?.f != null;
         const got = [];
         if (!hintsUsed.size) got.push('nohints');
-        if (timerSeconds < UNDER_S) got.push('under5');
+        if (timerSeconds < FAST[t].s) got.push('under5');
         if (!(Number(localStorage.getItem(`G2_rot_${h}`)) > 0)) got.push('handsoff');
         if (!(Number(localStorage.getItem(`G2_miss_${h}`)) > 0)) got.push('clean');
         if (currentBoardDate === getPuzzleDate() && new Date().getHours() < 7) got.push('early');
@@ -7974,7 +7980,7 @@ var gStats = (() => {
         if (!el) { el = document.createElement('div'); el.id = 'ach-toast'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
         const rows = items.map(it => {
             if (it.milestone) return `<div class="at-row"><div class="at-ic">🏅</div><div><div class="at-n">${it.milestone} puzzles finished</div><div class="at-d">${trackName(track())} milestone</div></div></div>`;
-            const a = ACH.find(x => x.id === it);
+            const a = achFor(ACH.find(x => x.id === it), track());
             return a ? `<div class="at-row"><div class="at-ic">${a.ic}</div><div><div class="at-n">${a.n}</div><div class="at-d">${a.d}</div></div></div>` : '';
         }).join('');
         el.innerHTML = `<div class="at-k">${items.length > 1 ? 'Achievements' : 'Achievement'}</div>${rows}`;
@@ -8524,16 +8530,16 @@ var gStats = (() => {
         while (nums.includes(at)) { cur++; at--; }
         // Recounted from every game's saved record under the rules as they are now, so a
         // count always matches its description (Tom, 2026-12-20: Hot hand sat at an old-rule
-        // count): Hot hand from the find times, No hints from the hints used, Under 5 min
+        // count): Hot hand from the find times, No hints from the hints used, Under 5/10 min
         // from the finish time. The others can't be worked out again (what they need isn't
         // saved), so they come from what was saved when they were earned.
         const RECOUNT = {
             hothand: e => Array.isArray(e.r) && hotHand(e.r.filter(Number.isFinite).sort((a, b) => a - b)),
             nohints: e => e.f != null && !e.h,
-            under5: e => e.f != null && e.f < UNDER_S,
+            under5: e => e.f != null && e.f < FAST[t].s,
         };
         const has = (e, id) => RECOUNT[id] ? RECOUNT[id](e) : (e.a || []).includes(id);
-        const achCounts = ACH.map(a => [a, entries.filter(([, e]) => has(e, a.id)).length]).filter(([, n]) => n > 0);
+        const achCounts = ACH.map(a => [achFor(a, t), entries.filter(([, e]) => has(e, a.id)).length]).filter(([, n]) => n > 0);
         const top = topMilestone(finished.length);
         const byTime = finished.slice().sort((a, b) => a[1].f - b[1].f);
         const [fastD, fastE] = byTime[0] || [], [slowD, slowE] = byTime[byTime.length - 1] || [];
