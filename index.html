@@ -517,6 +517,13 @@
         }
         .stats-tabs button.on { border-bottom-color: var(--primary); color: var(--text); font-weight: 700; }
         .stats-body { overflow-y: auto; flex: 1; padding: 0 14px 4px; position: relative; }
+        /* Up-down drags scroll it; sideways ones are left to the tab swipe (wireSwipe) */
+        .stats-modal { touch-action: pan-y pinch-zoom; }
+        /* Switching tabs (a tap or a swipe): the new tab slides in from its side */
+        .stats-body.in-l { animation: stIn 0.2s ease-out; --st-from: -28px; }
+        .stats-body.in-r { animation: stIn 0.2s ease-out; --st-from: 28px; }
+        @keyframes stIn { from { transform: translateX(var(--st-from)); opacity: 0.3; } to { transform: none; opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) { .stats-body.in-l, .stats-body.in-r { animation: none; } }
         /* Under the first chart's title on both tabs (Tom, 2026-12-19: not sticky) */
         .stats-slider { margin: 2px 0 8px; padding: 0 4px; }
         .stats-slider-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); }
@@ -8173,12 +8180,41 @@ var gStats = (() => {
         ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), track: track(), tab: startTab || 'global', hints: null };
         overlay.querySelector('.stats-foot button').onclick = close;
         overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui.track = b.dataset.t; ui.hints = null; render(); });
-        overlay.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { ui.tab = b.dataset.tab; render(); });
+        overlay.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+        wireSwipe(ui, overlay.querySelector('.stats-modal'));
         wireTips(ui);
         render();
         overlay.querySelector('.stats-foot button').focus({ preventScroll: true });
     }
     function close() { ui?.overlay.remove(); ui = null; }
+    // Global is on the left, You on the right; the new one slides in from its side.
+    function setTab(tab) {
+        if (!ui || tab === ui.tab) return;
+        ui.tab = tab;
+        render();
+        const b = ui.body;
+        b.classList.remove('in-l', 'in-r');
+        void b.offsetWidth;   // restart the slide if it's still running
+        b.classList.add(tab === 'you' ? 'in-r' : 'in-l');
+    }
+    // Tom, 2026-12-19: swipe left for You, right for Global. Only a clearly sideways,
+    // quick swipe counts, so scrolling up and down never switches; the hints slider is
+    // left alone, since dragging it is sideways too.
+    function wireSwipe(u, el) {
+        let s = null;
+        el.addEventListener('touchstart', e => {
+            s = e.touches.length === 1 && !e.target.closest('.stats-slider')
+                ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+        }, { passive: true });
+        el.addEventListener('touchmove', e => { if (e.touches.length > 1) s = null; }, { passive: true });
+        el.addEventListener('touchend', e => {
+            if (!s || ui !== u) return;
+            const c = e.changedTouches[0], dx = c.clientX - s.x, dy = c.clientY - s.y, ms = Date.now() - s.t;
+            s = null;
+            if (Math.abs(dx) >= 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && ms < 800) setTab(dx < 0 ? 'you' : 'global');
+        }, { passive: true });
+        el.addEventListener('touchcancel', () => { s = null; }, { passive: true });
+    }
     document.addEventListener('keydown', e => { if (ui && e.key === 'Escape') close(); });
 
     // Hover or tap any slab, dot or heat cell for its numbers.
