@@ -4147,6 +4147,7 @@ function endSelection() {
             if (!alreadyBonus) {
                 foundBonusWords.add(word);
                 if (!roomMode) { saveProgress(); window.gStats?.bonus(word); }
+                roomMode ? updateRoomScoreUI() : updateScoreUI();   // the Found button's "+#"
             }
             preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
             preview.classList.add('bonus','small');
@@ -4564,15 +4565,22 @@ function updateTileHints() {
 }
 
 // ── Score UI ───────────────────────────────────────────────────────────────
+// "Found: 12 / 35", then " +3" once you've found Linguist Bonus words on this board
+// (Tom, 2026-12-21: Daily, Wattle and Versus; nothing extra while there are none).
+function foundLabel(n) {
+    let b = 0;
+    for (const w of foundBonusWords) if (bonusWords.has(w)) b++;
+    return `Found: ${n} / ${validWords.size}${b ? ` +${b}` : ''}`;
+}
 function updateScoreUI() {
     if (roomMode) return;
-    document.getElementById('score-btn').textContent = `Found: ${foundWords.size} / ${validWords.size}`;
+    document.getElementById('score-btn').textContent = foundLabel(foundWords.size);
     // Daily and Mini show no score — only Versus does. They get the Stats button there instead.
     document.getElementById('room-score-display').style.display = 'none';
     document.getElementById('stats-btn').style.display = '';
 }
 function updateRoomScoreUI() {
-    document.getElementById('score-btn').textContent = `Found: ${roomFoundWords.size} / ${validWords.size}`;
+    document.getElementById('score-btn').textContent = foundLabel(roomFoundWords.size);
     const sd = document.getElementById('room-score-display');
     sd.textContent = `Score: ${totalScore(roomFoundWords)}`;
     sd.style.display = '';
