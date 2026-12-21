@@ -8203,29 +8203,60 @@ var gStats = (() => {
     const yStep = N => [5, 10, 20, 25, 50, 100, 200].find(s => N / s <= 6) || 500;   // about five gridlines
 
     // Everyone's progress / your runs: heat map of runs (darker = more), the average
-    // run as a solid line, and you in green. Each run stops where its player stopped.
-    function heatGrid(pl, N, XM, C) {
-        const cw = XM / C, g = Array.from({ length: C }, () => new Array(N + 1).fill(0));
-        // g.t: the time each square's pop-up gives, the latest moment counted in it (runs
-        // don't change after they stop, so every player in the square still had that many).
-        g.t = Array.from({ length: C }, () => new Array(N + 1).fill(0));
+    // run as a solid line, and you in green. Each run is a band one word tall, centred on
+    // its own step line and running exactly from the moment each word was found to the
+    // next, so every line goes through the middle of its band; where runs overlap, the
+    // band is brighter. Where a run stopped, its last count gets a short square that starts
+    // at that last point, like every band starts at its point (Tom, 2026-12-21: the old
+    // 15-second squares never sat on the points, the top one said 29 when the run had 30,
+    // and a square centred on the point looked shifted left). A run taller than the chart goes off the top
+    // (Tom), not along the edge.
+    // segs[w]: pieces of row w (w words) with how many runs are there; ends: the squares.
+    // q: times rounded to steps of q, only when there are so many runs that exact pieces
+    // would be too many to draw.
+    // max (what full brightness stands for): the most runs together for at least 1/60 of
+    // the chart (15 s on a 15-minute one, like the old squares), so a moment when three
+    // runs cross doesn't make every other band look dim.
+    function heatBands(pl, N, XM, q = 0) {
+        const r = t => q ? Math.round(t / q) * q : t;
+        const rows = Array.from({ length: N + 1 }, () => []), ends = [];
         for (const p of pl) {
-            let w = 0;
-            for (let c = 0; c < C; c++) {
-                // Each slice counts words at its middle, except the slice the player
-                // stopped in: that one counts at the moment they stopped, so the last
-                // word found shows (Tom, 2026-12-21: the top square said 29 of 30).
-                if (c * cw >= p.last) break;
-                const t = (c + 1) * cw >= p.last ? p.last : (c + 0.5) * cw;
-                while (w < p.ts.length && p.ts[w] <= t) w++;
-                if (w > N) break;   // past the top of the chart: it goes off the chart (Tom), not along the edge
-                g[c][w]++;
-                g.t[c][w] = Math.max(g.t[c][w], t);
+            const last = Math.max(p.last, p.ts[p.ts.length - 1] || 0);
+            for (let k = 0; k <= p.ts.length && k <= N; k++) {
+                const a = r(k ? p.ts[k - 1] : 0), b = r(k < p.ts.length ? p.ts[k] : last);
+                if (b > a) rows[k].push([a, b]);
             }
+            if (p.ts.length <= N) ends.push({ w: p.ts.length, t: last, fin: p.fin });
         }
-        return g;
+        let max = 0, maxAny = 1, count = ends.length;
+        const segs = rows.map(iv => {
+            const ev = [];
+            for (const [a, b] of iv) ev.push([a, 1], [b, -1]);
+            ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);   // at the same moment, ends first
+            const out = []; let n = 0, from = 0;
+            for (const [t, d] of ev) {
+                if (n > 0 && t > from) {
+                    const s = out[out.length - 1];
+                    if (s && s.n === n && s.b === from) s.b = t; else out.push({ a: from, b: t, n });
+                }
+                n += d; from = t;
+            }
+            for (const s of out) {
+                if (s.n > maxAny) maxAny = s.n;
+                if (s.n > max && s.b - s.a >= XM / 60) max = s.n;
+            }
+            count += out.length;
+            return out;
+        });
+        return { segs, ends, max: max || maxAny, count };
     }
-    const gridMax = g => { let m = 0; for (const col of g) for (const n of col) if (n > m) m = n; return m; };
+    // Exact, unless that's more than about 6000 pieces (hundreds of players): then times
+    // are rounded to a fraction of a pixel, doubling until it fits.
+    function heatBandsFit(pl, N, XM) {
+        let h = heatBands(pl, N, XM);
+        for (let q = XM / 600; h.count > 6000 && q < XM / 20; q *= 2) h = heatBands(pl, N, XM, q);
+        return h;
+    }
     // Runs-chart colours. Light: on white, like the share graph. Dark (Tom, 2026-12-20): dark
     // brown box, lighter orange numbers, brighter heat and green, and Tom's gold average line.
     const RACE_LIGHT = { bg: '#fff', heat: HEAT, op: f => Math.sqrt(f) * 0.85, ink: '#b5531f', grid: '#efe2d6', axis: '#d8c3b2',
@@ -8236,21 +8267,27 @@ var gStats = (() => {
     function race(svg, pl, o) {
         svg.innerHTML = '';
         const P = racePal();
-        const L = 26, T = 8, W = 266, H = 190, N = Math.max(1, o.N), XM = o.xs.max, C = 60, cw = XM / C;
+        const L = 26, T = 8, W = 266, H = 190, N = Math.max(1, o.N), XM = o.xs.max;
         svg.dataset.plot = [L, T, L + W, T + H].join();   // for the pop-up guide lines (wireTips)
         const X = m => L + Math.min(Math.max(m, 0), XM) / XM * W, Y = w => T + H - Math.min(w, N) / N * H;
         for (let w = 0; w <= N; w += yStep(N)) {
             el('line', { x1: L, x2: L + W, y1: Y(w), y2: Y(w), stroke: P.grid }, svg);
             tx(svg, L - 5, Y(w) + 4, w, { 'text-anchor': 'end', fill: P.ink });
         }
-        const g = heatGrid(pl, N, XM, C);
-        for (let c = 0; c < C; c++) for (let w = 0; w <= N; w++) {
-            const n = g[c][w];
-            if (!n) continue;
-            el('rect', { x: X(c * cw), y: Y(w + 0.5), width: X(cw) - X(0) + 0.3, height: Y(0) - Y(1) + 0.3, fill: P.heat,
-                'fill-opacity': P.op(n / o.max).toFixed(3),
-                'data-tip': `${o.who(n)} had ${plural(w, 'word', 'words')} at ${fmtM(g.t[c][w])}` }, svg);
-        }
+        // Rows are centred on their word count, the top one too: it pokes half a row above
+        // the top line, so the lines end in its middle (Y() would hold it below the top).
+        const hb = heatBandsFit(pl, N, XM), rowY = w => T + H - (w + 0.5) / N * H, rowH = H / N + 0.3;
+        hb.segs.forEach((row, w) => row.forEach(s => {
+            const a = fmtM(s.a), b = fmtM(s.b);
+            el('rect', { x: X(s.a), y: rowY(w), width: X(s.b) - X(s.a), height: rowH, fill: P.heat,
+                'fill-opacity': P.op(Math.min(1, s.n / o.max)).toFixed(3),
+                'data-tip': `${o.who(s.n)} had ${plural(w, 'word', 'words')} ${a === b ? 'at ' + a : `from ${a} to ${b}`}` }, svg);
+        }));
+        const sq = W / 60;   // the end squares: as wide as the old 15-second squares on a 15-minute chart
+        for (const e of hb.ends)
+            el('rect', { x: X(e.t), y: rowY(e.w), width: sq, height: rowH, fill: P.heat,
+                'fill-opacity': P.op(1 / o.max).toFixed(3),
+                'data-tip': `${o.who(1)} ${e.fin ? 'finished with' : 'had'} ${plural(e.w, 'word', 'words')} at ${fmtM(e.t)}` }, svg);
         el('line', { x1: L, x2: L + W, y1: Y(0), y2: Y(0), stroke: P.axis }, svg);
         for (let m = 0; m <= XM + 1e-9; m += o.xs.step) tx(svg, X(m), T + H + 14, m, { 'text-anchor': 'middle', fill: P.ink });
         tx(svg, L + W / 2, T + H + 28, 'Time (min)', { 'text-anchor': 'middle', fill: P.ink });
@@ -8324,7 +8361,9 @@ var gStats = (() => {
         if (avgD) el('path', { d: avgD, fill: 'none', stroke: P.avg, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
         if (you && you.ts.length) {
             el('path', { d: step(you.ts, you.T), fill: 'none', stroke: P.line, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
-            el('circle', { cx: X(you.T), cy: Y(you.ts.length), r: 4, fill: P.dot, stroke: P.bg, 'stroke-width': 2, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
+            // No outline: it cut the dot off from the end of its line (Tom, 2026-12-21). Radius 3
+            // is the green the outline used to leave showing, so it looks the same size.
+            el('circle', { cx: X(you.T), cy: Y(you.ts.length), r: 3, fill: P.dot, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
         }
         for (const m of marks) el('path', { d: `M${m.p},${y0 - ah}L${m.p - aw},${y0}L${m.p + aw},${y0}Z`, fill: m.c }, svg);
         const labs = marks.map(m => {
@@ -8869,7 +8908,7 @@ var gStats = (() => {
         const every = me ? [...all, me] : all;
         const N = Math.max(you?.N || 0, ...all.map(p => p.N || p.ts.length));
         const xs = xScale(all.map(p => p.last), you);
-        const fullMax = Math.max(1, gridMax(heatGrid(every, N, xs.max, 60)));   // scale stays put as the slider moves
+        const fullMax = heatBandsFit(every, N, xs.max).max;   // scale stays put as the slider moves
         const fins = every.filter(p => p.fin);
         body.querySelector('.g-fin').textContent = fins.length
             ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / every.length * 100)}% of all players finished`
@@ -8950,7 +8989,7 @@ var gStats = (() => {
         const lens = past.map(p => p.ts.length).sort((a, b) => a - b);
         const N = Math.max(you?.N || 0, you?.ts.length || 0, lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.95))] : 0, 1);
         const xs = xScale(past.map(p => p.last), you);
-        const fullMax = Math.max(1, gridMax(heatGrid(past, N, xs.max, 60)));   // scales stay put as the slider moves
+        const fullMax = heatBandsFit(past, N, xs.max).max;   // scales stay put as the slider moves
         wireSlider(body, k => (k === 0 ? 'Your games with no hints' : k === 4 ? 'All your games' : `Your games with 0–${k} hints`)
                 + (past.some(p => p.h <= k) ? '' : ' (none yet)'),
             k => race(body.querySelector('.y-race'), past.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'Today',
