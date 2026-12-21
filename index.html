@@ -8645,9 +8645,20 @@ var gStats = (() => {
     // follows it live and the page stays put. A quick swipe still scrolls or switches tabs.
     const TIP_REACH = { touch: 44, mouse: 24 }, TIP_HOLD = 150, TIP_SLOP = 8, TIP_LIFT = 72;
     function wireTips(u) {
-        let hideT = 0, mark = null, s = null;
+        let hideT = 0, fadeT = 0, mark = null, s = null;
         const unmark = () => { mark?.remove(); mark = null; };
-        const hide = () => { clearTimeout(hideT); u.tip.style.display = 'none'; unmark(); };
+        // Shown again (or moved): undo any fade that's under way.
+        const unfade = () => {
+            clearTimeout(fadeT);
+            for (const e of [u.tip, mark]) if (e) { e.style.transition = ''; e.style.opacity = ''; }
+        };
+        const hide = () => { clearTimeout(hideT); unfade(); u.tip.style.display = 'none'; unmark(); };
+        // When it times out after you lift your finger, the pop-up and its marker fade out
+        // over 0.25 s instead of vanishing (Tom, 2026-12-21).
+        const fadeOut = () => {
+            for (const e of [u.tip, mark]) if (e) { e.style.transition = 'opacity .25s linear'; e.style.opacity = '0'; }
+            fadeT = setTimeout(hide, 250);
+        };
         const chartOf = t => { const svg = t?.closest?.('svg'); return svg && u.body.contains(svg) && svg.querySelector('[data-tip]') ? svg : null; };
         const spots = svg => [...svg.querySelectorAll('[data-tip]')].map(t => ({ t, r: t.getBoundingClientRect() }));
         function pick(svg, list, x, y, reach) {
@@ -8685,6 +8696,7 @@ var gStats = (() => {
             return m;
         }
         function show(svg, t, x, y, touch) {
+            unfade();
             if (!t) { u.tip.style.display = 'none'; unmark(); return; }
             u.tip.textContent = t.getAttribute('data-tip');
             u.tip.style.display = 'block';
@@ -8718,7 +8730,7 @@ var gStats = (() => {
         u.body.addEventListener('touchend', () => {
             if (!s) return;
             clearTimeout(s.hold); s = null;
-            clearTimeout(hideT); hideT = setTimeout(hide, 2200);
+            clearTimeout(hideT); hideT = setTimeout(fadeOut, 2200);
         }, { passive: true });
         u.body.addEventListener('touchcancel', () => { if (s) clearTimeout(s.hold); s = null; hide(); }, { passive: true });
         u.body.addEventListener('contextmenu', e => { if (chartOf(e.target)) e.preventDefault(); });
