@@ -308,6 +308,13 @@
         #word-preview .uc-caret { display: inline-block; align-self: center; width: 3px; height: 1.1em; margin: 0 .08em 0 -.02em; border-radius: 2px;
             background: var(--primary); animation: ucBlink 1s steps(1) infinite; }
         @keyframes ucBlink { 50% { opacity: 0; } }
+        /* Tracing a word (traceFx): letters still flying up wait unseen in the word; a re-used letter lands orange, then fades partway */
+        .tw-wait { opacity: 0; }
+        .tw-tint { color: color-mix(in srgb, #ea580c 55%, var(--word-default)); transition: color .7s ease-out; }
+        .tw-hot { color: #ea580c; }
+        .tw-fly { position: fixed; left: 0; top: 0; z-index: 44; pointer-events: none; display: flex; align-items: center; justify-content: center;
+            line-height: 1; font-weight: 700; text-transform: uppercase; will-change: transform; }
+        body.tutorial-active .tw-fly { z-index: 86; }   /* over the tutorial's board */
         @media (prefers-reduced-motion: reduce) { #board-container .grid-cell.undo-target { animation: none; } #undo-slider { transition: none; } #word-preview .uc-caret { animation: none; } }
         /* Phone turned sideways (sidewaysCover): covers everything until it's upright again */
         #sideways-cover { position: fixed; inset: 0; z-index: 2147483000; display: none; flex-direction: column; align-items: center;
@@ -3051,11 +3058,11 @@ function getCellAtPoint(px, py) {
 // ── Pointer listeners ──────────────────────────────────────────────────────
 function setupPointerListeners() {
     const bc = document.getElementById('board-container');
-    bc.addEventListener('mousedown',  e => { const h=getCellAtPoint(e.clientX,e.clientY); if(h) startSelection(h.r,h.c); });
-    window.addEventListener('mousemove', e => { if(!isSelecting) return; if (undoSlide.move(e.clientX,e.clientY)) return; const h=getCellAtPoint(e.clientX,e.clientY); if(h) handleHover(h.r,h.c); });
+    bc.addEventListener('mousedown',  e => { traceFx?.finger(e.clientX,e.clientY); const h=getCellAtPoint(e.clientX,e.clientY); if(h) startSelection(h.r,h.c); });
+    window.addEventListener('mousemove', e => { if(!isSelecting) return; traceFx?.finger(e.clientX,e.clientY); if (undoSlide.move(e.clientX,e.clientY)) return; const h=getCellAtPoint(e.clientX,e.clientY); if(h) handleHover(h.r,h.c); });
     window.addEventListener('mouseup', endSelection);
-    bc.addEventListener('touchstart', e => { e.preventDefault(); const t=e.touches[0]; const h=getCellAtPoint(t.clientX,t.clientY); if(h) startSelection(h.r,h.c); }, {passive:false});
-    bc.addEventListener('touchmove',  e => { e.preventDefault(); if(!isSelecting) return; const t=e.touches[0]; if (undoSlide.move(t.clientX,t.clientY)) return; const h=getCellAtPoint(t.clientX,t.clientY); if(h) handleHover(h.r,h.c); }, {passive:false});
+    bc.addEventListener('touchstart', e => { e.preventDefault(); const t=e.touches[0]; traceFx?.finger(t.clientX,t.clientY); const h=getCellAtPoint(t.clientX,t.clientY); if(h) startSelection(h.r,h.c); }, {passive:false});
+    bc.addEventListener('touchmove',  e => { e.preventDefault(); if(!isSelecting) return; const t=e.touches[0]; traceFx?.finger(t.clientX,t.clientY); if (undoSlide.move(t.clientX,t.clientY)) return; const h=getCellAtPoint(t.clientX,t.clientY); if(h) handleHover(h.r,h.c); }, {passive:false});
     bc.addEventListener('touchend', endSelection);
 }
 
@@ -3074,6 +3081,7 @@ function startSelection(r, c) {
     p.classList.remove('found','already','bonus','error','small','settling');
     p.style.transition = ''; p.style.opacity = '';
     tileFx?.start();
+    traceFx?.start();
     updatePathUI();
 }
 
@@ -4119,6 +4127,7 @@ function endSelection() {
     undoSlide.lifted();   // put the swipe-undo slider away
     isSelecting = false;
     const path = currentPath, word = path.map(({r,c}) => boardCells[r][c]).join('');
+    traceFx?.stop();   // before the path is emptied: flattens the word, clears the comet and lit tiles
     currentPath = [];
     tileFx?.kick();
 
@@ -4194,52 +4203,206 @@ function endSelection() {
     }
 }
 
+// ── Tracing a word: comet tail, lit trail, letters flying up ───────────────
+// Tom's pick, 2026-12-21, from the tracing samples page (his "Mix your own"):
+// - Comet tail under the tiles. It keeps the last 6 DIFFERENT tiles, so going
+//   back and forth between two tiles doesn't use the trail up. The older parts
+//   are dimmer and thinner. Anything older than that fades fast (250 ms).
+// - Tiles light up with the trail and fade with it (the tile under the finger is fully lit).
+// - Each letter flies from its tile up into the word (normal speed), with a ghost trail.
+//   A letter from a tile already used flies orange, lands orange, then fades
+//   only partway (it stays a darker orange).
+// - The word slides smoothly to make room.
+// The tiles' swell (tileFx) carries on as before. The game's board (Daily, Mini, Versus)
+// is the default; the tutorial hands over its own board with start(), and its
+// ghost-finger demo too (comet and lit tiles only: no word above it).
+var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line has run
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const NS = 'http://www.w3.org/2000/svg';
+    const KEEP = 6, FADE_MS = 250, W = 7, HOT = '#ea580c';
+    // The board being traced: the game's (Daily, Mini, Versus) unless start() is handed another one
+    // (the tutorial's board, and its ghost-finger demo, which has no word above it).
+    const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting,
+        letter: q => boardCells[q.r][q.c], word: () => document.getElementById('word-preview'),
+        svg: () => document.getElementById('svg-overlay'), box: () => document.getElementById('board-container'),
+        fit: () => window.fitWordPreview?.() };
+    let board = GAME;
+    let times = [], lAt = [], lOp = [], lW = [], landed = 0, gen = 0, raf = 0, finger = null;
+    const hot = new Set(), tint = new Set();
+    const path = () => board.path() || [];
+    const cellOf = (b, q) => b.cells()?.[q.r]?.[q.c];
+    const key = q => q.r * 64 + q.c;
+    const cursorShown = w => !!w?.querySelector('.uc-caret');   // swipe undo is showing its cursor
+
+    function renderWord() {
+        const p = board.word?.();
+        if (!p) return;
+        const ps = path();
+        const old = !reduce.matches && p.dataset.tw && p.children.length && !cursorShown(p) ? [...p.children].map(e => e.getBoundingClientRect().left) : null;
+        p.dataset.tw = '1';
+        p.innerHTML = ps.map((q, i) => {
+            const cls = [i >= landed ? 'tw-wait' : '', tint.has(i) ? 'tw-tint' : '', hot.has(i) ? 'tw-hot' : ''].filter(Boolean).join(' ');
+            return `<span${cls ? ` class="${cls}"` : ''}>${board.letter(q)}</span>`;
+        }).join('');
+        board.fit?.();   // size it now, so the slide measures the final places
+        if (old) [...p.children].forEach((e, i) => {
+            if (i >= old.length) return;
+            const dx = old[i] - e.getBoundingClientRect().left;
+            if (Math.abs(dx) > 0.5) e.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+        });
+    }
+
+    function fly(i) {
+        const p = board.word?.();
+        if (!p) return;
+        const ps = path(), q = ps[i], el = cellOf(board, q), span = p.children[i], g = gen;
+        const re = ps.slice(0, i).some(o => o.r === q.r && o.c === q.c);
+        const land = () => {
+            if (g !== gen || i >= path().length) return;
+            landed = Math.max(landed, i + 1);
+            if (re) {
+                tint.add(i);
+                if (!reduce.matches) { hot.add(i); setTimeout(() => { hot.delete(i); if (g === gen) p.children[i]?.classList.remove('tw-hot'); }, 650); }
+            }
+            if (cursorShown(p)) return;
+            renderWord();
+            const sp = p.children[i];
+            if (sp && !reduce.matches) sp.animate([{ transform: 'translateY(-7px) scale(1.2)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+        };
+        if (reduce.matches || !el || !span || cursorShown(p)) { land(); return; }
+        const src = el.getBoundingClientRect(), dst = span.getBoundingClientRect();
+        const fs = parseFloat(getComputedStyle(el).fontSize), ts = parseFloat(getComputedStyle(p).fontSize);
+        const ink = getComputedStyle(el).color;
+        const make = op => {
+            const f = document.createElement('div');
+            f.className = 'tw-fly'; f.textContent = board.letter(q);
+            Object.assign(f.style, { transform: `translate(${src.left}px,${src.top}px)`, width: src.width + 'px', height: src.height + 'px',
+                fontSize: fs + 'px', opacity: op, color: re ? HOT : ink });
+            document.body.appendChild(f);
+            return f;
+        };
+        const sx = src.left, sy = src.top, ex = dst.left + dst.width / 2 - src.width / 2, ey = dst.top + dst.height / 2 - src.height / 2;
+        const mx = sx + (ex - sx) * 0.35 + (re ? (sx < ex ? -30 : 30) : 0), my = Math.min(sy, ey) - 40 - (re ? 30 : 0);
+        const K = [{ transform: `translate(${sx}px,${sy}px) scale(1)` },
+                   { transform: `translate(${mx}px,${my}px) scale(${re ? 1.32 : 1.12}) rotate(${re ? -12 : 0}deg)`, offset: 0.45 },
+                   { transform: `translate(${ex}px,${ey}px) scale(${ts / fs})` }];
+        const O = { duration: re ? 425 : 340, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'both' };
+        for (let k = 1; k <= 3; k++) { const gh = make(0.42 - k * 0.1); gh.animate(K, { ...O, delay: k * 38 }).onfinish = () => gh.remove(); }   // ghost trail
+        const f = make(1);
+        f.animate(K, O).onfinish = () => { f.remove(); land(); };
+    }
+
+    // The comet and the lit tiles, redrawn every frame while swiping
+    function draw() {
+        const svg = board.svg();
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+        const ps = path(), n = ps.length;
+        if (!n) { paintTiles(board, null); return; }
+        const box = board.box().getBoundingClientRect();
+        const pts = ps.map(q => { const h = tileHome(cellOf(board, q)); return { x: h.x - box.left, y: h.y - box.top, w: h.w }; });
+        const now = performance.now(), h = pts[n - 1];
+        const add = (tag, at) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); svg.appendChild(e); };
+        const line = (a, b, stroke, w, op) => add('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke, 'stroke-width': w, 'stroke-linecap': 'round', opacity: op });
+        add('circle', { cx: h.x, cy: h.y, r: h.w * 0.62, fill: '#fb923c', opacity: 0.28 });   // soft glow round the current tile
+        // The part kept: back to the 6th different tile
+        let k = 0;
+        const seen = new Set();
+        for (let j = n - 1; j >= 0; j--) { seen.add(key(ps[j])); if (seen.size > KEEP) { k = j + 1; break; } }
+        const kept = n - 1 - k, light = new Map();
+        const lightUp = (q, v) => light.set(key(q), Math.max(light.get(key(q)) || 0, v));
+        for (let i = 1; i < n; i++) {
+            const head = i === n - 1;
+            let op, w;
+            if (i - 1 >= k) {
+                const rank = kept > 1 ? (i - 1 - k) / (kept - 1) : 1;   // 0 = oldest kept part
+                if (head) { op = 1; w = W * 1.15; } else { op = 0.22 + 0.53 * rank; w = W * (0.4 + 0.45 * rank); }
+                lOp[i] = op; lW[i] = w; lAt[i] = 0;
+            } else {   // dropped out of the trail: fades fast
+                if (!lAt[i]) lAt[i] = now;
+                op = (lOp[i] ?? 1) * (1 - (now - lAt[i]) / FADE_MS);
+                w = lW[i] ?? W * 1.15;
+                if (op <= 0.01) continue;
+            }
+            line(pts[i - 1], pts[i], head ? HOT : '#fb923c', w, op);
+            const tv = Math.min(1, op / 0.75);
+            lightUp(ps[i - 1], tv); lightUp(ps[i], tv);
+        }
+        lightUp(ps[n - 1], 1);
+        if (finger && finger.x >= box.left && finger.x <= box.right && finger.y >= box.top && finger.y <= box.bottom)
+            line(h, { x: finger.x - box.left, y: finger.y - box.top }, HOT, W * 0.5, 0.45);   // a thin strand to the finger
+        board.extra?.(svg);   // the tutorial demo's ghost finger
+        paintTiles(board, light);
+    }
+    // Each tile lit as brightly as its part of the trail; a tile in the word but out of the trail looks plain
+    function paintTiles(b, light) {
+        (b.cells() || []).forEach((row, r) => (row || []).forEach((el, c) => {
+            if (!el) return;
+            const v = light?.get(key({ r, c })) || 0, inPath = light && el.classList.contains('active');
+            const pc = Math.round(v * 100);
+            el.style.background = v > 0.01 ? `color-mix(in srgb, var(--cell-active) ${pc}%, var(--tile-bg))` : inPath ? 'var(--tile-bg)' : '';
+            el.style.borderColor = v > 0.01 ? `color-mix(in srgb, var(--cell-border-active) ${pc}%, var(--border))` : inPath ? 'var(--border)' : '';
+        }));
+    }
+    function loop() {
+        raf = 0;
+        if (!board.live() || !path().length) return;
+        draw();
+        raf = requestAnimationFrame(loop);
+    }
+
+    // The swipe changed (a tile added, or letters taken off by swipe undo)
+    function sync() {
+        const n = path().length, now = performance.now();
+        if (times.length > n) {
+            times.length = lAt.length = lOp.length = lW.length = n;
+            landed = Math.min(landed, n);
+            for (const s of [hot, tint]) for (const i of [...s]) if (i >= n) s.delete(i);
+        }
+        const added = [];
+        for (let i = times.length; i < n; i++) { times.push(now); added.push(i); }
+        renderWord();
+        draw();
+        for (const i of added) fly(i);
+        if (board.live() && !raf) raf = requestAnimationFrame(loop);
+    }
+    function reset() {
+        gen++;
+        times = []; lAt = []; lOp = []; lW = []; landed = 0; hot.clear(); tint.clear();
+        document.querySelectorAll('.tw-fly').forEach(f => f.remove());
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+    // Takes away the comet, the lit tiles and the letter spans from board b
+    function tidy(b) {
+        const p = b.word?.();
+        if (p?.dataset.tw) { delete p.dataset.tw; p.textContent = (b.path() || []).map(b.letter).join(''); }   // the word as entered (not the undo cursor's greyed letters)
+        const svg = b.svg();
+        while (svg?.firstChild) svg.removeChild(svg.firstChild);
+        paintTiles(b, null);
+    }
+    // A swipe begins on `on` (the game's board when left out)
+    function start(on) {
+        const next = on || GAME;
+        if (next !== board) tidy(board);
+        board = next; finger = null;
+        reset();
+    }
+    // The swipe ended: letters still in the air just appear, the word goes back to plain text,
+    // and the comet and the lit tiles go.
+    function stop(on) {
+        const b = on || GAME;
+        if (b === board) reset();
+        tidy(b);
+    }
+    return { start, sync, stop, finger: (x, y) => { finger = { x, y }; } };
+})();
+
 // ── Path UI ────────────────────────────────────────────────────────────────
 function updatePathUI() {
-    document.getElementById('word-preview').textContent = currentPath.map(({r,c}) => boardCells[r][c]).join('');
     for (let r=0;r<boardRows;r++)
         for (let c=0;c<boardCols;c++)
             cellElements[r]?.[c]?.classList.toggle('active', currentPath.some(p=>p.r===r&&p.c===c));
     tileFx?.kick();
-
-    const svg = document.getElementById('svg-overlay');
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    if (currentPath.length < 2) return;
-
-    const cRect = document.getElementById('board-container').getBoundingClientRect();
-    const pts = currentPath.map(({r,c}) => {
-        const h = tileHome(cellElements[r][c]);
-        return { x: h.x-cRect.left, y: h.y-cRect.top };
-    });
-
-    const NS = 'http://www.w3.org/2000/svg';
-    let cellRadius = 27;
-    outer: for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) if(cellElements[r]?.[c]){cellRadius=cellElements[r][c].offsetWidth/2;break outer;}
-
-    const lastP=pts[pts.length-1], prevP=pts[pts.length-2];
-    const dx=lastP.x-prevP.x, dy=lastP.y-prevP.y, dist=Math.sqrt(dx*dx+dy*dy)||1;
-    const ux=dx/dist, uy=dy/dist;
-
-    const defs=document.createElementNS(NS,'defs');
-    const grad=document.createElementNS(NS,'linearGradient');
-    grad.setAttribute('id','seg-grad'); grad.setAttribute('gradientUnits','userSpaceOnUse');
-    grad.setAttribute('x1',prevP.x+ux*cellRadius); grad.setAttribute('y1',prevP.y+uy*cellRadius);
-    grad.setAttribute('x2',lastP.x-ux*cellRadius); grad.setAttribute('y2',lastP.y-uy*cellRadius);
-    const s1=document.createElementNS(NS,'stop'); s1.setAttribute('offset','0%');   s1.setAttribute('stop-color','#fed7aa');
-    const s2=document.createElementNS(NS,'stop'); s2.setAttribute('offset','100%'); s2.setAttribute('stop-color','#9a3412');
-    grad.appendChild(s1); grad.appendChild(s2); defs.appendChild(grad); svg.appendChild(defs);
-
-    pts.forEach((p,i) => {
-        if (i===0) return;
-        const isLast = i===pts.length-1;
-        const line=document.createElementNS(NS,'line');
-        line.setAttribute('x1',pts[i-1].x); line.setAttribute('y1',pts[i-1].y);
-        line.setAttribute('x2',p.x);         line.setAttribute('y2',p.y);
-        line.setAttribute('stroke', isLast?'url(#seg-grad)':'#fed7aa');
-        line.setAttribute('stroke-width','7'); line.setAttribute('stroke-linecap','round');
-        line.setAttribute('opacity', isLast?'1':'0.5');
-        svg.appendChild(line);
-    });
+    traceFx.sync();   // the word, the comet, the lit tiles and the flying letters
 }
 
 function clearPathUI() {
@@ -4247,6 +4410,7 @@ function clearPathUI() {
     const preview = document.getElementById('word-preview');
     clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
     preview.classList.remove('found','already','bonus','error','small','settling');
+    traceFx?.stop();
     preview.style.transition=''; preview.style.opacity=''; preview.textContent='';
     for (let r=0;r<boardRows;r++) for(let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
     const svg=document.getElementById('svg-overlay');
@@ -7089,17 +7253,24 @@ function showPanel(panel) {
 
   // The game's tile effects (magnify while swiping, flash/shake/swell/shards on let go) on this board
   const TUT_TILES = { cells: () => cellEls, path: () => path, live: () => selecting };
+  // ...and the game's way of tracing a word (comet tail, lit tiles, letters flying up into the word)
+  const TUT_TRACE = { ...TUT_TILES, letter: q => STEPS[stepIndex].cells[q.r][q.c], word: () => $('tut-word'),
+    svg: () => $('tut-svg'), box: () => $('tut-board') };
+  // The ghost-finger demo traces the same way (comet and lit tiles; the word above stays empty)
+  let demoPath = [], demoHead = null;
+  const TUT_DEMO = { ...TUT_TRACE, path: () => demoPath, live: () => demoActive && !!demoRAF, word: null,
+    extra: svg => { if (demoHead) drawFinger(svg, demoHead); } };
 
   // ── pointer handling ──────────────────────────────────────────────────────
   function bindListeners() {
     if (listenersBound) return;
     listenersBound = true;
     const bc = $('tut-board');
-    bc.addEventListener('mousedown',  e => { if (!active) return; const h = cellAtPoint(e.clientX, e.clientY); if (h) startSel(h.r, h.c); });
-    window.addEventListener('mousemove', e => { if (!active || !selecting) return; const h = cellAtPoint(e.clientX, e.clientY); if (h) hover(h.r, h.c); });
+    bc.addEventListener('mousedown',  e => { if (!active) return; const h = cellAtPoint(e.clientX, e.clientY); if (h) startSel(h.r, h.c); window.traceFx?.finger(e.clientX, e.clientY); });
+    window.addEventListener('mousemove', e => { if (!active || !selecting) return; window.traceFx?.finger(e.clientX, e.clientY); const h = cellAtPoint(e.clientX, e.clientY); if (h) hover(h.r, h.c); });
     window.addEventListener('mouseup', () => { if (active) endSel(); });
-    bc.addEventListener('touchstart', e => { if (!active) return; e.preventDefault(); const t = e.touches[0]; const h = cellAtPoint(t.clientX, t.clientY); if (h) startSel(h.r, h.c); }, { passive: false });
-    bc.addEventListener('touchmove',  e => { if (!active || !selecting) return; e.preventDefault(); const t = e.touches[0]; const h = cellAtPoint(t.clientX, t.clientY); if (h) hover(h.r, h.c); }, { passive: false });
+    bc.addEventListener('touchstart', e => { if (!active) return; e.preventDefault(); const t = e.touches[0]; const h = cellAtPoint(t.clientX, t.clientY); if (h) startSel(h.r, h.c); window.traceFx?.finger(t.clientX, t.clientY); }, { passive: false });
+    bc.addEventListener('touchmove',  e => { if (!active || !selecting) return; e.preventDefault(); const t = e.touches[0]; window.traceFx?.finger(t.clientX, t.clientY); const h = cellAtPoint(t.clientX, t.clientY); if (h) hover(h.r, h.c); }, { passive: false });
     bc.addEventListener('touchend', () => { if (active) endSel(); });
   }
 
@@ -7111,6 +7282,7 @@ function showPanel(panel) {
     stopDemo();   // the player is attempting → drop the demo
     clearIdle();  // and stop the idle countdown while they interact
     window.tileFx?.start(TUT_TILES);
+    window.traceFx?.start(TUT_TRACE);
     drawPath();
   }
 
@@ -7127,6 +7299,7 @@ function showPanel(panel) {
     const step = STEPS[stepIndex];
     const picked = path, word = picked.map(({ r, c }) => step.cells[r][c]).join('');
     const ok = word === step.target;
+    window.traceFx?.stop(TUT_TRACE);   // the comet and lit tiles go; the word goes back to plain text
     for (let r = 0; r < step.rows; r++) for (let c = 0; c < step.cols; c++) cellEls[r]?.[c]?.classList.remove('active');
     clearSvg();
     path = [];
@@ -7367,59 +7540,30 @@ function showPanel(panel) {
     body.appendChild(sec);
   }
 
-  // ── path drawing (mirrors the game's updatePathUI) ────────────────────────
+  // ── path drawing (the game's way: traceFx draws the comet, lights the tiles, flies the letters) ──
   function drawPath() {
     const step = STEPS[stepIndex];
-    $('tut-word').textContent = path.map(({ r, c }) => step.cells[r][c]).join('');
     for (let r = 0; r < step.rows; r++)
       for (let c = 0; c < step.cols; c++)
         cellEls[r]?.[c]?.classList.toggle('active', path.some(p => p.r === r && p.c === c));
     window.tileFx?.kick();
-    drawLines(path.map(p => cellCenter(p.r, p.c)), null);
+    window.traceFx?.sync();
   }
 
   function clearSvg() { const svg = $('tut-svg'); while (svg.firstChild) svg.removeChild(svg.firstChild); }
 
-  // pts: array of {x,y}; head: optional {x,y} marker for the demo "finger".
-  function drawLines(pts, head) {
-    const svg = $('tut-svg');
-    clearSvg();
+  // The demo's ghost finger, at head {x,y} on the board
+  function drawFinger(svg, head) {
     const cellRadius = cellRadiusPx();
-    if (pts.length >= 2) {
-      const lastP = pts[pts.length - 1], prevP = pts[pts.length - 2];
-      const dx = lastP.x - prevP.x, dy = lastP.y - prevP.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const ux = dx / dist, uy = dy / dist;
-      const defs = document.createElementNS(NS, 'defs');
-      const grad = document.createElementNS(NS, 'linearGradient');
-      grad.setAttribute('id', 'tut-seg-grad'); grad.setAttribute('gradientUnits', 'userSpaceOnUse');
-      grad.setAttribute('x1', prevP.x + ux * cellRadius); grad.setAttribute('y1', prevP.y + uy * cellRadius);
-      grad.setAttribute('x2', lastP.x - ux * cellRadius); grad.setAttribute('y2', lastP.y - uy * cellRadius);
-      const s1 = document.createElementNS(NS, 'stop'); s1.setAttribute('offset', '0%');   s1.setAttribute('stop-color', '#fed7aa');
-      const s2 = document.createElementNS(NS, 'stop'); s2.setAttribute('offset', '100%'); s2.setAttribute('stop-color', '#9a3412');
-      grad.appendChild(s1); grad.appendChild(s2); defs.appendChild(grad); svg.appendChild(defs);
-      pts.forEach((p, i) => {
-        if (i === 0) return;
-        const isLast = i === pts.length - 1;
-        const line = document.createElementNS(NS, 'line');
-        line.setAttribute('x1', pts[i - 1].x); line.setAttribute('y1', pts[i - 1].y);
-        line.setAttribute('x2', p.x); line.setAttribute('y2', p.y);
-        line.setAttribute('stroke', isLast ? 'url(#tut-seg-grad)' : '#fed7aa');
-        line.setAttribute('stroke-width', '7'); line.setAttribute('stroke-linecap', 'round');
-        line.setAttribute('opacity', isLast ? '1' : '0.5');
-        svg.appendChild(line);
-      });
-    }
-    if (head) {
-      const ro = Math.max(9, cellRadius * 0.55), ri = Math.max(5, cellRadius * 0.3);
-      const outer = document.createElementNS(NS, 'circle');
-      outer.setAttribute('cx', head.x); outer.setAttribute('cy', head.y); outer.setAttribute('r', ro);
-      outer.setAttribute('fill', 'rgba(194,65,12,0.18)');
-      svg.appendChild(outer);
-      const inner = document.createElementNS(NS, 'circle');
-      inner.setAttribute('cx', head.x); inner.setAttribute('cy', head.y); inner.setAttribute('r', ri);
-      inner.setAttribute('fill', '#c2410c');
-      svg.appendChild(inner);
-    }
+    const ro = Math.max(9, cellRadius * 0.55), ri = Math.max(5, cellRadius * 0.3);
+    const outer = document.createElementNS(NS, 'circle');
+    outer.setAttribute('cx', head.x); outer.setAttribute('cy', head.y); outer.setAttribute('r', ro);
+    outer.setAttribute('fill', 'rgba(194,65,12,0.18)');
+    svg.appendChild(outer);
+    const inner = document.createElementNS(NS, 'circle');
+    inner.setAttribute('cx', head.x); inner.setAttribute('cy', head.y); inner.setAttribute('r', ri);
+    inner.setAttribute('fill', '#c2410c');
+    svg.appendChild(inner);
   }
 
   // ── demo (animated hint) ──────────────────────────────────────────────────
@@ -7429,6 +7573,8 @@ function showPanel(panel) {
     demoActive = true;
     $('tut-hint-label').textContent = '';
     stopDemoRAF();
+    demoPath = []; demoHead = null;
+    window.traceFx?.start(TUT_DEMO);   // the demo traces the way the game does
     const t0 = performance.now();
     const fullPts = step.path.map(([r, c]) => cellCenter(r, c));
     const segLen = [];
@@ -7468,10 +7614,11 @@ function showPanel(panel) {
     for (let r = 0; r < step.rows; r++)
       for (let c = 0; c < step.cols; c++)
         cellEls[r]?.[c]?.classList.toggle('active', activeKeys.has(r + ',' + c));
-    const linePts = fullPts.slice(0, reachedIdx + 1);
-    const tail = linePts[linePts.length - 1];
-    if (!tail || tail.x !== head.x || tail.y !== head.y) linePts.push(head);
-    drawLines(linePts, head);
+    // the comet follows the ghost finger (traceFx redraws it every frame; a new tile updates the path)
+    demoHead = head;
+    const box = $('tut-board').getBoundingClientRect();
+    window.traceFx?.finger(box.left + head.x, box.top + head.y);
+    if (reachedIdx + 1 !== demoPath.length) { demoPath = step.path.slice(0, reachedIdx + 1).map(([r, c]) => ({ r, c })); window.traceFx?.sync(); }
   }
 
   function stopDemoRAF() { if (demoRAF) { cancelAnimationFrame(demoRAF); demoRAF = null; } }
@@ -7480,6 +7627,7 @@ function showPanel(panel) {
     if (resizeDemoTimer) { clearTimeout(resizeDemoTimer); resizeDemoTimer = null; }
     $('tut-hint-label').textContent = '';
     const step = STEPS[stepIndex];
+    window.traceFx?.stop(TUT_DEMO); demoPath = []; demoHead = null;
     for (let r = 0; r < step.rows; r++) for (let c = 0; c < step.cols; c++) cellEls[r]?.[c]?.classList.remove('active');
     clearSvg();
   }
