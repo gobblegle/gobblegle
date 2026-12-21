@@ -8206,14 +8206,21 @@ var gStats = (() => {
     // run as a solid line, and you in green. Each run stops where its player stopped.
     function heatGrid(pl, N, XM, C) {
         const cw = XM / C, g = Array.from({ length: C }, () => new Array(N + 1).fill(0));
+        // g.t: the time each square's pop-up gives, the latest moment counted in it (runs
+        // don't change after they stop, so every player in the square still had that many).
+        g.t = Array.from({ length: C }, () => new Array(N + 1).fill(0));
         for (const p of pl) {
             let w = 0;
             for (let c = 0; c < C; c++) {
-                const t = (c + 0.5) * cw;
-                if (t > p.last) break;
+                // Each slice counts words at its middle, except the slice the player
+                // stopped in: that one counts at the moment they stopped, so the last
+                // word found shows (Tom, 2026-12-21: the top square said 29 of 30).
+                if (c * cw >= p.last) break;
+                const t = (c + 1) * cw >= p.last ? p.last : (c + 0.5) * cw;
                 while (w < p.ts.length && p.ts[w] <= t) w++;
                 if (w > N) break;   // past the top of the chart: it goes off the chart (Tom), not along the edge
                 g[c][w]++;
+                g.t[c][w] = Math.max(g.t[c][w], t);
             }
         }
         return g;
@@ -8242,7 +8249,7 @@ var gStats = (() => {
             if (!n) continue;
             el('rect', { x: X(c * cw), y: Y(w + 0.5), width: X(cw) - X(0) + 0.3, height: Y(0) - Y(1) + 0.3, fill: P.heat,
                 'fill-opacity': P.op(n / o.max).toFixed(3),
-                'data-tip': `${o.who(n)} had ${plural(w, 'word', 'words')} at ${fmtM((c + 0.5) * cw)}` }, svg);
+                'data-tip': `${o.who(n)} had ${plural(w, 'word', 'words')} at ${fmtM(g.t[c][w])}` }, svg);
         }
         el('line', { x1: L, x2: L + W, y1: Y(0), y2: Y(0), stroke: P.axis }, svg);
         for (let m = 0; m <= XM + 1e-9; m += o.xs.step) tx(svg, X(m), T + H + 14, m, { 'text-anchor': 'middle', fill: P.ink });
