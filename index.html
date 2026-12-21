@@ -55,7 +55,7 @@
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background: var(--bg); color: var(--text);
-            min-height: 100vh; display: flex; flex-direction: column;
+            min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
             align-items: center; overflow-x: hidden; touch-action: manipulation;
         }
 
@@ -117,6 +117,7 @@
         .game-container {
             width: 100%; max-width: 540px; padding: 14px 16px;
             display: flex; flex-direction: column; gap: 10px;
+            flex: 1 0 auto;   /* fills the screen, so the Reddit alien can sit low */
         }
         .info-bar {
             display: flex; justify-content: space-between; align-items: center;
@@ -327,6 +328,14 @@
         @media (prefers-reduced-motion: reduce) { #sideways-cover .sc-phone { animation: none; } }
 
         .timer { text-align: center; font-size: 1.1rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.12em; }
+        /* r/gobblegle: just the Reddit alien as a solid silhouette (no eyes or mouth), faint, always centred below the puzzle and
+           low on the screen (Tom, 2026-12-21). Shape: Simple Icons' Reddit logo (CC0)
+           without its circle. The game area fills the visible screen (100dvh) and the
+           alien sits at its bottom; on short screens it sits right under the timer. */
+        .reddit-link { align-self: center; display: block; width: 27px; height: 24px; margin-top: auto; margin-bottom: env(safe-area-inset-bottom, 0px); line-height: 0;
+            color: var(--text-muted); opacity: 0.45; -webkit-tap-highlight-color: transparent; }
+        .reddit-link svg { width: 100%; height: 100%; }
+        .reddit-link:hover, .reddit-link:active { opacity: 0.8; }
         .timer.urgent { color: var(--error); animation: pulse 1s infinite; }
         @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.6} }
 
@@ -897,6 +906,7 @@
         </div>
     </div>
     <div class="timer" id="timer-display">00:00</div>
+    <a class="reddit-link" href="https://www.reddit.com/r/gobblegle/" target="_blank" rel="noopener" title="r/gobblegle on Reddit" aria-label="r/gobblegle on Reddit"><svg viewBox="2.39 3.2 19.21 16.8" aria-hidden="true"><path fill="currentColor" d="M16.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.150-2.032 2.341v.007c1.776.067 3.400.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.870-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.640-1.365v-.01c0-1.663 1.263-3.034 2.880-3.207.188-.911.993-1.595 1.959-1.595Z"/></svg></a>
     <div id="answer-reveal-section" style="display:none;margin-top:6px"></div>
 </div>
 
@@ -2863,13 +2873,14 @@ function updateCellSize() {
     const infoBarH   = document.getElementById('info-bar')?.offsetHeight || 42;
     const previewH   = document.getElementById('word-preview')?.offsetHeight || 46;
     const timerH     = document.getElementById('timer-display')?.offsetHeight || 28;
+    const redditH    = (document.querySelector('#game-container .reddit-link')?.offsetHeight || 26) + 10;   // logo + its gap
     const rotateBtnH = 34;
 
     const paddingV = 28;
     const gapsV    = 30;
     const safetyV  = 8;
 
-    const availH = Math.max(60, window.innerHeight - headerH - roomBarH - infoBarH - previewH - timerH - rotateBtnH - paddingV - gapsV - safetyV);
+    const availH = Math.max(60, window.innerHeight - headerH - roomBarH - infoBarH - previewH - timerH - redditH - rotateBtnH - paddingV - gapsV - safetyV);
     const availW = Math.min(window.innerWidth - 32, 508);
 
     const gap = 8;
