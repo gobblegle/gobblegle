@@ -8480,7 +8480,8 @@ var gStats = (() => {
     // Every player: a dot per player, minutes across, words found up, coloured by hints.
     function dots(svg, pl, you, N, xs) {
         svg.innerHTML = '';
-        const l = 26, t = 8, w = 266, h = 176, XM = xs.max, N1 = Math.max(1, N);
+        const l = 40, t = 8, w = 252, h = 176,   // l: room for the "Words" label left of the numbers (Tom, 2026-12-21)
+              XM = xs.max, N1 = Math.max(1, N);
         svg.dataset.plot = [l, t, l + w, t + h].join();
         const x = m => l + Math.min(Math.max(m, 0), XM) / XM * w, y = v => t + h - Math.min(v, N1) / N1 * h;
         const surf = css('--surface');
