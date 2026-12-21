@@ -8689,13 +8689,20 @@ var gStats = (() => {
             <div class="stats-h">Every player</div>
             ${svgTag('stats-svg g-dots', 220, 'A dot for every player: minutes across, words found up, coloured by hints used; you in green')}
             ${dotLegend()}`;
+        // Everyone = the other players AND you (Tom, 2026-12-20: "My results should be
+        // included in the global average"). Your run counts in the runs heat map, the
+        // average run, the finish average and the % finished. The headline still compares
+        // you with the others, and the dot chart draws you once, in green.
+        const yts = you?.ts.length ? [...you.ts].sort((a, b) => a - b) : null;
+        const me = yts ? { h: you.h, ts: yts, fin: !!you.fin, last: you.fin ? you.T : yts[yts.length - 1], N: you.N, me: true } : null;
+        const every = me ? [...all, me] : all;
         const N = Math.max(you?.N || 0, ...all.map(p => p.N || p.ts.length));
         const xs = xScale(all.map(p => p.last), you);
-        const fullMax = Math.max(1, gridMax(heatGrid(all, N, xs.max, 60)));   // scale stays put as the slider moves
-        const fins = all.filter(p => p.fin);
+        const fullMax = Math.max(1, gridMax(heatGrid(every, N, xs.max, 60)));   // scale stays put as the slider moves
+        const fins = every.filter(p => p.fin);
         body.querySelector('.g-fin').textContent = fins.length
-            ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / all.length * 100)}% of all players finished`
-            : 'No one else has finished yet';
+            ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / every.length * 100)}% of all players finished`
+            : 'No one has finished yet';
         const gs = body.querySelector('.g-slabs');
         wireKey(gs.nextElementSibling, slabs(gs, all, you, 'players', 'You'));
         wireSlider(body, k => k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`, k => {
@@ -8707,7 +8714,7 @@ var gStats = (() => {
                 const at = you.T, mine = you.ts.length;
                 head.textContent = `Ahead of ${Math.round(pl.filter(p => p.ts.filter(x => x <= at).length < mine).length / pl.length * 100)}% of players`;
             } else head.textContent = 'Play this puzzle to see where you stand';
-            race(body.querySelector('.g-race'), pl, { N, xs, max: fullMax, you, youName: 'You', who: n => plural(n, 'player', 'players') });
+            race(body.querySelector('.g-race'), every.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'You', who: n => plural(n, 'player', 'players') });
             dots(body.querySelector('.g-dots'), pl, you, N, xs);
         });
     }
