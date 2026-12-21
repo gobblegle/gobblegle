@@ -8282,9 +8282,11 @@ var gStats = (() => {
         // Finish marks: your finish time (green) and the average finish (gold) each sit on
         // the time axis, on a small arrow like the share graph's hint arrows, with the time
         // above it and a faint dashed line up to the end of the run (Tom, 2026-12-20/21).
-        // When the two are close they sit side by side, earlier on the left, and their
-        // times move apart so they never overlap.
-        const you = o.you, y0 = Y(0), ah = 5, aw = 3;
+        // Each line sits exactly at its time; only when the two would overlap do they sit
+        // side by side, touching, earlier on the left (Tom, 2026-12-21). The arrows sit
+        // under their lines, so close times overlap; the times above them move apart so
+        // they never overlap.
+        const you = o.you, y0 = Y(0), ah = 5, aw = 3, lw = 1.5;
         const apart = (a, b, need, lo, hi) => {
             if (b.p - a.p < need) { const mid = (a.p + b.p) / 2; a.p = mid - need / 2; b.p = mid + need / 2; }
             const sh = Math.max(0, lo - a.p) - Math.max(0, b.p - hi);
@@ -8294,10 +8296,13 @@ var gStats = (() => {
         if (avgEnd != null) marks.push({ t: avgEnd, top: Y(N) + 2, c: P.avg, ink: P.avg });
         if (you?.fin && you.ts.length) marks.push({ t: you.T, top: Y(you.ts.length) + 6, c: P.dot, ink: P.youText });
         marks.sort((a, b) => a.t - b.t);
-        marks.forEach(m => { m.p = Math.min(Math.max(X(m.t), L + aw), L + W - aw); });
-        if (marks.length === 2) apart(marks[0], marks[1], 2 * aw + 3, L + aw, L + W - aw);
+        marks.forEach(m => { m.p = X(m.t); });
+        if (marks.length === 2 && marks[1].p - marks[0].p < lw) {
+            const mid = (marks[0].p + marks[1].p) / 2;
+            marks[0].p = mid - lw / 2; marks[1].p = mid + lw / 2;
+        }
         for (const m of marks) if (m.top < y0 - ah - 16)
-            el('line', { x1: m.p, x2: m.p, y1: y0 - ah - 16, y2: m.top, stroke: m.c, 'stroke-opacity': 0.55, 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
+            el('line', { x1: m.p, x2: m.p, y1: y0 - ah - 16, y2: m.top, stroke: m.c, 'stroke-opacity': 0.55, 'stroke-width': lw, 'stroke-dasharray': '3 3' }, svg);
         if (avgD) el('path', { d: avgD, fill: 'none', stroke: P.avg, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
         if (you && you.ts.length) {
             el('path', { d: step(you.ts, you.T), fill: 'none', stroke: P.line, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
