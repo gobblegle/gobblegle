@@ -544,7 +544,8 @@
         .stats-leg.press span.on { background: var(--st-tile); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
         .st-nums, .st-you { pointer-events: none; }
         .st-num { transition: transform .15s ease-out; }
-        .stats-card svg, .stats-svg { width: 100%; height: auto; display: block; overflow: visible; }
+        .stats-card svg, .stats-svg { width: 100%; height: auto; display: block; overflow: visible;
+            user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
         .stats-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--text-muted); margin-top: 6px; }
         .stats-leg span { display: flex; align-items: center; gap: 4px; }
         .stats-leg i { display: inline-block; border-radius: 2px; }
@@ -8210,6 +8211,7 @@ var gStats = (() => {
         svg.innerHTML = '';
         const P = racePal();
         const L = 26, T = 8, W = 266, H = 190, N = Math.max(1, o.N), XM = o.xs.max, C = 60, cw = XM / C;
+        svg.dataset.plot = [L, T, L + W, T + H].join();   // for the pop-up guide lines (wireTips)
         const X = m => L + Math.min(Math.max(m, 0), XM) / XM * W, Y = w => T + H - Math.min(w, N) / N * H;
         for (let w = 0; w <= N; w += yStep(N)) {
             el('line', { x1: L, x2: L + W, y1: Y(w), y2: Y(w), stroke: P.grid }, svg);
@@ -8232,30 +8234,77 @@ var gStats = (() => {
             if (endT != null && endT > (ts[ts.length - 1] || 0)) d += `L${X(endT)},${Y(ts.length)}`;
             return d;
         };
-        // The average run: for each word count, the typical time players reached it. It
-        // stops once fewer than a quarter of the runs got that far, so one odd run (a giant
-        // old board) can't drag it off on its own.
-        const avg = [], need = Math.max(1, Math.ceil(pl.length * 0.25)); let prev = 0;
-        for (let k = 1; k <= N; k++) {
-            const v = pl.filter(p => p.ts.length >= k).map(p => p.ts[k - 1]).sort((a, b) => a - b);
-            if (v.length < need) break;
-            prev = Math.max(prev, v[Math.floor(v.length / 2)]);
-            avg.push(prev);
+        // The average run.
+        // Everyone's progress (o.avgFin; Tom, 2026-12-21, "Option A"): the players who
+        // finished, averaged word by word, so it always sits between the finished runs and
+        // ends at their average finish time. Until someone finishes, it's the average number
+        // of words found at each moment, everyone counted.
+        // Your runs: for each word count, the typical time your past games reached it. It
+        // stops once fewer than a quarter of them got that far, so one odd run (a giant old
+        // board) can't drag it off on its own.
+        let avgD = null, avgEnd = null;
+        if (o.avgFin) {
+            const F = pl.filter(p => p.fin && p.ts.length);
+            if (F.length) {
+                // A finisher has every word by their finish time (a word added to the puzzle
+                // after they played has no find time of its own).
+                const avg = []; let prev = 0;
+                for (let k = 1; k <= N; k++) {
+                    prev = Math.max(prev, F.reduce((a, p) => a + Math.min(k <= p.ts.length ? p.ts[k - 1] : p.last, p.last), 0) / F.length);
+                    avg.push(prev);
+                }
+                avgEnd = Math.max(prev, F.reduce((a, p) => a + p.last, 0) / F.length);
+                avgD = step(avg, avgEnd);
+            } else if (pl.length) {
+                const all = pl.flatMap(p => p.ts).sort((a, b) => a - b);
+                let d = `M${X(0)},${Y(0)}`, w = 0;
+                for (const t of all) { d += `L${X(t)},${Y(w)}`; w += 1 / pl.length; d += `L${X(t)},${Y(w)}`; }
+                avgD = d;
+            }
+        } else {
+            const avg = [], need = Math.max(1, Math.ceil(pl.length * 0.25)); let prev = 0;
+            for (let k = 1; k <= N; k++) {
+                const v = pl.filter(p => p.ts.length >= k).map(p => p.ts[k - 1]).sort((a, b) => a - b);
+                if (v.length < need) break;
+                prev = Math.max(prev, v[Math.floor(v.length / 2)]);
+                avg.push(prev);
+            }
+            if (avg.length) avgD = step(avg);
         }
-        if (avg.length) el('path', { d: step(avg), fill: 'none', stroke: P.avg, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
-        const you = o.you;
-        if (!you || !you.ts.length) return;
-        // Your finish time sits on the time axis, on a small green arrow like the share
-        // graph's hint arrows, with a faint dashed line up to your dot (Tom, 2026-12-20).
-        const cx = X(you.T), cy = Y(you.ts.length), y0 = Y(0), ah = 5, aw = 3;
-        if (you.fin && cy + 6 < y0 - ah - 16)
-            el('line', { x1: cx, x2: cx, y1: y0 - ah - 16, y2: cy + 6, stroke: P.dot, 'stroke-opacity': 0.55, 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
-        el('path', { d: step(you.ts, you.T), fill: 'none', stroke: P.line, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
-        el('circle', { cx, cy, r: 4, fill: P.dot, stroke: P.bg, 'stroke-width': 2, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
-        if (!you.fin) return;
-        el('path', { d: `M${cx},${y0 - ah}L${cx - aw},${y0}L${cx + aw},${y0}Z`, fill: P.dot }, svg);
-        tx(svg, Math.min(Math.max(cx, L + 14), L + W - 14), y0 - ah - 4, fmtM(you.T), { 'text-anchor': 'middle', fill: P.youText, 'font-weight': 700, 'font-size': 12,
-            stroke: P.bg, 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' });
+        // Finish marks: your finish time (green) and the average finish (gold) each sit on
+        // the time axis, on a small arrow like the share graph's hint arrows, with the time
+        // above it and a faint dashed line up to the end of the run (Tom, 2026-12-20/21).
+        // When the two are close they sit side by side, earlier on the left, and their
+        // times move apart so they never overlap.
+        const you = o.you, y0 = Y(0), ah = 5, aw = 3;
+        const apart = (a, b, need, lo, hi) => {
+            if (b.p - a.p < need) { const mid = (a.p + b.p) / 2; a.p = mid - need / 2; b.p = mid + need / 2; }
+            const sh = Math.max(0, lo - a.p) - Math.max(0, b.p - hi);
+            a.p += sh; b.p += sh;
+        };
+        const marks = [];
+        if (avgEnd != null) marks.push({ t: avgEnd, top: Y(N) + 2, c: P.avg, ink: P.avg });
+        if (you?.fin && you.ts.length) marks.push({ t: you.T, top: Y(you.ts.length) + 6, c: P.dot, ink: P.youText });
+        marks.sort((a, b) => a.t - b.t);
+        marks.forEach(m => { m.p = Math.min(Math.max(X(m.t), L + aw), L + W - aw); });
+        if (marks.length === 2) apart(marks[0], marks[1], 2 * aw + 3, L + aw, L + W - aw);
+        for (const m of marks) if (m.top < y0 - ah - 16)
+            el('line', { x1: m.p, x2: m.p, y1: y0 - ah - 16, y2: m.top, stroke: m.c, 'stroke-opacity': 0.55, 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
+        if (avgD) el('path', { d: avgD, fill: 'none', stroke: P.avg, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+        if (you && you.ts.length) {
+            el('path', { d: step(you.ts, you.T), fill: 'none', stroke: P.line, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+            el('circle', { cx: X(you.T), cy: Y(you.ts.length), r: 4, fill: P.dot, stroke: P.bg, 'stroke-width': 2, 'data-tip': `${o.youName}: ${plural(you.ts.length, 'word', 'words')} at ${fmtM(you.T)}` }, svg);
+        }
+        for (const m of marks) el('path', { d: `M${m.p},${y0 - ah}L${m.p - aw},${y0}L${m.p + aw},${y0}Z`, fill: m.c }, svg);
+        const labs = marks.map(m => {
+            const e = tx(svg, 0, y0 - ah - 4, fmtM(m.t), { 'text-anchor': 'middle', fill: m.ink, 'font-weight': 700, 'font-size': 12,
+                stroke: P.bg, 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' });
+            let w = 0; try { w = e.getComputedTextLength(); } catch {}
+            w = (w || e.textContent.length * 7) + 2;
+            return { e, w, p: Math.min(Math.max(m.p, L + w / 2), L + W - w / 2) };
+        });
+        if (labs.length === 2) apart(labs[0], labs[1], (labs[0].w + labs[1].w) / 2 + 6, L + labs[0].w / 2, L + W - labs[1].w / 2);
+        labs.forEach(l => l.e.setAttribute('x', l.p.toFixed(1)));
     }
 
     // Finish times: ten groups, five thin slabs each (no hints at the front, all
@@ -8432,6 +8481,7 @@ var gStats = (() => {
     function dots(svg, pl, you, N, xs) {
         svg.innerHTML = '';
         const l = 26, t = 8, w = 266, h = 176, XM = xs.max, N1 = Math.max(1, N);
+        svg.dataset.plot = [l, t, l + w, t + h].join();
         const x = m => l + Math.min(Math.max(m, 0), XM) / XM * w, y = v => t + h - Math.min(v, N1) / N1 * h;
         const surf = css('--surface');
         for (let v = 0; v <= N1; v += yStep(N1)) {
@@ -8567,10 +8617,12 @@ var gStats = (() => {
     }
     // Tom, 2026-12-19: swipe left for You, right for Global. Only a clearly sideways,
     // quick swipe counts, so scrolling up and down never switches; the hints slider and the
-    // finish-times key are left alone, since sliding along them is sideways too.
+    // finish-times key are left alone, since sliding along them is sideways too, and so is
+    // a finger held on a chart and slid around it to read its numbers (u.scrub, wireTips).
     function wireSwipe(u, el) {
         let s = null;
         el.addEventListener('touchstart', e => {
+            u.scrub = false;
             s = e.touches.length === 1 && !e.target.closest('.stats-slider, .stats-leg.press')
                 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
         }, { passive: true });
@@ -8579,31 +8631,105 @@ var gStats = (() => {
             if (!s || ui !== u) return;
             const c = e.changedTouches[0], dx = c.clientX - s.x, dy = c.clientY - s.y, ms = Date.now() - s.t;
             s = null;
+            if (u.scrub) return;
             if (Math.abs(dx) >= 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && ms < 800) setTab(dx < 0 ? 'you' : 'global');
         }, { passive: true });
         el.addEventListener('touchcancel', () => { s = null; }, { passive: true });
     }
     document.addEventListener('keydown', e => { if (ui && e.key === 'Escape') close(); });
 
-    // Hover or tap any slab, dot or heat cell for its numbers.
+    // Touch (or point at) any chart for its numbers (Tom, 2026-12-21). The slab, dot or
+    // heat cell under your finger is picked, or else the nearest one within reach, so you
+    // don't have to hit it exactly; a ring marks it, and its numbers float well above your
+    // finger. Hold your finger still for a moment, then slide it around the chart: the pick
+    // follows it live and the page stays put. A quick swipe still scrolls or switches tabs.
+    const TIP_REACH = { touch: 44, mouse: 24 }, TIP_HOLD = 150, TIP_SLOP = 8, TIP_LIFT = 72;
     function wireTips(u) {
-        let hideT = 0;
-        const hide = () => { u.tip.style.display = 'none'; };
-        const show = e => {
-            const t = e.target.closest?.('[data-tip]');
-            if (!t || !u.body.contains(t)) { if (e.pointerType === 'mouse') hide(); return; }
+        let hideT = 0, mark = null, s = null;
+        const unmark = () => { mark?.remove(); mark = null; };
+        const hide = () => { clearTimeout(hideT); u.tip.style.display = 'none'; unmark(); };
+        const chartOf = t => { const svg = t?.closest?.('svg'); return svg && u.body.contains(svg) && svg.querySelector('[data-tip]') ? svg : null; };
+        const spots = svg => [...svg.querySelectorAll('[data-tip]')].map(t => ({ t, r: t.getBoundingClientRect() }));
+        function pick(svg, list, x, y, reach) {
+            const hit = document.elementFromPoint(x, y)?.closest?.('[data-tip]');
+            if (hit && svg.contains(hit)) return hit;
+            let best = null, bd = reach;
+            for (const { t, r } of list) {
+                const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+                if (d < bd) { bd = d; best = t; }
+            }
+            return best;
+        }
+        // The marker: a ring round a dot, a box round a heat cell or slab. On the two flat
+        // charts, faint guide lines also run from it to both axes, so you can still see
+        // which one it is while your finger covers it.
+        function ring(svg, t) {
+            const c = css('--text'), o = { fill: 'none', stroke: c, 'stroke-width': 2 };
+            const m = el('g', { 'pointer-events': 'none' }, svg);
+            let cx, cy;
+            if (t.tagName === 'circle') {
+                cx = +t.getAttribute('cx'); cy = +t.getAttribute('cy');
+                el('circle', Object.assign({ cx, cy, r: +t.getAttribute('r') + 3 }, o), m);
+            } else {
+                const b = t.getBBox();
+                cx = b.x + b.width / 2; cy = b.y + b.height / 2;
+                el('rect', Object.assign({ x: b.x - 2, y: b.y - 2, width: b.width + 4, height: b.height + 4, rx: 2 }, o), m);
+            }
+            const plot = svg.dataset.plot?.split(',').map(Number);
+            if (plot) {
+                const g = { stroke: c, 'stroke-opacity': 0.5, 'stroke-width': 1, 'stroke-dasharray': '2 2' };
+                el('line', Object.assign({ x1: plot[0], x2: cx, y1: cy, y2: cy }, g), m);
+                el('line', Object.assign({ x1: cx, x2: cx, y1: cy, y2: plot[3] }, g), m);
+            }
+            m.__for = t;
+            return m;
+        }
+        function show(svg, t, x, y, touch) {
+            if (!t) { u.tip.style.display = 'none'; unmark(); return; }
             u.tip.textContent = t.getAttribute('data-tip');
             u.tip.style.display = 'block';
             const r = u.tip.getBoundingClientRect();
-            u.tip.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, e.clientX - r.width / 2)) + 'px';
-            u.tip.style.top = Math.max(6, e.clientY - r.height - 14) + 'px';
+            u.tip.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, x - r.width / 2)) + 'px';
+            u.tip.style.top = Math.max(6, y - r.height - (touch ? TIP_LIFT : 14)) + 'px';
+            if (!mark || mark.__for !== t || !mark.isConnected) { unmark(); mark = ring(svg, t); }
+        }
+        u.body.addEventListener('touchstart', e => {
+            if (s) clearTimeout(s.hold);
+            s = null;
+            const svg = e.touches.length === 1 && chartOf(e.target);
+            if (!svg) return;
+            const p = e.touches[0];
+            s = { svg, list: spots(svg), x: p.clientX, y: p.clientY, scrub: false };
+            s.hold = setTimeout(() => { if (s) s.scrub = u.scrub = true; }, TIP_HOLD);
             clearTimeout(hideT);
-            if (e.pointerType !== 'mouse') hideT = setTimeout(hide, 2200);
-        };
-        u.body.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') show(e); });
-        u.body.addEventListener('pointerdown', show);
-        u.body.addEventListener('pointerleave', hide);
-        u.body.addEventListener('scroll', hide, { passive: true });
+            show(svg, pick(svg, s.list, p.clientX, p.clientY, TIP_REACH.touch), p.clientX, p.clientY, true);
+        }, { passive: true });
+        u.body.addEventListener('touchmove', e => {
+            if (!s) return;
+            const p = e.touches[0];
+            if (e.touches.length > 1) { clearTimeout(s.hold); s = null; hide(); return; }
+            if (!s.scrub) {   // moved off before the hold: it's a scroll or a swipe
+                if (Math.hypot(p.clientX - s.x, p.clientY - s.y) > TIP_SLOP) { clearTimeout(s.hold); s = null; hide(); }
+                return;
+            }
+            if (e.cancelable) e.preventDefault();
+            show(s.svg, pick(s.svg, s.list, p.clientX, p.clientY, TIP_REACH.touch), p.clientX, p.clientY, true);
+        }, { passive: false });
+        u.body.addEventListener('touchend', () => {
+            if (!s) return;
+            clearTimeout(s.hold); s = null;
+            clearTimeout(hideT); hideT = setTimeout(hide, 2200);
+        }, { passive: true });
+        u.body.addEventListener('touchcancel', () => { if (s) clearTimeout(s.hold); s = null; hide(); }, { passive: true });
+        u.body.addEventListener('contextmenu', e => { if (chartOf(e.target)) e.preventDefault(); });
+        u.body.addEventListener('pointermove', e => {
+            if (e.pointerType !== 'mouse') return;
+            const svg = chartOf(e.target);
+            if (!svg) { hide(); return; }
+            show(svg, pick(svg, spots(svg), e.clientX, e.clientY, TIP_REACH.mouse), e.clientX, e.clientY, false);
+        });
+        u.body.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hide(); });
+        u.body.addEventListener('scroll', () => { if (!s?.scrub) hide(); }, { passive: true });
     }
 
     // Tom, 2026-12-20: switching Daily/Wattle keeps your place, so you can flip back and
@@ -8639,7 +8765,8 @@ var gStats = (() => {
     }
 
     // The hints slider (Global and You): k = include games with up to k hints. One value
-    // for both tabs, starting at the hints you used on today's puzzle.
+    // for both tabs, starting at 4 = all players, all hints (Tom, 2026-12-21: "User can
+    // slide to see the others"). Was: the hints you used on today's puzzle.
     const sliderHtml = aria => `<div class="stats-slider">
                 <div class="stats-slider-top"><span>Hints used</span><b class="hint-lbl"></b></div>
                 <input type="range" min="0" max="4" step="1" aria-label="${aria}">
@@ -8656,7 +8783,7 @@ var gStats = (() => {
     function renderGlobal(p) {
         const t = ui.track, date = dateFor(t), body = ui.body;
         const you = youFor(t, date);
-        if (ui.hints == null) ui.hints = you ? you.h : 0;
+        if (ui.hints == null) ui.hints = 4;
         if (!date) { body.innerHTML = `<div class="stats-empty">Everyone's stats are kept for the daily puzzles only.</div>`; return; }
         // Switching puzzles: the old charts stay up, faded, until the new ones are in, so
         // the page doesn't jump to the top while it loads.
@@ -8714,7 +8841,7 @@ var gStats = (() => {
                 const at = you.T, mine = you.ts.length;
                 head.textContent = `Ahead of ${Math.round(pl.filter(p => p.ts.filter(x => x <= at).length < mine).length / pl.length * 100)}% of players`;
             } else head.textContent = 'Play this puzzle to see where you stand';
-            race(body.querySelector('.g-race'), every.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'You', who: n => plural(n, 'player', 'players') });
+            race(body.querySelector('.g-race'), every.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'You', avgFin: true, who: n => plural(n, 'player', 'players') });
             dots(body.querySelector('.g-dots'), pl, you, N, xs);
         });
     }
@@ -8723,7 +8850,7 @@ var gStats = (() => {
         const t = ui.track, date = dateFor(t), body = ui.body;
         const all = loadHist(t), entries = Object.entries(all).filter(([, e]) => e && e.n > 0);
         const you = youFor(t, date);
-        if (ui.hints == null) ui.hints = you ? you.h : 0;
+        if (ui.hints == null) ui.hints = 4;
         const played = entries.length;
         const finished = entries.filter(([, e]) => e.f != null);
         const times = finished.map(([, e]) => e.f);
