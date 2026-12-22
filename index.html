@@ -9317,10 +9317,8 @@ var gStats = (() => {
         const achCounts = ACH.map(a => [achFor(a, t), entries.filter(([, e]) => has(e, a.id)).length]).filter(([, n]) => n > 0);
         const top = topMilestone(finished.length);
         // Puzzles finished: always the first badge, its milestone inside (Tom, 2026-12-22)
-        const nextMile = n => { for (const m of [5, 10, 15, 25, 50, 75, 100, 150]) if (n < m) return m; return (Math.floor(n / 50) + 1) * 50; };
         const fin = finished.length;
-        const mileD = (fin ? `Finished ${plural(fin, trackName(t) + ' puzzle', trackName(t) + ' puzzles')}` : `No ${trackName(t)} puzzles finished yet`)
-            + `. Next milestone: ${nextMile(fin)}+`;
+        const mileD = fin ? `Finished ${plural(fin, trackName(t) + ' puzzle', trackName(t) + ' puzzles')}` : `No ${trackName(t)} puzzles finished yet`;
         const mileBadge = `<div data-d="${mileD}" aria-label="Puzzles finished: ${mileD}"><div class="ic mile">${top ? top + '+' : fin}</div>Puzzles finished<small>${fin} to date</small></div>`;
         // Hold Fastest or Longest game: the fastest and longest finish for each number of hints
         const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
