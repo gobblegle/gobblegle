@@ -560,6 +560,7 @@
         .stats-slider input::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 3px solid var(--primary); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
         .stats-slider-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); padding: 0 13px; }
         .stats-sub { text-align: center; color: var(--text-muted); font-size: 12px; }
+        .stats-snap { padding: 6px 0; border-bottom: 1px solid var(--border); }
         .stats-headline { text-align: center; font-size: 20px; font-weight: 700; margin: 4px 0 10px; }
         .stats-h { font-weight: 700; text-align: center; margin: 14px 0 4px; }
         .stats-h:first-child { margin-top: 4px; }
@@ -840,7 +841,7 @@
     try {
         const _tp = new URLSearchParams(location.search);
         let _willTutorial = false;
-        if (!_tp.get('room')) {
+        if (!_tp.get('room') && !_tp.has('stats')) {   // a shared Stats link: no tutorial this time
             if (_tp.has('tutorial')) _willTutorial = _tp.get('tutorial') !== '0';
             else _willTutorial = localStorage.getItem('G2_tutorial_done') !== '1';
         }
@@ -2833,6 +2834,10 @@ window.addEventListener('DOMContentLoaded', async () => {
                 + 'Something went wrong loading the game.<br>Please close this tab and reopen it.</p>';
         }
     }
+
+    // A shared Stats link (?stats=…): show that player's Stats over the game.
+    const sharedStats = new URLSearchParams(location.search).get('stats');
+    if (sharedStats !== null) setTimeout(() => window.gStats?.openShared(sharedStats), 0);
 
     // Dismissing the Found dialog must not also activate whatever is underneath
     // it (notably "Show Answers", which sits directly below). Touch devices close
@@ -7213,6 +7218,7 @@ function showPanel(panel) {
   function shouldShow() {
     const p = new URLSearchParams(location.search);
     if (p.get('room')) return false;
+    if (p.has('stats')) return false;   // someone's shared Stats: the tutorial waits for the next visit
     if (p.has('tutorial')) return p.get('tutorial') !== '0';  // explicit override always wins
     // Show to ANYONE who hasn't seen it yet — including established players, who
     // have play history but have never been shown this (new) tutorial. Once it's
@@ -9211,11 +9217,13 @@ var gStats = (() => {
         close();
         const overlay = document.createElement('div');
         overlay.className = 'stats-overlay';
-        overlay.innerHTML = `<div class="stats-modal" role="dialog" aria-modal="true" aria-label="Stats">
+        const title = src.shared ? 'Shared stats' : 'Stats';
+        overlay.innerHTML = `<div class="stats-modal" role="dialog" aria-modal="true" aria-label="${title}">
             <div class="stats-head">
-                <div class="stats-title-row"><span class="stats-title">Stats</span>
+                <div class="stats-title-row"><span class="stats-title">${title}</span>
                     <div class="stats-track" role="group" aria-label="Puzzle"><button data-t="daily">Daily</button><button data-t="mini">Wattle</button></div></div>
                 <div class="stats-tabs" role="tablist"><button data-tab="global" role="tab">Global</button><button data-tab="you" role="tab">You</button></div>
+                ${src.at ? `<div class="stats-sub stats-snap">${snapText(src.at)}</div>` : ''}
             </div>
             <div class="stats-body"></div>
             <div class="stats-foot">${src.shared ? '' : '<button class="btn btn-outline btn-sm stats-share">Share</button>'}<button class="btn btn-outline btn-sm stats-close">Close</button></div>
@@ -9223,7 +9231,7 @@ var gStats = (() => {
         overlay.onclick = e => { if (e.target === overlay) close(); };
         document.body.appendChild(overlay);
         ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), achTip: overlay.querySelector('.ach-tip'),
-            track: track(), tab: startTab || 'global', hints: null, src };
+            track: src.tr || track(), tab: startTab || src.tb || 'global', hints: null, src };
         overlay.querySelector('.stats-close').onclick = close;
         const shareBtn = overlay.querySelector('.stats-share');
         if (shareBtn) shareBtn.onclick = () => shareClick(shareBtn);
@@ -9238,7 +9246,34 @@ var gStats = (() => {
         render();
         overlay.querySelector('.stats-close').focus({ preventScroll: true });
     }
-    function close() { ui?.overlay.remove(); ui = null; }
+    function close() {
+        const wasShared = ui?.src.shared;
+        ui?.overlay.remove(); ui = null;
+        if (wasShared) updateUrlParams({ stats: null });   // closed: back to the plain game link
+    }
+    // "A snapshot from Dec. 22, 2026, 8:14 am" (your own clock)
+    function snapText(at) {
+        const d = new Date(at), p2 = n => String(n).padStart(2, '0'), h = d.getHours();
+        return `A snapshot from ${fmtDate(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`)}, ${h % 12 || 12}:${p2(d.getMinutes())} ${h < 12 ? 'am' : 'pm'}`;
+    }
+    // A shared Stats link: the overlay opens at once, then fills in when the player's
+    // records are in. A link that doesn't decode never draws anything.
+    function openShared(code) {
+        const p = shareDecode(code);
+        const holder = { shared: true, at: p?.at, tr: p?.tr, tb: p?.tb,
+            msg: p ? 'Loading shared stats…' : "This stats link doesn't work. It may have been copied incompletely." };
+        open(null, holder);
+        if (!p) return;
+        const u = ui;
+        sharedSource(p).then(src => {
+            if (ui !== u) return;
+            ui.src = src; render();
+        }, e => {
+            console.warn('Stats: shared link', e);
+            if (ui !== u) return;
+            ui.src = { ...holder, msg: "Couldn't load these stats.<br>Check your connection and try again." }; render();
+        });
+    }
     // Global is on the left, You on the right; the new one slides in from its side.
     function setTab(tab) {
         if (!ui || tab === ui.tab) return;
@@ -9407,6 +9442,7 @@ var gStats = (() => {
         ui.achTip.style.display = 'none';
         ui.body.style.opacity = '';
         if (!p) ui.body.scrollTop = 0;
+        if (ui.src.msg) { ui.body.innerHTML = `<div class="stats-empty">${ui.src.msg}</div>`; return; }   // shared link: loading / failed
         if (ui.tab === 'you') { renderYou(); if (p) goSpot(p); } else renderGlobal(p);
     }
 
@@ -9577,7 +9613,7 @@ var gStats = (() => {
 
     // _share: the share-link helpers, for checking them from the browser console
     const _share = { setUid: v => { uid = v; }, makeShare, encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
-    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, sync, _share };
+    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, openShared, sync, _share };
 })();
 function openStats() { gStats.open(); }
 </script>
