@@ -4326,9 +4326,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
             if (!reduce.matches) { hot.add(i); setTimeout(() => { hot.delete(i); if (g === gen) p.children[i]?.classList.remove('tw-hot'); }, 650); }
         }
         if (cursorShown(p)) return;
-        renderWord();
-        const sp = p.children[i];
-        if (sp && !reduce.matches) sp.animate([{ transform: 'translateY(-7px) scale(1.2)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+        renderWord();   // the letter just appears in its place (no bounce: Tom 2026-12-21)
     }
     function fly(i) {
         const p = board.word?.();
