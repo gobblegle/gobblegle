@@ -9004,7 +9004,9 @@ var gStats = (() => {
             const fin = won();
             return { h: Math.min(4, hintsUsed.size), ts, fin, n: foundWords.size, N: validWords.size, T: timerSeconds / 60 };
         }
-        const e = loadHist(t)[date];
+        return youFromEntry(loadHist(t)[date]);
+    }
+    function youFromEntry(e) {
         if (!e || !e.n) return null;
         const ts = (e.r || []).map(s => s / 60);
         const fin = e.f != null;
@@ -9038,18 +9040,20 @@ var gStats = (() => {
     }
 
     const dayCache = {};
-    async function fetchDay(t, date) {
-        const key = t + '/' + date, c = dayCache[key];
+    // opts (a shared link): skip = the sharer's ids, at = the moment they shared.
+    async function fetchDay(t, date, opts = {}) {
+        const key = t + '/' + date + '/' + (opts.at || '') + '/' + (opts.skip || []).join(','), c = dayCache[key];
         if (c && Date.now() - c.at < 60000) return c.list;
         if (!db) throw new Error('offline');
         const snap = await withTimeout(db.ref(`stats/${t}/${date}`).once('value'), 8000);
         if (!snap) throw new Error('timeout');
         const words = await puzzleWords(t, date);
-        const me = lsGet(statKey(`${t}_${date}`), {}).u || uid;
+        const skip = opts.skip || [lsGet(statKey(`${t}_${date}`), {}).u || uid];
         const open = puzzleOpenMs(date), list = [];
         snap.forEach(ch => {
-            if (ch.key === me) return;
-            const r = ch.val() || {};
+            if (skip.includes(ch.key)) return;
+            const r = opts.at ? trimToMoment(ch.val(), opts.at) : ch.val() || {};
+            if (!r) return;
             if (!(r.st >= open)) return;
             if (!believable(r, words)) return;
             const ts = Object.values(r.w || {}).filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b);
@@ -9094,6 +9098,70 @@ var gStats = (() => {
         streaks: t => streaksFor(t, loadHist(t)),
         sticky: t => stickyFor(t, loadHist(t)),
     };
+
+    // A shared link: the player's online records, frozen at the moment they shared.
+    // One online record → the same shape this device keeps in its history.
+    function recordToEntry(rec) {
+        if (!rec || typeof rec !== 'object') return null;
+        const r = Object.values(rec.w || {}).filter(Number.isFinite).map(Math.floor).sort((a, b) => a - b);
+        if (!r.length) return null;
+        const e = { n: r.length, N: Number.isFinite(rec.N) ? rec.N : r.length, r, h: Math.min(4, Object.keys(rec.h || {}).length) };
+        if (Number.isFinite(rec.f)) e.f = rec.f;
+        if (rec.ar != null) e.ar = 1;
+        return e;
+    }
+    // A record as it stood at `at`: gone if it was started later, and anything stamped
+    // later than the time since its start is dropped (the game clock can't run faster
+    // than real time; a paused clock can still let a few later words through).
+    function trimToMoment(rec, at) {
+        if (!rec || !(rec.st <= at)) return null;
+        const lim = (at - rec.st) / 1000, keep = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => Number.isFinite(v) && v <= lim));
+        const out = { ...rec, w: keep(rec.w), h: keep(rec.h) };
+        if (!(rec.f <= lim)) delete out.f;
+        if (!(rec.ar <= lim)) delete out.ar;
+        return out;
+    }
+    // The puzzle on screen when they shared: as far as they'd got (n words, finished or not).
+    function trimShareDay(e, snap) {
+        if (!e || !snap.n) return null;
+        const out = { ...e, r: e.r.slice(0, snap.n), n: Math.min(e.n, snap.n) };
+        if (!snap.f) delete out.f;
+        return out;
+    }
+    const SHARE_DAYS = 1000;   // at most this many days back (a hand-made link can't ask for more)
+    const readRec = path => withTimeout(db.ref(path).once('value'), 8000).then(s => { if (!s) throw new Error('timeout'); return s.val(); });
+    async function sharedSource(p, read = readRec) {
+        const last = puzzleDateAt(p.at), hist = { daily: {}, mini: {} }, jobs = [];
+        for (const t of ['daily', 'mini']) {
+            const s = p.t[t].s;
+            if (!s) continue;
+            for (let n = Math.max(dayOf(s), dayOf(last) - SHARE_DAYS); n <= dayOf(last); n++)
+                for (const u of p.u) jobs.push([t, dateOf(n), u]);
+        }
+        let next = 0;
+        const worker = async () => {
+            while (next < jobs.length) {
+                const [t, d, u] = jobs[next++];
+                const e = recordToEntry(trimToMoment(await read(`stats/${t}/${d}/${u}`), p.at));
+                // Signed in two ways on one device: keep the fuller record of the two
+                if (e && (!hist[t][d] || e.n > hist[t][d].n)) hist[t][d] = e;
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(16, jobs.length) }, worker));
+        for (const t of ['daily', 'mini']) {
+            const d = p.t[t].d, e = trimShareDay(hist[t][d], p.t[t]);
+            if (e) hist[t][d] = e; else delete hist[t][d];
+        }
+        return {
+            shared: true, at: p.at, tr: p.tr, tb: p.tb,
+            hist: t => hist[t],
+            you: (t, date) => youFromEntry(hist[t][date]),
+            date: t => p.t[t].d,
+            day: (t, date) => fetchDay(t, date, { skip: p.u, at: p.at }),
+            streaks: t => ({ cur: p.t[t].cs, longest: p.t[t].ls }),
+            sticky: t => Object.fromEntries(STICKY.map((id, i) => [id, p.t[t].a[i]])),
+        };
+    }
 
     let ui = null;   // { overlay, body, track, tab, hints, src }
     function open(startTab, src = localSource) {
@@ -9463,7 +9531,7 @@ var gStats = (() => {
     addEventListener('load', () => setTimeout(syncSoon, 2500));
 
     // _share: the share-link helpers, for checking them from the browser console
-    const _share = { encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource };
+    const _share = { encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
     return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, sync, _share };
 })();
 function openStats() { gStats.open(); }
