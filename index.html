@@ -4256,27 +4256,32 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         });
     }
 
+    // Flying letters. Each one steers to where its place in the word is right now (the word
+    // re-centres as it grows), and they land strictly in order, at least GAP ms apart, so the
+    // word grows one letter at a time at an even pace. When several are in the air at once,
+    // the newer ones get fewer ghost copies, so it doesn't get crowded.
+    const GAP = 70;
+    let flights = [], fRaf = 0, lastLand = 0;
+    function land(i, re) {
+        const p = board.word?.(), g = gen;
+        if (!p || i >= path().length) return;
+        landed = Math.max(landed, i + 1);
+        if (re) {
+            tint.add(i);
+            if (!reduce.matches) { hot.add(i); setTimeout(() => { hot.delete(i); if (g === gen) p.children[i]?.classList.remove('tw-hot'); }, 650); }
+        }
+        if (cursorShown(p)) return;
+        renderWord();
+        const sp = p.children[i];
+        if (sp && !reduce.matches) sp.animate([{ transform: 'translateY(-7px) scale(1.2)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+    }
     function fly(i) {
         const p = board.word?.();
         if (!p) return;
-        const ps = path(), q = ps[i], el = cellOf(board, q), span = p.children[i], g = gen;
+        const ps = path(), q = ps[i], el = cellOf(board, q);
         const re = ps.slice(0, i).some(o => o.r === q.r && o.c === q.c);
-        const land = () => {
-            if (g !== gen || i >= path().length) return;
-            landed = Math.max(landed, i + 1);
-            if (re) {
-                tint.add(i);
-                if (!reduce.matches) { hot.add(i); setTimeout(() => { hot.delete(i); if (g === gen) p.children[i]?.classList.remove('tw-hot'); }, 650); }
-            }
-            if (cursorShown(p)) return;
-            renderWord();
-            const sp = p.children[i];
-            if (sp && !reduce.matches) sp.animate([{ transform: 'translateY(-7px) scale(1.2)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
-        };
-        if (reduce.matches || !el || !span || cursorShown(p)) { land(); return; }
-        const src = el.getBoundingClientRect(), dst = span.getBoundingClientRect();
-        const fs = parseFloat(getComputedStyle(el).fontSize), ts = parseFloat(getComputedStyle(p).fontSize);
-        const ink = getComputedStyle(el).color;
+        if (reduce.matches || !el || !p.children[i] || cursorShown(p)) { flights.forEach(f => f.els.forEach(e => e.remove())); flights = []; land(i, re); return; }
+        const src = el.getBoundingClientRect(), fs = parseFloat(getComputedStyle(el).fontSize), ink = getComputedStyle(el).color;
         const make = op => {
             const f = document.createElement('div');
             f.className = 'tw-fly'; f.textContent = board.letter(q);
@@ -4285,15 +4290,44 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
             document.body.appendChild(f);
             return f;
         };
-        const sx = src.left, sy = src.top, ex = dst.left + dst.width / 2 - src.width / 2, ey = dst.top + dst.height / 2 - src.height / 2;
-        const mx = sx + (ex - sx) * 0.35 + (re ? (sx < ex ? -30 : 30) : 0), my = Math.min(sy, ey) - 40 - (re ? 30 : 0);
-        const K = [{ transform: `translate(${sx}px,${sy}px) scale(1)` },
-                   { transform: `translate(${mx}px,${my}px) scale(${re ? 1.32 : 1.12}) rotate(${re ? -12 : 0}deg)`, offset: 0.45 },
-                   { transform: `translate(${ex}px,${ey}px) scale(${ts / fs})` }];
-        const O = { duration: re ? 425 : 340, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'both' };
-        for (let k = 1; k <= 3; k++) { const gh = make(0.42 - k * 0.1); gh.animate(K, { ...O, delay: k * 38 }).onfinish = () => gh.remove(); }   // ghost trail
-        const f = make(1);
-        f.animate(K, O).onfinish = () => { f.remove(); land(); };
+        const ghosts = [3, 2, 1, 1][flights.length] ?? 0;   // 3 when it's the only one in the air; none once 4 are flying
+        const els = [];
+        for (let k = ghosts; k >= 1; k--) els[k] = make(0.42 - k * 0.1);
+        els[0] = make(1);
+        const now = performance.now(), T = Math.max(now + (re ? 425 : 340), lastLand + GAP);
+        lastLand = T;
+        flights.push({ i, re, sx: src.left, sy: src.top, w: src.width, h: src.height, fs, t0: now, T, els, g: gen, done: false });
+        if (!fRaf) fRaf = requestAnimationFrame(steer);
+    }
+    const ease = t => 1 - Math.pow(1 - t, 2.6);
+    function steer() {
+        fRaf = 0;
+        const now = performance.now(), p = board.word?.();
+        const ts = p ? parseFloat(getComputedStyle(p).fontSize) : 0;
+        for (const f of flights) {
+            const sp = p?.children[f.i];
+            if (f.g !== gen || !sp || f.i >= path().length) { f.els.forEach(e => e?.remove()); f.els = []; f.done = true; continue; }
+            const r = sp.getBoundingClientRect();
+            const ex = r.left + r.width / 2 - f.w / 2, ey = r.top + r.height / 2 - f.h / 2;
+            const cx = f.sx + (ex - f.sx) * 0.35 + (f.re ? (f.sx < ex ? -30 : 30) : 0), cy = Math.min(f.sy, ey) - 40 - (f.re ? 30 : 0);
+            f.els.forEach((e, k) => {
+                if (!e) return;
+                const t = Math.max(0, Math.min(1, (now - f.t0 - k * 38) / (f.T - f.t0)));
+                if (t >= 1) {
+                    e.remove(); f.els[k] = null;
+                    if (k === 0) land(f.i, f.re);
+                    return;
+                }
+                const u = ease(t), a = 1 - u;
+                const x = a * a * f.sx + 2 * a * u * cx + u * u * ex, y = a * a * f.sy + 2 * a * u * cy + u * u * ey;
+                const s = a + u * (ts / f.fs) + Math.sin(Math.PI * u) * (f.re ? 0.32 : 0.12);
+                const rot = f.re ? -12 * Math.sin(Math.PI * u) : 0;
+                e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(3)})${rot ? ` rotate(${rot.toFixed(1)}deg)` : ''}`;
+            });
+            if (f.els.every(e => !e)) f.done = true;
+        }
+        flights = flights.filter(f => !f.done);
+        if (flights.length) fRaf = requestAnimationFrame(steer);
     }
 
     // The comet and the lit tiles, redrawn every frame while swiping
@@ -4394,6 +4428,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
             // Swipe undo's slider is out: the word above shows its own cursor and greyed letters,
             // so letters put back by the knob don't fly; they're simply there (re-used ones tinted).
             document.querySelectorAll('.tw-fly').forEach(f => f.remove());
+            flights = [];
             const ps = path();
             for (const i of added) if (ps.slice(0, i).some(o => o.r === ps[i].r && o.c === ps[i].c)) tint.add(i);
             landed = n;
@@ -4410,6 +4445,8 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         gen++;
         times = []; lAt = []; lOp = []; lW = []; landed = 0; hot.clear(); tint.clear();
         document.querySelectorAll('.tw-fly').forEach(f => f.remove());
+        flights = []; lastLand = 0;
+        if (fRaf) { cancelAnimationFrame(fRaf); fRaf = 0; }
         if (raf) { cancelAnimationFrame(raf); raf = 0; }
     }
     // Takes away the comet, the lit tiles and the letter spans from board b
