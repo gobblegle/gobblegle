@@ -312,6 +312,8 @@
         .tw-wait { opacity: 0; }
         .tw-tint { color: color-mix(in srgb, #ea580c 55%, var(--word-default)); transition: color .7s ease-out; }
         .tw-hot { color: #ea580c; }
+        .tw-ring { position: absolute; inset: 0; z-index: -1; pointer-events: none; }   /* visit rings: over the tile's colour, under its letter */
+        .tw-ring i { position: absolute; border-style: solid; box-sizing: border-box; }
         .tw-fly { position: fixed; left: 0; top: 0; z-index: 44; pointer-events: none; display: flex; align-items: center; justify-content: center;
             line-height: 1; font-weight: 700; text-transform: uppercase; will-change: transform; }
         body.tutorial-active .tw-fly { z-index: 86; }   /* over the tutorial's board */
@@ -4337,13 +4339,39 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     }
     // Each tile lit as brightly as its part of the trail; a tile in the word but out of the trail looks plain
     function paintTiles(b, light) {
+        const uses = new Map();
+        if (light) for (const q of path()) uses.set(key(q), (uses.get(key(q)) || 0) + 1);
         (b.cells() || []).forEach((row, r) => (row || []).forEach((el, c) => {
             if (!el) return;
             const v = light?.get(key({ r, c })) || 0, inPath = light && el.classList.contains('active');
             const pc = Math.round(v * 100);
             el.style.background = v > 0.01 ? `color-mix(in srgb, var(--cell-active) ${pc}%, var(--tile-bg))` : inPath ? 'var(--tile-bg)' : '';
             el.style.borderColor = v > 0.01 ? `color-mix(in srgb, var(--cell-border-active) ${pc}%, var(--border))` : inPath ? 'var(--border)' : '';
+            rings(el, (uses.get(key({ r, c })) || 1) - 1);
         }));
+    }
+    // Visit rings: each time a tile is used again it gains a ring inside the last one, like a tree.
+    // Each ring is darker than the one outside it (closer to the tile's own colour), and they
+    // squeeze closer together rather than ever reaching the letter.
+    function rings(el, n) {
+        let ring = el.querySelector(':scope > .tw-ring');
+        if (n <= 0) { ring?.remove(); return; }
+        if (ring && +ring.dataset.n === n) return;
+        const fresh = !ring || +ring.dataset.n < n;
+        if (!ring) { ring = document.createElement('span'); ring.className = 'tw-ring'; el.prepend(ring); }
+        ring.dataset.n = n;
+        const room = Math.max(6, (el.clientWidth - 0.8 * parseFloat(getComputedStyle(el).fontSize)) / 2 - 2);   // from the edge to the letter
+        const step = Math.min(4.5, room / n), w = Math.max(1.2, step * 0.55);
+        ring.innerHTML = '';
+        for (let j = 0; j < n; j++) {
+            const pc = Math.round(100 * Math.pow(0.62, j)), o = 1 + j * step;   // 100%, 62%, 38%, 24%… of the orange
+            const e = document.createElement('i');
+            Object.assign(e.style, { inset: o.toFixed(1) + 'px', borderWidth: w.toFixed(1) + 'px', borderRadius: Math.max(3, 10 - o).toFixed(1) + 'px',
+                borderColor: `color-mix(in srgb, ${HOT} ${pc}%, var(--tile-bg))` });
+            ring.appendChild(e);
+        }
+        const e = ring.lastChild;   // the newest ring is the one that pops in
+        if (fresh && !reduce.matches) e.animate([{ opacity: 0.35, transform: 'scale(1.06)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
     }
     function loop() {
         raf = 0;
