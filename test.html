@@ -1333,6 +1333,7 @@ function setupPointerListeners() {
 }
 
 function startSelection(r, c) {
+    traceFx?.flush();   // the last word's result first (it waits for its flying letters), then this swipe clears it
     isSelecting = true;
     currentPath = [{r,c}];
     if (!roomMode) startTimer();
@@ -2148,71 +2149,80 @@ function endSelection() {
     if (!isSelecting) return;
     isSelecting = false;
     const path = currentPath, word = path.map(({r,c}) => boardCells[r][c]).join('');
-    traceFx?.stop();   // before the path is emptied: flattens the word, clears the comet and lit tiles
     currentPath = [];
     tileFx?.kick();
-
     for (let r=0;r<boardRows;r++) for (let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
-    const svg = document.getElementById('svg-overlay');
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-    const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
-    preview.classList.remove('found','already','bonus','error','small','settling');
-    preview.style.transition = ''; preview.style.opacity = '1';
-
+    // What the word counts as is settled (and saved) right away...
+    let kind = 'short';
     if (word.length >= 4) {
         if (!roomMode) localStorage.setItem('G2_share_time', timerSeconds);
         const myWords = roomMode ? roomFoundWords : foundWords;
         if (validWords.has(word)) {
             if (!myWords.has(word)) {
+                kind = 'new';
                 myWords.add(word);
                 roomMode ? updateRoomScoreUI() : (saveProgress(), updateScoreUI());
-                holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
-                preview.classList.add('found');
-                previewFound(preview);
-                tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
-            } else {
-                preview.textContent = 'Already found';
-                preview.classList.add('already','small');
-                tileFx?.again(path, false);
-                textFx.already(preview, word);
-            }
+            } else kind = 'already';
         } else if (bonusWords.has(word)) {
             // Linguist Bonus — a valid English word the curator pruned from this
             // board's list. Acknowledge it (grey), but it doesn't affect score.
-            const alreadyBonus = foundBonusWords.has(word);
-            if (!alreadyBonus) {
+            kind = foundBonusWords.has(word) ? 'bonus-again' : 'bonus';
+            if (kind === 'bonus') {
                 foundBonusWords.add(word);
                 if (!roomMode) saveProgress();
             }
-            preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
-            preview.classList.add('bonus','small');
-            if (alreadyBonus) {   // the same faint glow and fades as an already-found word, in grey
-                tileFx?.again(path, true);
-                textFx.already(preview, word);
-            } else {
-                const fxMs = wordFx.play(preview, false, { len: word.length, grey: true });
-                tileFx?.letGo(path, word, 'bonus', false);
-                preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
-                    wordFx.stop();
-                    preview.textContent = word;
-                    preview.classList.remove('small');
-                    preview.classList.add('settling');
-                    requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
-                }, Math.max(1000, fxMs));
-            }
+        } else kind = 'bad';
+    }
+    // ...and how it shows waits until the letters still flying up have landed in the word
+    traceFx.finish(null, path, () => showWordResult(path, word, kind));
+}
+
+// The word above the board, and the tiles, once the swipe is over
+function showWordResult(path, word, kind) {
+    const preview = document.getElementById('word-preview');
+    clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
+    preview.classList.remove('found','already','bonus','error','small','settling');
+    preview.style.transition = ''; preview.style.opacity = '1';
+
+    if (kind === 'new') {
+        holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
+        preview.classList.add('found');
+        previewFound(preview);
+        tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
+    } else if (kind === 'already') {
+        preview.textContent = 'Already found';
+        preview.classList.add('already','small');
+        tileFx?.again(path, false);
+        textFx.already(preview, word);
+    } else if (kind === 'bonus' || kind === 'bonus-again') {
+        const alreadyBonus = kind === 'bonus-again';
+        preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
+        preview.classList.add('bonus','small');
+        if (alreadyBonus) {   // the same faint glow and fades as an already-found word, in grey
+            tileFx?.again(path, true);
+            textFx.already(preview, word);
         } else {
-            preview.textContent = 'Invalid word';
-            preview.classList.add('error','small');
-            tileFx?.letGo(path, word, 'bad', false);
-            preview._fadeTimer = setTimeout(() => {
+            const fxMs = wordFx.play(preview, false, { len: word.length, grey: true });
+            tileFx?.letGo(path, word, 'bonus', false);
+            preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
+                wordFx.stop();
                 preview.textContent = word;
                 preview.classList.remove('small');
                 preview.classList.add('settling');
                 requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
-            }, 1000);
+            }, Math.max(1000, fxMs));
         }
+    } else if (kind === 'bad') {
+        preview.textContent = 'Invalid word';
+        preview.classList.add('error','small');
+        tileFx?.letGo(path, word, 'bad', false);
+        preview._fadeTimer = setTimeout(() => {
+            preview.textContent = word;
+            preview.classList.remove('small');
+            preview.classList.add('settling');
+            requestAnimationFrame(() => { preview.style.opacity = '0.5'; });
+        }, 1000);
     } else {
         preview.textContent = '';
     }
@@ -2244,7 +2254,8 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     let board = GAME;
     let times = [], lAt = [], lOp = [], lW = [], landed = 0, gen = 0, raf = 0, finger = null;
     const hot = new Set(), tint = new Set();
-    const path = () => board.path() || [];
+    let frozen = null, pending = null, pendTimer = 0;   // after the finger lifts: the word as entered, and what runs once the letters are in
+    const path = () => frozen || board.path() || [];
     const cellOf = (b, q) => b.cells()?.[q.r]?.[q.c];
     const key = q => q.r * 64 + q.c;
     const cursorShown = w => !!w?.querySelector('.uc-caret');   // swipe undo is showing its cursor
@@ -2339,6 +2350,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         }
         flights = flights.filter(f => !f.done);
         if (flights.length) fRaf = requestAnimationFrame(steer);
+        else if (pending && !pendTimer) pendTimer = setTimeout(done, 60);   // the last letter is in: the word's own animation next
     }
 
     // The comet and the lit tiles, redrawn every frame while swiping
@@ -2463,13 +2475,14 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     // Takes away the comet, the lit tiles and the letter spans from board b
     function tidy(b) {
         const p = b.word?.();
-        if (p?.dataset.tw) { delete p.dataset.tw; p.textContent = (b.path() || []).map(b.letter).join(''); }   // the word as entered (not the undo cursor's greyed letters)
+        if (p?.dataset.tw) { delete p.dataset.tw; p.textContent = (b === board ? path() : b.path() || []).map(b.letter).join(''); }   // the word as entered (not the undo cursor's greyed letters)
         const svg = b.svg();
         while (svg?.firstChild) svg.removeChild(svg.firstChild);
         paintTiles(b, null);
     }
     // A swipe begins on `on` (the game's board when left out)
     function start(on) {
+        if (pending) done();   // a new swipe: the last word shows its result straight away
         const next = on || GAME;
         if (next !== board) tidy(board);
         board = next; finger = null;
@@ -2478,11 +2491,41 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     // The swipe ended: letters still in the air just appear, the word goes back to plain text,
     // and the comet and the lit tiles go.
     function stop(on) {
+        if (pending) done();
         const b = on || GAME;
         if (b === board) reset();
         tidy(b);
     }
-    return { start, sync, stop, finger: (x, y) => { finger = { x, y }; } };
+    // The finger came up (Tom 2026-12-21: "it should continue, then the word animation should start";
+    // "the animations should end if I lift my finger"): the comet and lit tiles go at once, letters
+    // still in the air hurry on into the word, still in order, all in within about a quarter of a
+    // second, and then `then` runs (the word's own animation). ps = the word as entered.
+    function finish(on, ps, then) {
+        const b = on || GAME;
+        if (pending) done();
+        if (b !== board) { stop(b); then?.(); return; }
+        frozen = ps.slice(); pending = then || null;
+        const svg = b.svg();
+        while (svg?.firstChild) svg.removeChild(svg.firstChild);
+        paintTiles(b, null);
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        if (!flights.length || reduce.matches) { done(); return; }
+        const now = performance.now();
+        flights.forEach((f, k) => {   // each keeps its place along the way, and only speeds up
+            const T2 = Math.min(f.T, now + 140 + 45 * k);
+            const p = Math.max(0, Math.min(0.95, (now - f.t0) / (f.T - f.t0)));
+            f.t0 = (now - p * T2) / (1 - p); f.T = T2;
+        });
+    }
+    function done() {
+        clearTimeout(pendTimer); pendTimer = 0;
+        const cb = pending; pending = null;
+        reset(); tidy(board); frozen = null;
+        cb?.();
+    }
+    // A new swipe starting: the last word's result shows first, if it was still waiting
+    const flush = () => { if (pending) done(); };
+    return { start, sync, stop, finish, flush, finger: (x, y) => { finger = { x, y }; } };
 })();
 
 // ── Path UI ────────────────────────────────────────────────────────────────
