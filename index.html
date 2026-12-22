@@ -310,8 +310,11 @@
         @keyframes ucBlink { 50% { opacity: 0; } }
         /* Tracing a word (traceFx): letters still flying up wait unseen in the word; a re-used letter lands orange, then fades partway */
         .tw-wait { opacity: 0; }
-        .tw-tint { color: color-mix(in srgb, #ea580c 55%, var(--word-default)); transition: color .7s ease-out; }
-        .tw-hot { color: #ea580c; }
+        /* a re-used letter: light orange (Tom 2026-12-22: the deeper orange looked red, like a mistake) */
+        body { --tw-re: #f97316; }
+        body.dark { --tw-re: #fb923c; }
+        .tw-tint { color: color-mix(in srgb, var(--tw-re) 55%, var(--word-default)); transition: color .7s ease-out; }
+        .tw-hot { color: var(--tw-re); }
         .tw-ring { position: absolute; inset: 0; z-index: -1; pointer-events: none; }   /* visit rings: over the tile's colour, under its letter */
         .tw-ring i { position: absolute; border-style: solid; box-sizing: border-box; }
         .tw-fly { position: fixed; left: 0; top: 0; z-index: 44; pointer-events: none; display: flex; align-items: center; justify-content: center;
@@ -4339,7 +4342,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
             const f = document.createElement('div');
             f.className = 'tw-fly'; f.textContent = board.letter(q);
             Object.assign(f.style, { transform: `translate(${src.left}px,${src.top}px)`, width: src.width + 'px', height: src.height + 'px',
-                fontSize: fs + 'px', opacity: op, color: re ? HOT : ink });
+                fontSize: fs + 'px', opacity: op, color: re ? 'var(--tw-re)' : ink });
             document.body.appendChild(f);
             return f;
         };
