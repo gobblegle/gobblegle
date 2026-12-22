@@ -2238,7 +2238,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting,
         letter: q => boardCells[q.r][q.c], word: () => document.getElementById('word-preview'),
         svg: () => document.getElementById('svg-overlay'), box: () => document.getElementById('board-container'),
-        fit: () => window.fitWordPreview?.() };
+        fit: () => window.fitWordPreview?.(), held: () => !!window.undoSlide?.sliding?.() };
     let board = GAME;
     let times = [], lAt = [], lOp = [], lW = [], landed = 0, gen = 0, raf = 0, finger = null;
     const hot = new Set(), tint = new Set();
@@ -2373,6 +2373,17 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         }
         const added = [];
         for (let i = times.length; i < n; i++) { times.push(now); added.push(i); }
+        if (board.held?.()) {
+            // Swipe undo's slider is out: the word above shows its own cursor and greyed letters,
+            // so letters put back by the knob don't fly; they're simply there (re-used ones tinted).
+            document.querySelectorAll('.tw-fly').forEach(f => f.remove());
+            const ps = path();
+            for (const i of added) if (ps.slice(0, i).some(o => o.r === ps[i].r && o.c === ps[i].c)) tint.add(i);
+            landed = n;
+            draw();
+            if (board.live() && !raf) raf = requestAnimationFrame(loop);
+            return;
+        }
         renderWord();
         draw();
         for (const i of added) fly(i);

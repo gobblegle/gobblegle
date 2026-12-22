@@ -3971,7 +3971,9 @@ var undoSlide = (() => {
         preview().innerHTML = full.map((q, j) => (j === kept ? caret : '') +
             `<span${j >= kept ? ' class="uc-gone"' : ''}>${letterOf(q)}</span>`).join('') + (kept === full.length ? caret : '');
     }
-    function plainWord() { preview().textContent = currentPath.map(letterOf).join(''); }
+    function plainWord() {   // the word as traced (traceFx redraws it, re-used letters tinted)
+        if (window.traceFx) traceFx.sync(); else preview().textContent = currentPath.map(letterOf).join('');
+    }
     function show(x, y) {   // the slider for the word as it stands now, its knob right under the finger
         full = currentPath.slice(); kept = full.length; pos = 1; grabDx = 0; toward = [];
         make(); place(y);
@@ -4089,7 +4091,7 @@ var undoSlide = (() => {
                 }
                 return true;
             case 'sliding':
-                if (top ? y > exitY() : onBoard(y, b)) { settle(); hide(); plainWord(); mode = 'back'; markTarget(); backOnBoard(x, y); return true; }
+                if (top ? y > exitY() : onBoard(y, b)) { settle(); hide(); mode = 'back'; plainWord(); markTarget(); backOnBoard(x, y); return true; }
                 // a mostly up-or-down move leaves the knob where it is (heading for the board shouldn't nudge it)
                 if (Math.abs(dy) > 1.2 * Math.abs(dx)) grabDx += dx;
                 slide(x);
@@ -4119,7 +4121,7 @@ var undoSlide = (() => {
     }
     function reset() { cancelWait(); hide(); clearTarget(); mode = 'idle'; full = []; trail = []; }
     // stamp: the move a tile was added on (handleHover marks each swipe step with it)
-    return { move, lifted, reset, stamp: () => seq };
+    return { move, lifted, reset, stamp: () => seq, sliding: () => mode === 'sliding' };
 })();
 
 function endSelection() {
@@ -4225,7 +4227,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting,
         letter: q => boardCells[q.r][q.c], word: () => document.getElementById('word-preview'),
         svg: () => document.getElementById('svg-overlay'), box: () => document.getElementById('board-container'),
-        fit: () => window.fitWordPreview?.() };
+        fit: () => window.fitWordPreview?.(), held: () => !!window.undoSlide?.sliding?.() };
     let board = GAME;
     let times = [], lAt = [], lOp = [], lW = [], landed = 0, gen = 0, raf = 0, finger = null;
     const hot = new Set(), tint = new Set();
@@ -4360,6 +4362,17 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         }
         const added = [];
         for (let i = times.length; i < n; i++) { times.push(now); added.push(i); }
+        if (board.held?.()) {
+            // Swipe undo's slider is out: the word above shows its own cursor and greyed letters,
+            // so letters put back by the knob don't fly; they're simply there (re-used ones tinted).
+            document.querySelectorAll('.tw-fly').forEach(f => f.remove());
+            const ps = path();
+            for (const i of added) if (ps.slice(0, i).some(o => o.r === ps[i].r && o.c === ps[i].c)) tint.add(i);
+            landed = n;
+            draw();
+            if (board.live() && !raf) raf = requestAnimationFrame(loop);
+            return;
+        }
         renderWord();
         draw();
         for (const i of added) fly(i);
