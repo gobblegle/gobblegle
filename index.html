@@ -8346,6 +8346,41 @@ var gStats = (() => {
         }
     }
 
+    // A puzzle saved on this device that never went online (played before recording began,
+    // 2026-12-19, and not opened since): send it from what was saved, the same pieces
+    // sync() sends for the puzzle on screen. Sharing does this first, so a shared copy
+    // isn't missing your older games (Tom, 2026-12-22). Same write-once rules as always.
+    async function syncStored(t, date) {
+        if (!uid || !db) return;
+        const h = `${t}_${date}`, s = lsGet(statKey(h), {});
+        if (s.fz || s.st === 1 || (s.u && s.u !== uid)) return;
+        const found = new Set(lsGet(`G2_found_${h}`, []));
+        const evs = lsGet(`G2_events_${h}`, []);
+        const ev = (Array.isArray(evs) ? evs : []).filter(e => e && found.has(e.word) && WORD_RE.test(e.word) && Number.isFinite(e.t));
+        if (!ev.length) return;
+        const base = `stats/${t}/${date}/${uid}`;
+        try {
+            const ref = db.ref(base + '/st');
+            const snap = await ref.once('value');
+            if (!snap.exists()) await ref.set(firebase.database.ServerValue.TIMESTAMP);
+            mark(h, 'st', 1, uid);
+        } catch (e) { console.warn('Stats: not recorded', date, e?.code || e); return; }
+        const timer = lsGet(`G2_timer_${h}`, {}) || {}, total = Number(localStorage.getItem(`G2_total_${h}`)) || 0;
+        const revealed = localStorage.getItem(`G2_answers_${h}`) === '1';
+        const won = !!timer.won || (total > 0 && found.size >= total);
+        const jobs = [];
+        if (total) jobs.push(['N', total]);
+        for (const e of ev) if (!jobs.some(([p]) => p === `w/${e.word}`)) jobs.push([`w/${e.word}`, Math.max(0, Math.floor(e.t))]);
+        const hev = lsGet(`G2_hintevents_${h}`, []);
+        for (const e of Array.isArray(hev) ? hev : []) if (HINT_KINDS.includes(e?.type) && !jobs.some(([p]) => p === `h/${e.type}`)) jobs.push([`h/${e.type}`, Math.max(0, Math.floor(e.t || 0))]);
+        if (Number.isFinite(timer.s)) {
+            if (won && !revealed) jobs.push(['f', Math.floor(timer.s)]);
+            if (revealed && !won) jobs.push(['ar', Math.floor(timer.s)]);   // last: no words go after it
+        }
+        for (const [path, val] of jobs)
+            await db.ref(`${base}/${path}`).set(val).then(() => mark(h, path, 1), () => mark(h, path, 'x'));
+    }
+
     // ── History on this device ──────────────────────────────────────────────
     function loadHist(t) {
         let all = lsGet(histKey(t), null);
@@ -8481,6 +8516,14 @@ var gStats = (() => {
     // Your link, or null when you aren't signed in yet (offline, say).
     async function makeShare() {
         if (!uid) { startAuth(); return null; }
+        // Games that never went online go up first, so the link's copy has them too
+        // (the puzzle on screen is sync()'s job).
+        const pending = [];
+        for (const k of ['daily', 'mini']) for (const d of Object.keys(loadHist(k)))
+            if (realDate(d) && !(k === track() && d === currentBoardDate) && lsGet(statKey(`${k}_${d}`), {}).st !== 1) pending.push([k, d]);
+        let next = 0;
+        const sender = async () => { while (next < pending.length) { const [k, d] = pending[next++]; await syncStored(k, d).catch(() => {}); } };
+        await Promise.all([sender(), sender(), sender(), sender()]);
         // Every id this device's puzzles were recorded under (the editor's sign-in and a
         // nameless one can both have been used on one phone)
         const ids = new Set([uid]);
@@ -9191,7 +9234,12 @@ var gStats = (() => {
         const worker = async () => {
             while (next < jobs.length) {
                 const [t, d, u] = jobs[next++];
-                const e = recordToEntry(trimToMoment(await read(`stats/${t}/${d}/${u}`), p.at));
+                // Their own games: any started before they shared, whole. (Not cut word by
+                // word like everyone else's on the day: a game sent up late, from this
+                // device's saves, is stamped with the time it was sent, not when it was
+                // played. The puzzle on screen is cut to the link's word count below.)
+                const rec = await read(`stats/${t}/${d}/${u}`);
+                const e = rec && rec.st <= p.at ? recordToEntry(rec) : null;
                 // Signed in two ways on one device: keep the fuller record of the two
                 if (e && (!hist[t][d] || e.n > hist[t][d].n)) hist[t][d] = e;
             }
@@ -9612,7 +9660,7 @@ var gStats = (() => {
     addEventListener('load', () => setTimeout(syncSoon, 2500));
 
     // _share: the share-link helpers, for checking them from the browser console
-    const _share = { setUid: v => { uid = v; }, makeShare, encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
+    const _share = { setUid: v => { uid = v; }, makeShare, syncStored, encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
     return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, openShared, sync, _share };
 })();
 function openStats() { gStats.open(); }
