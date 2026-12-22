@@ -610,7 +610,7 @@
             content: ''; position: absolute; top: 100%; left: var(--ax, 50%); transform: translateX(-50%);
             border: 6px solid transparent; border-top-color: var(--text);
         }
-        .stats-foot { padding: 10px 14px 12px; text-align: center; border-top: 1px solid var(--border); flex-shrink: 0; }
+        .stats-foot { padding: 10px 14px 12px; display: flex; justify-content: center; gap: 10px; border-top: 1px solid var(--border); flex-shrink: 0; }
         .stats-tip {
             position: fixed; z-index: 320; pointer-events: none; background: var(--text); color: var(--surface);
             font-size: 12px; padding: 4px 8px; border-radius: 6px; max-width: 220px; line-height: 1.35;
@@ -8472,6 +8472,49 @@ var gStats = (() => {
             return shareValid(p) ? p : null;
         } catch { return null; }
     }
+    // Your link, or null when you aren't signed in yet (offline, say).
+    async function makeShare() {
+        if (!uid) { startAuth(); return null; }
+        // Every id this device's puzzles were recorded under (the editor's sign-in and a
+        // nameless one can both have been used on one phone)
+        const ids = new Set([uid]);
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i) || '';
+            if (!k.startsWith('G2_stat_')) continue;
+            const u = lsGet(k, {})?.u;
+            if (typeof u === 'string' && SHARE_ID.test(u)) ids.add(u);
+        }
+        let off = 0;   // the database's clock, which stamped the records' start times
+        try { off = (await withTimeout(db.ref('.info/serverTimeOffset').once('value'), 3000))?.val() || 0; } catch {}
+        const t = {};
+        for (const k of ['daily', 'mini']) {
+            const hist = loadHist(k), d = dateFor(k) || getPuzzleDate(), you = youFor(k, d);
+            const played = Object.keys(hist).filter(x => realDate(x) && hist[x]?.n > 0).sort();
+            const st = streaksFor(k, hist), sk = stickyFor(k, hist);
+            t[k] = { d, n: Math.min(999, you?.n || 0), f: you?.fin ? 1 : 0, s: played[0] || '',
+                cs: Math.min(9999, st.cur), ls: Math.min(9999, st.longest), a: STICKY.map(id => Math.min(9999, sk[id])) };
+        }
+        const p = { v: 1, u: [...ids].slice(0, 4), at: Math.round(Date.now() + off), tr: ui?.track || track(), tb: ui?.tab || 'global', t };
+        return `${location.origin}${location.pathname}?stats=${shareEncode(p)}`;
+    }
+    // The Share button in Stats: sends what's waiting first, so the link includes it.
+    async function shareClick(btn) {
+        if (btn.disabled) return;
+        const label = btn.textContent;
+        const say = (msg, ms) => { btn.textContent = msg; setTimeout(() => { if (btn.isConnected) btn.textContent = label; }, ms); };
+        btn.disabled = true;
+        try {
+            sync();
+            for (let i = 0; i < 30 && inflight.size; i++) await new Promise(r => setTimeout(r, 100));
+            let url = null;
+            try { url = await makeShare(); } catch (e) { console.warn('Stats: share link', e); }
+            if (!url) { say("Can't share right now. Check your connection.", 2500); return; }
+            const text = 'My Gobblegle stats 🦃';
+            if (navigator.share) await navigator.share({ title: 'Gobblegle', text, url }).catch(() => {});
+            else { await navigator.clipboard.writeText(`${text}\n${url}`); say('Link copied', 2000); }
+        } catch { say("Can't share right now. Check your connection.", 2500); }
+        finally { btn.disabled = false; }
+    }
 
     // ── Hooks from the game ─────────────────────────────────────────────────
     const pendingFinish = [];   // earned on the last word: shown with the finish batch
@@ -9175,13 +9218,15 @@ var gStats = (() => {
                 <div class="stats-tabs" role="tablist"><button data-tab="global" role="tab">Global</button><button data-tab="you" role="tab">You</button></div>
             </div>
             <div class="stats-body"></div>
-            <div class="stats-foot"><button class="btn btn-outline btn-sm">Close</button></div>
+            <div class="stats-foot">${src.shared ? '' : '<button class="btn btn-outline btn-sm stats-share">Share</button>'}<button class="btn btn-outline btn-sm stats-close">Close</button></div>
         </div><div class="stats-tip"></div><div class="ach-tip" role="tooltip"></div>`;
         overlay.onclick = e => { if (e.target === overlay) close(); };
         document.body.appendChild(overlay);
         ui = { overlay, body: overlay.querySelector('.stats-body'), tip: overlay.querySelector('.stats-tip'), achTip: overlay.querySelector('.ach-tip'),
             track: track(), tab: startTab || 'global', hints: null, src };
-        overlay.querySelector('.stats-foot button').onclick = close;
+        overlay.querySelector('.stats-close').onclick = close;
+        const shareBtn = overlay.querySelector('.stats-share');
+        if (shareBtn) shareBtn.onclick = () => shareClick(shareBtn);
         overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
             if (ui.track === b.dataset.t) return;
             const p = spot();
@@ -9191,7 +9236,7 @@ var gStats = (() => {
         wireSwipe(ui, overlay.querySelector('.stats-modal'));
         wireTips(ui);
         render();
-        overlay.querySelector('.stats-foot button').focus({ preventScroll: true });
+        overlay.querySelector('.stats-close').focus({ preventScroll: true });
     }
     function close() { ui?.overlay.remove(); ui = null; }
     // Global is on the left, You on the right; the new one slides in from its side.
@@ -9531,7 +9576,7 @@ var gStats = (() => {
     addEventListener('load', () => setTimeout(syncSoon, 2500));
 
     // _share: the share-link helpers, for checking them from the browser console
-    const _share = { encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
+    const _share = { setUid: v => { uid = v; }, makeShare, encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
     return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, sync, _share };
 })();
 function openStats() { gStats.open(); }
