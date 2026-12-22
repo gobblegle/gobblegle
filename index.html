@@ -7496,8 +7496,9 @@ function showPanel(panel) {
     };
     if (window.traceFx) traceFx.finish(TUT_TRACE, picked, result); else result();
     // the tiles go straight away (as in the game): the target word = a right word; any other
-    // 4+ letters = a wrong word (strength from its length). The Found page does its own.
-    if (!step.words && (ok || word.length >= 4)) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
+    // 4+ letters = a wrong word (strength from its length). The Found page: its own words.
+    if (step.words) flTiles(picked, word);
+    else if (ok || word.length >= 4) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
   }
 
   function onSolved() {
@@ -7554,22 +7555,24 @@ function showPanel(panel) {
 
   // A swipe on the Found page: new word → green and counted, found before → grey,
   // anything else of 4+ letters → the wrong-word shake.
+  // The tiles' part, as soon as the finger lifts (as everywhere else); flSwiped does the rest once the letters land
+  function flTiles(picked, word) {
+    const words = flWords();
+    if (word.length >= 4 && words.includes(word)) {
+      if (!fl.found.has(word)) window.tileFx?.letGo(picked, word, 'good', word.length >= Math.max(...words.map(x => x.length)), cellEls);
+      else window.tileFx?.again(picked, false, cellEls);
+    } else if (word.length >= 4) window.tileFx?.letGo(picked, word, 'bad', false, cellEls);
+  }
   function flSwiped(picked, word) {
     const words = flWords();
     if (word.length >= 4 && words.includes(word)) {
       if (!fl.found.has(word)) {
         fl.found.add(word);
-        const longest = word.length >= Math.max(...words.map(x => x.length));
-        window.tileFx?.letGo(picked, word, 'good', longest, cellEls);
         flShowWord(word, 'success');
         flRefresh();
-      } else {
-        window.tileFx?.again(picked, false, cellEls);
-        flShowWord(word, 'already');
-      }
+      } else flShowWord(word, 'already');
       return;
     }
-    if (word.length >= 4) window.tileFx?.letGo(picked, word, 'bad', false, cellEls);
     flShowWord('', null);
   }
 
