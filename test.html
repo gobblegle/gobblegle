@@ -2221,9 +2221,21 @@ function endSelection() {
     }
     // ...and how it shows waits until the letters still flying up have landed in the word
     traceFx.finish(null, path, () => showWordResult(path, word, kind));
+    tileResult(path, word, kind);   // the tiles go straight away, while the letters are still landing
 }
 
 // The word above the board, and the tiles, once the swipe is over
+// The tiles' part of a word's result: as soon as the finger lifts (Tom 2026-12-22), while the
+// letters are still landing; the word's own result follows once they're in (showWordResult).
+function tileResult(path, word, kind) {
+    if (kind === 'new') {
+        holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
+        tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
+    } else if (kind === 'already') tileFx?.again(path, false);
+    else if (kind === 'bonus') tileFx?.letGo(path, word, 'bonus', false);
+    else if (kind === 'bonus-again') tileFx?.again(path, true);   // the same faint glow as an already-found word, in grey
+    else if (kind === 'bad') tileFx?.letGo(path, word, 'bad', false);
+}
 function showWordResult(path, word, kind) {
     const preview = document.getElementById('word-preview');
     clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
@@ -2231,25 +2243,20 @@ function showWordResult(path, word, kind) {
     preview.style.transition = ''; preview.style.opacity = '1';
 
     if (kind === 'new') {
-        holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
         preview.classList.add('found');
         previewFound(preview);
-        tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
     } else if (kind === 'already') {
         preview.textContent = 'Already found';
         preview.classList.add('already','small');
-        tileFx?.again(path, false);
         textFx.already(preview, word);
     } else if (kind === 'bonus' || kind === 'bonus-again') {
         const alreadyBonus = kind === 'bonus-again';
         preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
         preview.classList.add('bonus','small');
         if (alreadyBonus) {   // the same faint glow and fades as an already-found word, in grey
-            tileFx?.again(path, true);
             textFx.already(preview, word);
         } else {
             const fxMs = wordFx.play(preview, false, { len: word.length, grey: true });
-            tileFx?.letGo(path, word, 'bonus', false);
             preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
                 wordFx.stop();
                 preview.textContent = word;
@@ -2261,7 +2268,6 @@ function showWordResult(path, word, kind) {
     } else if (kind === 'bad') {
         preview.textContent = 'Invalid word';
         preview.classList.add('error','small');
-        tileFx?.letGo(path, word, 'bad', false);
         preview._fadeTimer = setTimeout(() => {
             preview.textContent = word;
             preview.classList.remove('small');

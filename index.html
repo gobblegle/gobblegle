@@ -135,6 +135,8 @@
            hover colour: the mouse is still on the button after it closes the pop-up,
            and a hover orange would look like the pop-up is still open. */
         .score-btn.open { background: var(--cell-border-active); color: #fff; }
+        .score-btn .fb-plus { color: var(--word-already); font-weight: 500; }
+        .score-btn.open .fb-plus { color: rgba(255,255,255,.72); }   /* grey would be lost on the solid orange */
         .word-popup {
             /* Modal dialog. The huge first box-shadow ring dims the page behind it
                (no separate backdrop element needed); clicking that dimmed area
@@ -4210,9 +4212,21 @@ function endSelection() {
     }
     // ...and how it shows waits until the letters still flying up have landed in the word
     traceFx.finish(null, path, () => showWordResult(path, word, kind));
+    tileResult(path, word, kind);   // the tiles go straight away, while the letters are still landing
 }
 
 // The word above the board, and the tiles, once the swipe is over
+// The tiles' part of a word's result: as soon as the finger lifts (Tom 2026-12-22), while the
+// letters are still landing; the word's own result follows once they're in (showWordResult).
+function tileResult(path, word, kind) {
+    if (kind === 'new') {
+        holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
+        tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
+    } else if (kind === 'already') tileFx?.again(path, false);
+    else if (kind === 'bonus') tileFx?.letGo(path, word, 'bonus', false);
+    else if (kind === 'bonus-again') tileFx?.again(path, true);   // the same faint glow as an already-found word, in grey
+    else if (kind === 'bad') tileFx?.letGo(path, word, 'bad', false);
+}
 function showWordResult(path, word, kind) {
     const preview = document.getElementById('word-preview');
     clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
@@ -4220,26 +4234,21 @@ function showWordResult(path, word, kind) {
     preview.style.transition = ''; preview.style.opacity = '1';
 
     if (kind === 'new') {
-        holeFx.updateTileHintsAndPull();   // tiles that just turned grey get pulled in
         if (!roomMode && typeof tutProgressCheck === 'function') tutProgressCheck();
         preview.classList.add('found');
         previewFound(preview);
-        tileFx?.letGo(path, word, 'good', word.length >= longestWordLength());
     } else if (kind === 'already') {
         preview.textContent = 'Already found';
         preview.classList.add('already','small');
-        tileFx?.again(path, false);
         textFx.already(preview, word);
     } else if (kind === 'bonus' || kind === 'bonus-again') {
         const alreadyBonus = kind === 'bonus-again';
         preview.textContent = alreadyBonus ? 'Already found (linguist bonus)' : 'Linguist Bonus Word!';
         preview.classList.add('bonus','small');
         if (alreadyBonus) {   // the same faint glow and fades as an already-found word, in grey
-            tileFx?.again(path, true);
             textFx.already(preview, word);
         } else {
             const fxMs = wordFx.play(preview, false, { len: word.length, grey: true });
-            tileFx?.letGo(path, word, 'bonus', false);
             preview._fadeTimer = setTimeout(() => {   // the word itself, once the message has played
                 wordFx.stop();
                 preview.textContent = word;
@@ -4251,7 +4260,6 @@ function showWordResult(path, word, kind) {
     } else if (kind === 'bad') {
         preview.textContent = 'Invalid word';
         preview.classList.add('error','small');
-        tileFx?.letGo(path, word, 'bad', false);
         if (!roomMode && typeof tutWrongCheck === 'function') tutWrongCheck();
         preview._fadeTimer = setTimeout(() => {
             preview.textContent = word;
@@ -4916,17 +4924,17 @@ function updateTileHints() {
 function foundLabel(n) {
     let b = 0;
     for (const w of foundBonusWords) if (bonusWords.has(w)) b++;
-    return `Found: ${n} / ${validWords.size}${b ? ` +${b}` : ''}`;
+    return `Found: ${n} / ${validWords.size}${b ? ` <span class="fb-plus">+${b}</span>` : ''}`;   // the +N grey and not bold, like Linguist Bonus words (Tom 2026-12-22)
 }
 function updateScoreUI() {
     if (roomMode) return;
-    document.getElementById('score-btn').textContent = foundLabel(foundWords.size);
+    document.getElementById('score-btn').innerHTML = foundLabel(foundWords.size);
     // Daily and Mini show no score — only Versus does. They get the Stats button there instead.
     document.getElementById('room-score-display').style.display = 'none';
     document.getElementById('stats-btn').style.display = '';
 }
 function updateRoomScoreUI() {
-    document.getElementById('score-btn').textContent = foundLabel(roomFoundWords.size);
+    document.getElementById('score-btn').innerHTML = foundLabel(roomFoundWords.size);
     const sd = document.getElementById('room-score-display');
     sd.textContent = `Score: ${totalScore(roomFoundWords)}`;
     sd.style.display = '';
@@ -7479,8 +7487,6 @@ function showPanel(panel) {
     const result = () => {
       if (stepIndex !== STEPS.indexOf(step) || !active) return;   // the tutorial moved on meanwhile
       if (step.words) { flSwiped(picked, word); return; }   // the Found page: any of its words counts
-      // the target word = a right word; any other 4+ letters = a wrong word (strength from its length)
-      if (ok || word.length >= 4) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
       if (ok) { onSolved(); return; }
       $('tut-word').textContent = '';
       if (step.animate) {
@@ -7489,6 +7495,9 @@ function showPanel(panel) {
       }
     };
     if (window.traceFx) traceFx.finish(TUT_TRACE, picked, result); else result();
+    // the tiles go straight away (as in the game): the target word = a right word; any other
+    // 4+ letters = a wrong word (strength from its length). The Found page does its own.
+    if (!step.words && (ok || word.length >= 4)) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
   }
 
   function onSolved() {
