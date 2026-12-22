@@ -8405,6 +8405,74 @@ var gStats = (() => {
     }
     const counter = (k, add) => { const n = (Number(localStorage.getItem(k)) || 0) + add; try { localStorage.setItem(k, n); } catch {} return n; };
 
+    // ── Share link ──────────────────────────────────────────────────────────
+    // Tom, 2026-12-22: Share in Stats makes a short link to a frozen copy of your Stats
+    // page. Nothing new is stored: the link points at your records (already online) and
+    // carries the few numbers that aren't there. It's packed, not written as text: about
+    // 78 characters instead of 363. Anyone can make or edit a link, so every field of one
+    // is checked before use.
+    const SHARE_T0 = Date.UTC(2026, 11, 1);          // no link can be older than this
+    const DAY0 = Date.UTC(2020, 0, 1) / 864e5;        // dates go as days since 2020 (+1; 0 = none)
+    const SHARE_ID = /^[A-Za-z0-9]{10,40}$/;
+    const ISO = /^\d{4}-\d{2}-\d{2}$/;
+    const dayOf = d => { const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd) / 864e5 - DAY0 + 1; };
+    const dateOf = n => new Date((n - 1 + DAY0) * 864e5).toISOString().slice(0, 10);
+    const realDate = d => typeof d === 'string' && ISO.test(d) && dateOf(dayOf(d)) === d;
+    // The puzzle date at a given moment (the puzzle turns over at 5 AM New York).
+    const puzzleDateAt = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(ms - 5 * 3600e3));
+    const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    function shareValid(p) {
+        if (!p || p.v !== 1 || !Array.isArray(p.u) || p.u.length < 1 || p.u.length > 4) return false;
+        if (!p.u.every(u => typeof u === 'string' && SHARE_ID.test(u))) return false;
+        if (!intIn(p.at, SHARE_T0, Date.now() + 864e5)) return false;
+        if (!['daily', 'mini'].includes(p.tr) || !['global', 'you'].includes(p.tb)) return false;
+        const last = puzzleDateAt(p.at);
+        return ['daily', 'mini'].every(t => {
+            const s = p.t?.[t];
+            return s && realDate(s.d) && s.d <= last && intIn(s.n, 0, 999) && (s.f === 0 || s.f === 1)
+                && (s.s === '' || (realDate(s.s) && s.s <= last)) && intIn(s.cs, 0, 9999) && intIn(s.ls, 0, 9999)
+                && Array.isArray(s.a) && s.a.length === 5 && s.a.every(n => intIn(n, 0, 9999));
+        });
+    }
+    function shareEncode(p) {
+        if (!shareValid(p)) throw new Error('bad share payload');
+        const out = [];
+        const vi = n => { do { const b = n & 127; n = Math.floor(n / 128); out.push(n ? b | 128 : b); } while (n); };
+        out.push(1, p.u.length);
+        for (const u of p.u) out.push(u.length, ...[...u].map(c => c.charCodeAt(0)));
+        vi(Math.round((p.at - SHARE_T0) / 1000));
+        out.push((p.tr === 'mini' ? 1 : 0) | (p.tb === 'you' ? 2 : 0));
+        for (const t of ['daily', 'mini']) {
+            const s = p.t[t];
+            [dayOf(s.d), s.n * 2 + s.f, s.s ? dayOf(s.s) : 0, s.cs, s.ls, ...s.a].forEach(vi);
+        }
+        return btoa(String.fromCharCode(...out)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function shareDecode(code) {
+        try {
+            if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{8,400}$/.test(code)) return null;
+            const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - code.length % 4) % 4));
+            const b = [...bin].map(c => c.charCodeAt(0));
+            let i = 0;
+            const byte = () => { if (i >= b.length) throw 0; return b[i++]; };
+            const vi = () => { let n = 0, m = 1; for (let k = 0; k < 5; k++) { const x = byte(); n += (x & 127) * m; if (!(x & 128)) return n; m *= 128; } throw 0; };
+            if (byte() !== 1) return null;
+            const nu = byte(), u = [];
+            for (let k = 0; k < nu; k++) { const len = byte(); let s = ''; for (let j = 0; j < len; j++) s += String.fromCharCode(byte()); u.push(s); }
+            const at = SHARE_T0 + vi() * 1000, fl = byte();
+            if (fl > 3) return null;
+            const t = {};
+            for (const k of ['daily', 'mini']) {
+                const d = vi(), nf = vi(), s = vi(), cs = vi(), ls = vi(), a = [vi(), vi(), vi(), vi(), vi()];
+                if (!d) return null;
+                t[k] = { d: dateOf(d), n: nf >> 1, f: nf & 1, s: s ? dateOf(s) : '', cs, ls, a };
+            }
+            if (i !== b.length) return null;
+            const p = { v: 1, u, at, tr: fl & 1 ? 'mini' : 'daily', tb: fl & 2 ? 'you' : 'global', t };
+            return shareValid(p) ? p : null;
+        } catch { return null; }
+    }
+
     // ── Hooks from the game ─────────────────────────────────────────────────
     const pendingFinish = [];   // earned on the last word: shown with the finish batch
     function word(w, revealed) {
@@ -9368,7 +9436,9 @@ var gStats = (() => {
     // was closed while offline, say) goes once the page has settled.
     addEventListener('load', () => setTimeout(syncSoon, 2500));
 
-    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, sync };
+    // _share: the share-link helpers, for checking them from the browser console
+    const _share = { encode: shareEncode, decode: shareDecode };
+    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, sync, _share };
 })();
 function openStats() { gStats.open(); }
 </script>
