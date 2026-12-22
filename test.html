@@ -2302,7 +2302,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         if (!p) return;
         const ps = path(), q = ps[i], el = cellOf(board, q);
         const re = ps.slice(0, i).some(o => o.r === q.r && o.c === q.c);
-        if (reduce.matches || !el || !p.children[i] || cursorShown(p)) { flights.forEach(f => f.els.forEach(e => e.remove())); flights = []; land(i, re); return; }
+        if (reduce.matches || !el || !p.children[i] || cursorShown(p)) { flights.forEach(f => f.els.forEach(e => e?.remove())); flights = []; land(i, re); return; }
         const src = el.getBoundingClientRect(), fs = parseFloat(getComputedStyle(el).fontSize), ink = getComputedStyle(el).color;
         const make = op => {
             const f = document.createElement('div');
@@ -2350,7 +2350,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         }
         flights = flights.filter(f => !f.done);
         if (flights.length) fRaf = requestAnimationFrame(steer);
-        else if (pending && !pendTimer) pendTimer = setTimeout(done, 60);   // the last letter is in: the word's own animation next
+        else if (pending) { clearTimeout(pendTimer); pendTimer = setTimeout(done, 60); }   // the last letter is in: the word's own animation next
     }
 
     // The comet and the lit tiles, redrawn every frame while swiping
@@ -2512,10 +2512,12 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         if (!flights.length || reduce.matches) { done(); return; }
         const now = performance.now();
         flights.forEach((f, k) => {   // each keeps its place along the way, and only speeds up
-            const T2 = Math.min(f.T, now + 140 + 45 * k);
+            const T2 = now + 140 + 45 * k;
+            if (T2 >= f.T) return;   // landing soon anyway (or landed, its ghosts just catching up): as it is
             const p = Math.max(0, Math.min(0.95, (now - f.t0) / (f.T - f.t0)));
             f.t0 = (now - p * T2) / (1 - p); f.T = T2;
         });
+        pendTimer = setTimeout(done, 1500);   // a safety net: the word never waits longer than this
     }
     function done() {
         clearTimeout(pendTimer); pendTimer = 0;
