@@ -8466,6 +8466,7 @@ var gStats = (() => {
     // is checked before use.
     const SHARE_T0 = Date.UTC(2026, 11, 1);          // no link can be older than this
     const DAY0 = Date.UTC(2020, 0, 1) / 864e5;        // dates go as days since 2020 (+1; 0 = none)
+    const FIRST_PUZZLE = '2026-05-01';                // the first puzzles were in May 2026: nothing older exists
     const SHARE_ID = /^[A-Za-z0-9]{10,40}$/;
     const ISO = /^\d{4}-\d{2}-\d{2}$/;
     const dayOf = d => { const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd) / 864e5 - DAY0 + 1; };
@@ -8482,8 +8483,8 @@ var gStats = (() => {
         const last = puzzleDateAt(p.at);
         return ['daily', 'mini'].every(t => {
             const s = p.t?.[t];
-            return s && realDate(s.d) && s.d <= last && intIn(s.n, 0, 999) && (s.f === 0 || s.f === 1) && intIn(s.h, 0, 4)
-                && (s.s === '' || (realDate(s.s) && s.s <= last)) && intIn(s.cs, 0, 9999) && intIn(s.ls, 0, 9999)
+            return s && realDate(s.d) && s.d >= FIRST_PUZZLE && s.d <= last && intIn(s.n, 0, 999) && (s.f === 0 || s.f === 1) && intIn(s.h, 0, 4)
+                && (s.s === '' || (realDate(s.s) && s.s >= FIRST_PUZZLE && s.s <= last)) && intIn(s.cs, 0, 9999) && intIn(s.ls, 0, 9999)
                 && Array.isArray(s.a) && s.a.length === 5 && s.a.every(n => intIn(n, 0, 9999));
         });
     }
@@ -8493,7 +8494,7 @@ var gStats = (() => {
         const vi = n => { do { const b = n & 127; n = Math.floor(n / 128); out.push(n ? b | 128 : b); } while (n); };
         out.push(1, p.u.length);
         for (const u of p.u) out.push(u.length, ...[...u].map(c => c.charCodeAt(0)));
-        vi(Math.round((p.at - SHARE_T0) / 1000));
+        vi(Math.ceil((p.at - SHARE_T0) / 1000));   // up, never down: a game started just before still counts
         out.push((p.tr === 'mini' ? 1 : 0) | (p.tb === 'you' ? 2 : 0));
         for (const t of ['daily', 'mini']) {
             const s = p.t[t];
@@ -8555,8 +8556,22 @@ var gStats = (() => {
         const sender = async () => { while (next < list.length) { const [k, d] = list[next++]; await syncStored(k, d).catch(() => {}); } };
         return Promise.race([Promise.all([sender(), sender(), sender(), sender()]), new Promise(r => setTimeout(r, ms))]);
     }
+    // When a puzzle day starts: 5 AM New York (9:00 UTC in summer, 10:00 in winter).
+    function dayStart(d) {
+        const [y, m, dd] = d.split('-').map(Number), summer = Date.UTC(y, m - 1, dd, 9);
+        return puzzleDateAt(summer) === d ? summer : Date.UTC(y, m - 1, dd, 10);
+    }
+    const TURNOVER_SLACK = 15 * 60e3;
     // The link, made on the spot (no waiting), from this device and the clock offset.
-    function buildLink(off) {
+    // The phone's clock can run a little ahead of the database's: just after 5 AM it
+    // shows the new puzzle while the database says it's still yesterday. A few minutes
+    // out, the share moment moves up to the turnover; further out, the link shows the
+    // day the database is on.
+    function buildLink(off, now = Date.now() + off) {
+        let at = Math.ceil(now), last = puzzleDateAt(at);
+        const onScreen = ['daily', 'mini'].map(k => dateFor(k) || getPuzzleDate()).sort().pop();
+        if (onScreen > last && dayStart(onScreen) - at <= TURNOVER_SLACK) { at = Math.max(at, dayStart(onScreen)); last = onScreen; }
+        const today = getPuzzleDate() > last ? last : getPuzzleDate();
         // Every id this device's puzzles were recorded under (the editor's sign-in and a
         // nameless one can both have been used on one phone)
         const ids = new Set([uid]);
@@ -8568,13 +8583,14 @@ var gStats = (() => {
         }
         const t = {};
         for (const k of ['daily', 'mini']) {
-            const hist = loadHist(k), d = dateFor(k) || getPuzzleDate(), you = youFor(k, d);
+            const hist = Object.fromEntries(Object.entries(loadHist(k)).filter(([x]) => x <= last));
+            const d = [dateFor(k) || getPuzzleDate(), last].sort()[0], you = youFor(k, d);
             const played = Object.keys(hist).filter(x => realDate(x) && hist[x]?.n > 0).sort();
-            const st = streaksFor(k, hist), sk = stickyFor(k, hist);
+            const st = streaksFor(k, hist, today), sk = stickyFor(k, hist);
             t[k] = { d, n: Math.min(999, you?.n || 0), f: you?.fin ? 1 : 0, h: Math.min(4, you?.h || 0), s: played[0] || '',
                 cs: Math.min(9999, st.cur), ls: Math.min(9999, st.longest), a: STICKY.map(id => Math.min(9999, sk[id])) };
         }
-        const p = { v: 1, u: [...ids].slice(0, 4), at: Math.round(Date.now() + off), tr: ui?.track || track(), tb: ui?.tab || 'global', t };
+        const p = { v: 1, u: [...ids].slice(0, 4), at, tr: ui?.track || track(), tb: ui?.tab || 'global', t };
         return `${location.origin}${location.pathname}?stats=${shareEncode(p)}`;
     }
     // Your link, or null when you can't be signed in (offline, say).
@@ -9270,7 +9286,10 @@ var gStats = (() => {
     // than real time; a paused clock can still let a few later words through).
     function trimToMoment(rec, at) {
         if (!rec || !(rec.st <= at)) return null;
-        const lim = (at - rec.st) / 1000, keep = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => Number.isFinite(v) && v <= lim));
+        // st was stamped when their first word or hint went up, so that event's game time
+        // plus the real time since then is as far as their clock can have got
+        const t0 = Math.min(...[...Object.values(rec.w || {}), ...Object.values(rec.h || {})].filter(Number.isFinite));
+        const lim = (at - rec.st) / 1000 + (Number.isFinite(t0) ? t0 : 0), keep = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => Number.isFinite(v) && v <= lim));
         const out = { ...rec, w: keep(rec.w), h: keep(rec.h) };
         if (!(rec.f <= lim)) delete out.f;
         if (!(rec.ar <= lim)) delete out.ar;
@@ -9286,24 +9305,26 @@ var gStats = (() => {
     }
     const SHARE_DAYS = 1000;   // at most this many days back (a hand-made link can't ask for more)
     const readRec = path => withTimeout(db.ref(path).once('value'), 8000).then(s => { if (!s) throw new Error('timeout'); return s.val(); });
-    async function sharedSource(p, read = readRec) {
+    const OWN_SLACK = 60e3;   // their own games started up to a minute after the share moment count (clock jitter)
+    async function sharedSource(p, read = readRec, gone = () => false) {
         const last = puzzleDateAt(p.at), hist = { daily: {}, mini: {} }, jobs = [];
         for (const t of ['daily', 'mini']) {
             const s = p.t[t].s;
             if (!s) continue;
-            for (let n = Math.max(dayOf(s), dayOf(last) - SHARE_DAYS); n <= dayOf(last); n++)
+            for (let n = Math.max(dayOf(s), dayOf(last) - SHARE_DAYS, dayOf(FIRST_PUZZLE)); n <= dayOf(last); n++)
                 for (const u of p.u) jobs.push([t, dateOf(n), u]);
         }
-        let next = 0;
+        let next = 0, stop = false;   // one failed read (or the viewer closing it) ends the rest
         const worker = async () => {
-            while (next < jobs.length) {
+            while (!stop && !gone() && next < jobs.length) {
                 const [t, d, u] = jobs[next++];
                 // Their own games: any started before they shared, whole. (Not cut word by
                 // word like everyone else's on the day: a game sent up late, from this
                 // device's saves, is stamped with the time it was sent, not when it was
                 // played. The puzzle on screen is cut to the link's word count below.)
-                const rec = await read(`stats/${t}/${d}/${u}`);
-                const e = rec && rec.st <= p.at ? recordToEntry(rec) : null;
+                let rec;
+                try { rec = await read(`stats/${t}/${d}/${u}`); } catch (err) { stop = true; throw err; }
+                const e = rec && rec.st <= p.at + OWN_SLACK ? recordToEntry(rec) : null;
                 // Signed in two ways on one device: keep the fuller record of the two
                 if (e && (!hist[t][d] || e.n > hist[t][d].n)) hist[t][d] = e;
             }
@@ -9377,8 +9398,9 @@ var gStats = (() => {
         open(null, holder);
         if (!p) return;
         const u = ui;
-        sharedSource(p).then(src => {
+        sharedSource(p, readRec, () => ui !== u).then(src => {
             if (ui !== u) return;
+            if (!Object.keys(src.hist('daily')).length && !Object.keys(src.hist('mini')).length) src.msg = 'No games found for this link.';
             ui.src = src; render();
         }, e => {
             console.warn('Stats: shared link', e);
@@ -9723,9 +9745,9 @@ var gStats = (() => {
     // was closed while offline, say) goes once the page has settled.
     addEventListener('load', () => setTimeout(syncSoon, 2500));
 
-    // _share: the share-link helpers, for checking them from the browser console
-    const _share = { setUid: v => { uid = v; }, makeShare, syncStored, encode: shareEncode, decode: shareDecode, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
-    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, openShared, sync, _share };
+    // _share: the share-link helpers, for checking them from the browser console (on this computer only)
+    const _share = { setUid: v => { uid = v; }, makeShare, buildLink, syncStored, encode: shareEncode, decode: shareDecode, valid: shareValid, streaksFor, stickyFor, localSource, recordToEntry, trimToMoment, trimShareDay, sharedSource };
+    return { word, bonus, hint, rotate, miss, gaveUp, finished, reset, busyUntil, open, openShared, sync, ...(location.hostname === 'localhost' ? { _share } : {}) };
 })();
 function openStats() { gStats.open(); }
 </script>
