@@ -757,6 +757,12 @@
         @media (prefers-reduced-motion: reduce) { .current-word.error.small { animation: none; } }
         /* Found-word animation layer: shards, the ring and the bending word fly over the page, under pop-ups */
         #word-fx { position: fixed; inset: 0; pointer-events: none; z-index: 45; overflow: hidden; }
+        /* A found word's animation still playing when the next swipe starts (wordFx.detach): it plays on
+           at half strength behind the new word's letters; the box's colour moves to #wf-box underneath */
+        #wf-old { position: fixed; inset: 0; z-index: 43; pointer-events: none; overflow: hidden; }
+        #wf-old > * { position: absolute; left: 0; top: 0; pointer-events: none; }
+        #wf-box { position: fixed; z-index: 42; background: var(--surface); border-radius: 12px; pointer-events: none; }
+        body.wf-behind #word-preview { position: relative; z-index: 44; background: transparent; }
         #word-fx > * { position: absolute; left: 0; top: 0; pointer-events: none; }
         #word-fx .pt { will-change: transform, opacity; }
 
@@ -3080,7 +3086,7 @@ function startSelection(r, c) {
     undoSlide.reset();
     if (!roomMode) startTimer();
     const p = document.getElementById('word-preview');
-    clearTimeout(p._fadeTimer); wordFx?.stop(); textFx?.stop(p);
+    clearTimeout(p._fadeTimer); wordFx?.detach(); textFx?.stop(p);   // a found word's animation plays on behind the new word
     p.classList.remove('found','already','bonus','error','small','settling');
     p.style.transition = ''; p.style.opacity = '';
     tileFx?.start();
@@ -3309,13 +3315,47 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
 
     let cur = null;   // the animation now running
     let busyUntil = 0;   // when the last animation, its flying bits included, is over (performance.now time)
-    function stop() {
-        if (!cur) return;
-        cancelAnimationFrame(cur.raf);
-        cur.timers.forEach(clearTimeout);
-        cur.cv.remove();
-        cur.p.style.color = '';
+    function kill(me) {
+        if (!me || me.dead) return;
+        me.dead = true;
+        cancelAnimationFrame(me.raf); me.timers.forEach(clearTimeout);
+        me.cv.remove();
+        if (me === cur) { me.p.style.color = ''; cur = null; }
+        if (behind.delete(me)) { if (!behind.size) { document.body.classList.remove('wf-behind'); box?.remove(); box = null; } else fitBox(me.p); }
+    }
+    // all: also the ones playing on behind a newer word (the board is being cleared)
+    function stop(all) { kill(cur); if (all) [...behind].forEach(kill); }
+    // The next swipe starts while this word's animation is still playing (Tom 2026-12-21: "I want the
+    // animation to end but behind the new characters… it should not fade to nothing"; he picked "half
+    // strength"). It plays on to its natural end, every effect included, at half strength, staying
+    // exactly where it is (not following the word box, which re-centres as the new word grows). The new
+    // word's letters show in front of it: the box's colour moves to a copy underneath (#wf-box), which
+    // covers both the old word's box and the new word's.
+    const behind = new Set();
+    let box = null;
+    const fitBox = p => {
+        const b = p.getBoundingClientRect();
+        let l = b.left, t = b.top, r = b.right, btm = b.bottom;
+        for (const o of behind) { l = Math.min(l, o.rect.left); t = Math.min(t, o.rect.top); r = Math.max(r, o.rect.right); btm = Math.max(btm, o.rect.bottom); }
+        Object.assign(box.style, { left: l + 'px', top: t + 'px', width: (r - l) + 'px', height: (btm - t) + 'px' });
+    };
+    function detach() {
+        const me = cur;
+        if (!me) return;
+        if (reduce.matches) { kill(me); return; }
         cur = null;
+        me.p.style.color = '';
+        me.hold = me.moved();
+        let L = document.getElementById('wf-old');
+        if (!L) { L = document.createElement('div'); L.id = 'wf-old'; document.body.appendChild(L); }
+        L.appendChild(me.cv);
+        me.cv.style.transition = 'opacity .25s ease-out';
+        requestAnimationFrame(() => { me.cv.style.opacity = '0.5'; });
+        if (!box) { box = document.createElement('div'); box.id = 'wf-box'; document.body.appendChild(box); }
+        me.rect = me.p.getBoundingClientRect();
+        behind.add(me);
+        document.body.classList.add('wf-behind');
+        fitBox(me.p);
     }
 
     // Plays on the text now showing in p. Returns how long it runs, in ms (0 = nothing to play).
@@ -3389,10 +3429,12 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
         };
 
         const me = cur = { p, cv, raf: 0, timers: [] };
-        const moved = () => { const b = p.getBoundingClientRect(); return [b.left - br.left, b.top - br.top]; };   // if the page scrolls
+        const moved = () => { if (me.hold) return me.hold; const b = p.getBoundingClientRect(); return [b.left - br.left, b.top - br.top]; };   // if the page scrolls (held still once it plays on behind a new word)
+        me.moved = moved;
         const total = P.sweep + P.fall, t0 = performance.now();
         const tick = () => {
-            if (cur !== me) return;
+            if (me.dead) return;
+            if (behind.has(me) && box) fitBox(me.p);   // the box copy keeps up with the new word
             const tau = performance.now() - t0, [dx, dy] = moved();
             cv.style.left = (ox + dx) + 'px'; cv.style.top = (oy + dy) + 'px';
             draw(Math.min(tau, total));
@@ -3425,13 +3467,13 @@ var wordFx = (() => {   // var: safe to check (wordFx?.stop) before this line ha
             }, P.sweep));
             end = Math.max(end, P.sweep + blowMs + 20);
         }
-        me.timers.push(setTimeout(() => { if (cur === me) stop(); }, end));
+        me.timers.push(setTimeout(() => kill(me), end));
         // Fully over once the last letter's shards (longest word: the 3D shatter) have flown off.
         const bits = longest ? 1.1 * 900 * P.slow + 60 : (0.42 + 0.25 * P.t) * 1100;
         busyUntil = Math.max(busyUntil, t0 + Math.max(end, P.sweep + bits));
         return end;
     }
-    return { play, stop, busyUntil: () => busyUntil };
+    return { play, stop, detach, busyUntil: () => busyUntil };
 })();
 // The longest word length on this board (for the longest-word show).
 function longestWordLength() { let m = 0; for (const w of validWords) if (w.length > m) m = w.length; return m; }
@@ -4533,7 +4575,7 @@ function updatePathUI() {
 function clearPathUI() {
     currentPath = [];
     const preview = document.getElementById('word-preview');
-    clearTimeout(preview._fadeTimer); wordFx?.stop(); textFx?.stop(preview);
+    clearTimeout(preview._fadeTimer); wordFx?.stop(true); textFx?.stop(preview);
     preview.classList.remove('found','already','bonus','error','small','settling');
     traceFx?.stop();
     preview.style.transition=''; preview.style.opacity=''; preview.textContent='';
