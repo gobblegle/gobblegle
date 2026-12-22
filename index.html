@@ -8350,21 +8350,31 @@ var gStats = (() => {
     // 2026-12-19, and not opened since): send it from what was saved, the same pieces
     // sync() sends for the puzzle on screen. Sharing does this first, so a shared copy
     // isn't missing your older games (Tom, 2026-12-22). Same write-once rules as always.
-    async function syncStored(t, date) {
-        if (!uid || !db) return;
+    const storedEvents = h => {
+        const found = new Set(lsGet(`G2_found_${h}`, [])), evs = lsGet(`G2_events_${h}`, []);
+        return (Array.isArray(evs) ? evs : []).filter(e => e && found.has(e.word) && WORD_RE.test(e.word) && Number.isFinite(e.t));
+    };
+    // Still to go up: played here, not reset, not refused before, not someone else's sign-in.
+    function needsSend(t, date) {
         const h = `${t}_${date}`, s = lsGet(statKey(h), {});
-        if (s.fz || s.st === 1 || (s.u && s.u !== uid)) return;
-        const found = new Set(lsGet(`G2_found_${h}`, []));
-        const evs = lsGet(`G2_events_${h}`, []);
-        const ev = (Array.isArray(evs) ? evs : []).filter(e => e && found.has(e.word) && WORD_RE.test(e.word) && Number.isFinite(e.t));
-        if (!ev.length) return;
-        const base = `stats/${t}/${date}/${uid}`;
-        try {
-            const ref = db.ref(base + '/st');
-            const snap = await ref.once('value');
-            if (!snap.exists()) await ref.set(firebase.database.ServerValue.TIMESTAMP);
-            mark(h, 'st', 1, uid);
-        } catch (e) { console.warn('Stats: not recorded', date, e?.code || e); return; }
+        return !s.fz && s.st !== 1 && s.st !== 'x' && !(s.u && s.u !== uid) && storedEvents(h).length > 0;
+    }
+    // A write's outcome: 'ok', 'no' (refused: don't try again) or 'late' (no answer yet,
+    // offline say: try again next time). Offline, Firebase never answers at all.
+    const WRITE_MS = 8000;
+    const settle = p => Promise.race([p.then(() => 'ok', () => 'no'), new Promise(r => setTimeout(() => r('late'), WRITE_MS))]);
+    async function syncStored(t, date) {
+        if (!uid || !db || !needsSend(t, date)) return;
+        const h = `${t}_${date}`, ev = storedEvents(h), found = new Set(lsGet(`G2_found_${h}`, []));
+        const base = `stats/${t}/${date}/${uid}`, ref = db.ref(base + '/st');
+        const snap = await withTimeout(ref.once('value'), WRITE_MS);
+        if (!snap) return;
+        if (!snap.exists()) {
+            const r = await settle(ref.set(firebase.database.ServerValue.TIMESTAMP));
+            if (r === 'late') return;
+            if (r === 'no') { mark(h, 'st', 'x', uid); console.warn('Stats: not recorded', date); return; }
+        }
+        mark(h, 'st', 1, uid);
         const timer = lsGet(`G2_timer_${h}`, {}) || {}, total = Number(localStorage.getItem(`G2_total_${h}`)) || 0;
         const revealed = localStorage.getItem(`G2_answers_${h}`) === '1';
         const won = !!timer.won || (total > 0 && found.size >= total);
@@ -8377,8 +8387,10 @@ var gStats = (() => {
             if (won && !revealed) jobs.push(['f', Math.floor(timer.s)]);
             if (revealed && !won) jobs.push(['ar', Math.floor(timer.s)]);   // last: no words go after it
         }
-        for (const [path, val] of jobs)
-            await db.ref(`${base}/${path}`).set(val).then(() => mark(h, path, 1), () => mark(h, path, 'x'));
+        // All at once (one round trip, not one per word); a give-up goes last
+        const put = ([path, val]) => settle(db.ref(`${base}/${path}`).set(val)).then(r => { if (r !== 'late') mark(h, path, r === 'ok' ? 1 : 'x'); });
+        await Promise.all(jobs.filter(([p]) => p !== 'ar').map(put));
+        await Promise.all(jobs.filter(([p]) => p === 'ar').map(put));
     }
 
     // ── History on this device ──────────────────────────────────────────────
@@ -8470,7 +8482,7 @@ var gStats = (() => {
         const last = puzzleDateAt(p.at);
         return ['daily', 'mini'].every(t => {
             const s = p.t?.[t];
-            return s && realDate(s.d) && s.d <= last && intIn(s.n, 0, 999) && (s.f === 0 || s.f === 1)
+            return s && realDate(s.d) && s.d <= last && intIn(s.n, 0, 999) && (s.f === 0 || s.f === 1) && intIn(s.h, 0, 4)
                 && (s.s === '' || (realDate(s.s) && s.s <= last)) && intIn(s.cs, 0, 9999) && intIn(s.ls, 0, 9999)
                 && Array.isArray(s.a) && s.a.length === 5 && s.a.every(n => intIn(n, 0, 9999));
         });
@@ -8485,7 +8497,7 @@ var gStats = (() => {
         out.push((p.tr === 'mini' ? 1 : 0) | (p.tb === 'you' ? 2 : 0));
         for (const t of ['daily', 'mini']) {
             const s = p.t[t];
-            [dayOf(s.d), s.n * 2 + s.f, s.s ? dayOf(s.s) : 0, s.cs, s.ls, ...s.a].forEach(vi);
+            [dayOf(s.d), s.n * 16 + s.h * 2 + s.f, s.s ? dayOf(s.s) : 0, s.cs, s.ls, ...s.a].forEach(vi);
         }
         return btoa(String.fromCharCode(...out)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     }
@@ -8506,24 +8518,45 @@ var gStats = (() => {
             for (const k of ['daily', 'mini']) {
                 const d = vi(), nf = vi(), s = vi(), cs = vi(), ls = vi(), a = [vi(), vi(), vi(), vi(), vi()];
                 if (!d) return null;
-                t[k] = { d: dateOf(d), n: nf >> 1, f: nf & 1, s: s ? dateOf(s) : '', cs, ls, a };
+                t[k] = { d: dateOf(d), n: Math.floor(nf / 16), f: nf % 2, h: Math.floor(nf / 2) % 8, s: s ? dateOf(s) : '', cs, ls, a };
             }
             if (i !== b.length) return null;
             const p = { v: 1, u, at, tr: fl & 1 ? 'mini' : 'daily', tb: fl & 2 ? 'you' : 'global', t };
             return shareValid(p) ? p : null;
         } catch { return null; }
     }
-    // Your link, or null when you aren't signed in yet (offline, say).
-    async function makeShare() {
-        if (!uid) { startAuth(); return null; }
-        // Games that never went online go up first, so the link's copy has them too
-        // (the puzzle on screen is sync()'s job).
-        const pending = [];
+    // Getting a link ready starts when Stats opens, so a tap on Share can open the share
+    // sheet straight away (phones only allow it within moments of the tap). It signs in
+    // (a few seconds, the first time) and reads the database's clock, which stamped the
+    // records' start times.
+    function prepareShare() {
+        const pr = { off: null };
+        pr.ready = (async () => {
+            if (!db) return;
+            startAuth();
+            for (let i = 0; i < 50 && !uid; i++) await new Promise(r => setTimeout(r, 100));
+            if (!uid) return;
+            let off = 0;
+            try { off = (await withTimeout(db.ref('.info/serverTimeOffset').once('value'), 3000))?.val() || 0; } catch {}
+            pr.off = off;
+        })();
+        return pr;
+    }
+    // This device's games that haven't gone up yet (the puzzle on screen is sync()'s job)
+    function pendingGames() {
+        const out = [];
         for (const k of ['daily', 'mini']) for (const d of Object.keys(loadHist(k)))
-            if (realDate(d) && !(k === track() && d === currentBoardDate) && lsGet(statKey(`${k}_${d}`), {}).st !== 1) pending.push([k, d]);
+            if (realDate(d) && !(k === track() && d === currentBoardDate) && needsSend(k, d)) out.push([k, d]);
+        return out;
+    }
+    // Sends them, four at a time, for at most `ms`; anything left goes on the next share.
+    function sendPending(list, ms) {
         let next = 0;
-        const sender = async () => { while (next < pending.length) { const [k, d] = pending[next++]; await syncStored(k, d).catch(() => {}); } };
-        await Promise.all([sender(), sender(), sender(), sender()]);
+        const sender = async () => { while (next < list.length) { const [k, d] = list[next++]; await syncStored(k, d).catch(() => {}); } };
+        return Promise.race([Promise.all([sender(), sender(), sender(), sender()]), new Promise(r => setTimeout(r, ms))]);
+    }
+    // The link, made on the spot (no waiting), from this device and the clock offset.
+    function buildLink(off) {
         // Every id this device's puzzles were recorded under (the editor's sign-in and a
         // nameless one can both have been used on one phone)
         const ids = new Set([uid]);
@@ -8533,36 +8566,66 @@ var gStats = (() => {
             const u = lsGet(k, {})?.u;
             if (typeof u === 'string' && SHARE_ID.test(u)) ids.add(u);
         }
-        let off = 0;   // the database's clock, which stamped the records' start times
-        try { off = (await withTimeout(db.ref('.info/serverTimeOffset').once('value'), 3000))?.val() || 0; } catch {}
         const t = {};
         for (const k of ['daily', 'mini']) {
             const hist = loadHist(k), d = dateFor(k) || getPuzzleDate(), you = youFor(k, d);
             const played = Object.keys(hist).filter(x => realDate(x) && hist[x]?.n > 0).sort();
             const st = streaksFor(k, hist), sk = stickyFor(k, hist);
-            t[k] = { d, n: Math.min(999, you?.n || 0), f: you?.fin ? 1 : 0, s: played[0] || '',
+            t[k] = { d, n: Math.min(999, you?.n || 0), f: you?.fin ? 1 : 0, h: Math.min(4, you?.h || 0), s: played[0] || '',
                 cs: Math.min(9999, st.cur), ls: Math.min(9999, st.longest), a: STICKY.map(id => Math.min(9999, sk[id])) };
         }
         const p = { v: 1, u: [...ids].slice(0, 4), at: Math.round(Date.now() + off), tr: ui?.track || track(), tb: ui?.tab || 'global', t };
         return `${location.origin}${location.pathname}?stats=${shareEncode(p)}`;
     }
-    // The Share button in Stats: sends what's waiting first, so the link includes it.
-    async function shareClick(btn) {
-        if (btn.disabled) return;
-        const label = btn.textContent;
-        const say = (msg, ms) => { btn.textContent = msg; setTimeout(() => { if (btn.isConnected) btn.textContent = label; }, ms); };
+    // Your link, or null when you can't be signed in (offline, say).
+    async function makeShare() {
+        const pr = ui?.prep || prepareShare();
+        await pr.ready;
+        if (!uid || pr.off == null) return null;
+        await sendPending(pendingGames(), 6000);
+        return buildLink(pr.off);
+    }
+    // The Share button. Ready (signed in, nothing waiting to go up): the share sheet opens
+    // in the tap itself. Otherwise it says what it's doing, gets ready, then asks for one
+    // more tap, since the phone won't open the sheet that long after the first one.
+    const SHARE_LABEL = 'Share', SHARE_AGAIN = 'Tap to share', NO_LINK = "Can't share right now. Check your connection.";
+    function shareClick(btn) {
+        if (btn.disabled || !ui) return;
+        const pr = ui.prep;
+        const pending = btn.dataset.ready ? [] : pendingGames();
+        if (pr?.off != null && !pending.length && (btn.dataset.ready || !inflight.size)) { shareNow(btn, pr.off); return; }
         btn.disabled = true;
-        try {
+        btn.textContent = pending.length ? 'Sending your games…' : 'Getting your link ready…';
+        (async () => {
             sync();
+            await pr?.ready;
             for (let i = 0; i < 30 && inflight.size; i++) await new Promise(r => setTimeout(r, 100));
-            let url = null;
-            try { url = await makeShare(); } catch (e) { console.warn('Stats: share link', e); }
-            if (!url) { say("Can't share right now. Check your connection.", 2500); return; }
-            const text = 'My Gobblegle stats 🦃';
-            if (navigator.share) await navigator.share({ title: 'Gobblegle', text, url }).catch(() => {});
-            else { await navigator.clipboard.writeText(`${text}\n${url}`); say('Link copied', 2000); }
-        } catch { say("Can't share right now. Check your connection.", 2500); }
-        finally { btn.disabled = false; }
+            if (uid && pr?.off != null) await sendPending(pending, 6000);
+            if (!btn.isConnected) return;
+            btn.disabled = false;
+            if (!uid || pr?.off == null) { flash(btn, NO_LINK, 2500); return; }
+            btn.textContent = SHARE_AGAIN;
+            btn.dataset.ready = '1';
+        })();
+    }
+    function flash(btn, msg, ms) {
+        btn.textContent = msg;
+        delete btn.dataset.ready;
+        setTimeout(() => { if (btn.isConnected && btn.textContent === msg) btn.textContent = SHARE_LABEL; }, ms);
+    }
+    function shareNow(btn, off) {
+        let url;
+        try { url = buildLink(off); } catch (e) { console.warn('Stats: share link', e); flash(btn, NO_LINK, 2500); return; }
+        delete btn.dataset.ready;
+        btn.textContent = SHARE_LABEL;
+        const text = 'My Gobblegle stats 🦃';
+        if (navigator.share) {
+            navigator.share({ title: 'Gobblegle', text, url }).catch(e => {
+                if (e?.name !== 'AbortError') flash(btn, "Couldn't share. Try again.", 2500);   // a cancel stays quiet
+            });
+        } else {
+            navigator.clipboard.writeText(`${text}\n${url}`).then(() => flash(btn, 'Link copied', 2000), () => flash(btn, "Couldn't copy the link.", 2500));
+        }
     }
 
     // ── Hooks from the game ─────────────────────────────────────────────────
@@ -9218,6 +9281,7 @@ var gStats = (() => {
         if (!e || !snap.n) return null;
         const out = { ...e, r: e.r.slice(0, snap.n), n: Math.min(e.n, snap.n) };
         if (!snap.f) delete out.f;
+        if (Number.isInteger(snap.h)) out.h = snap.h;   // hints used by then (the link says)
         return out;
     }
     const SHARE_DAYS = 1000;   // at most this many days back (a hand-made link can't ask for more)
@@ -9282,7 +9346,7 @@ var gStats = (() => {
             track: src.tr || track(), tab: startTab || src.tb || 'global', hints: null, src };
         overlay.querySelector('.stats-close').onclick = close;
         const shareBtn = overlay.querySelector('.stats-share');
-        if (shareBtn) shareBtn.onclick = () => shareClick(shareBtn);
+        if (shareBtn) { ui.prep = prepareShare(); shareBtn.onclick = () => shareClick(shareBtn); }
         overlay.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
             if (ui.track === b.dataset.t) return;
             const p = spot();
