@@ -592,13 +592,13 @@
         /* Finish-times key: press and slide along it to see each group's number (Tom, 2026-12-20).
            It never scrolls the pop-up or switches tabs, and a long press never selects text. */
         .stats-leg.press { gap: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
-        .stats-leg.press span { padding: 6px; border-radius: 8px; }
+        .stats-leg.press span { padding: var(--lp, 6px); border-radius: 8px; }
         .stats-leg.press span.on { background: var(--st-tile); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
         .st-nums, .st-you { pointer-events: none; }
         .st-num { transition: transform .15s ease-out; }
         .stats-card svg, .stats-svg { width: 100%; height: auto; display: block; overflow: visible;
             user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-        .stats-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+        .stats-leg { display: flex; flex-wrap: nowrap; white-space: nowrap; gap: 4px 12px; justify-content: center; font-size: 11px; color: var(--text-muted); margin-top: 6px; }
         .stats-leg span { display: flex; align-items: center; gap: 4px; }
         .stats-leg i { display: inline-block; border-radius: 2px; }
         .stats-empty { text-align: center; color: var(--text-muted); padding: 18px 8px; line-height: 1.5; }
@@ -9366,10 +9366,45 @@ var gStats = (() => {
         ui.tip.style.display = 'none';
         ui.achTip.style.display = 'none';
         ui.share = null;   // set again once the tab has drawn
+        ui.pic = null;
         ui.body.style.opacity = '';
         if (!p) ui.body.scrollTop = 0;
         if (ui.tab === 'you') { renderYou(); if (p) goSpot(p); } else renderGlobal(p);
+        afterDraw(ui);
     }
+
+    // Each chart's key stays on one line: on a narrow phone its words get smaller instead
+    // of wrapping (Tom, 2026-12-23).
+    function fitLegs(root) {
+        root.querySelectorAll('.stats-leg').forEach(l => {
+            l.style.fontSize = ''; l.style.columnGap = ''; l.style.removeProperty('--lp');
+            const over = () => l.scrollWidth > l.clientWidth + 0.5;
+            // the tappable keys lose some of their padding first, then the words get smaller
+            for (let pd = 5; over() && l.classList.contains('press') && pd >= 2; pd--) l.style.setProperty('--lp', pd + 'px ' + Math.max(1, pd - 2) + 'px');
+            let f = 11, g = 12;
+            while (over() && f > 6) { f -= 0.5; g = Math.max(3, g - 1); l.style.fontSize = f + 'px'; l.style.columnGap = g + 'px'; }
+        });
+    }
+    // Once the tab has drawn (Global waits for the players' data): fit the keys, then get the
+    // share picture ready, so the share button opens the share sheet straight away.
+    function afterDraw(u) {
+        let n = 0;
+        const tick = () => {
+            if (ui !== u || u.pic !== null) return;
+            fitLegs(u.body);
+            if (!u.share) { if (++n < 60) setTimeout(tick, 250); return; }
+            u.pic = 'making';
+            setTimeout(() => {
+                if (ui !== u) return;
+                fitLegs(u.body);
+                const done = file => { if (ui === u && u.pic === 'making') u.pic = file; };
+                if (u.share.noImage) { done('none'); return; }
+                statsPicture(u).then(cv => done(cv ? pictureFile(cv) : 'none'), () => done('none'));
+            }, 300);
+        };
+        setTimeout(tick, 0);
+    }
+    addEventListener('resize', () => { if (ui) fitLegs(ui.body); });
 
     // The hints slider (Global and You): k = include games with up to k hints. One value
     // for both tabs, starting at 4 = all players, all hints (Tom, 2026-12-21: "User can
@@ -9558,19 +9593,35 @@ var gStats = (() => {
     }
 
     // ── Share these stats (Tom, 2026-12-23) ────────────────────────────────
-    // Works like sharing a result: the share pop-up with the text and one picture.
+    // Text and one picture, straight into the phone's share sheet: no pop-up first
+    // (Tom, 2026-12-23). Only where the browser can't share a picture (some computers)
+    // does the share pop-up come up instead, to copy the text or save the picture.
     // Shares the tab and puzzle on screen, always with all hints (the slider is set to 4
     // just for the picture, then put back). Nothing is stored or read for it.
     const shareLink = t => t === 'mini' ? 'gobblegle.com/?wattle' : 'gobblegle.com';
     const shareTextGlobal = (t, head) => `Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}ranking!\n\n${head}\n🦃 ${shareLink(t)} 🦃`;
+    const pictureFile = cv => { try { return new File([dataURLToBlob(cv.toDataURL('image/jpeg', 0.88))], 'gobblegle-stats.jpg', { type: 'image/jpeg' }); } catch { return 'none'; } };
     async function shareStats() {
         const u = ui;
         if (!u || !u.share || u.busy) return;
-        u.busy = true;
-        try {
+        const text = u.share.text;
+        const popup = async () => {   // no share sheet for pictures here: the old pop-up
             let canvas = null;
             if (!u.share.noImage) { try { canvas = await statsPicture(u); } catch (err) { canvas = null; } }
-            if (ui === u) openShareModal(u.share.text, canvas, { stats: true });
+            if (ui === u) openShareModal(text, canvas, { stats: true });
+        };
+        u.busy = true;
+        try {
+            // The picture is normally ready (made just after the tab drew); if not, make it now.
+            let file = u.pic instanceof File ? u.pic : null;
+            if (!file && !u.share.noImage && u.pic !== 'none') { try { const cv = await statsPicture(u); file = cv ? pictureFile(cv) : null; } catch { file = null; } }
+            if (!(file instanceof File)) file = null;
+            if (file && navigator.canShare?.({ files: [file] })) {
+                try { await navigator.share({ files: [file], text, title: 'Gobblegle' }); }
+                catch (err) { if (err?.name !== 'AbortError') await popup(); }   // too slow for the browser, say: the pop-up's button still works
+            } else if (!file && navigator.share && u.share.noImage) {
+                navigator.share({ title: 'Gobblegle', text }).catch(() => {});
+            } else await popup();
         } finally { u.busy = false; }
     }
     // The SVG's look, copied onto it so it draws the same as a picture on its own
@@ -9624,16 +9675,15 @@ var gStats = (() => {
         const muted = getComputedStyle(document.body).getPropertyValue('--text-muted').trim() || '#78614f';
         const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         const LH = 34, SUB = 28, LEG = 30;
-        const legRows = (ctx, leg) => {   // the key's pieces, wrapped to lines that fit
-            ctx.font = `22px ${FONT}`;
-            const rows = [[]], widths = [0];
-            for (const it of leg) {
-                const w = (it.sw ? it.sw.w * 2 + 8 : 0) + ctx.measureText(it.text).width;
-                const r = rows.length - 1, add = (rows[r].length ? 24 : 0) + w;
-                if (rows[r].length && widths[r] + add > W - 2 * PAD) { rows.push([{ it, w }]); widths.push(w); }
-                else { rows[r].push({ it, w }); widths[r] += add; }
-            }
-            return rows.map((r, i) => ({ r, w: widths[i] }));
+        const legRows = (ctx, leg) => {   // the key's pieces on ONE line, smaller if it would be too wide (Tom, 2026-12-23)
+            const fit = k => {
+                ctx.font = `${22 * k}px ${FONT}`;
+                const r = leg.map(it => ({ it, w: (it.sw ? it.sw.w * 2 * k + 8 * k : 0) + ctx.measureText(it.text).width }));
+                return { r, w: r.reduce((a, x) => a + x.w, 0) + 24 * k * (r.length - 1), k };
+            };
+            let row = fit(1);
+            if (row.w > W - 2 * PAD) row = fit(Math.max(0.5, (W - 2 * PAD) / row.w * 0.98));
+            return [row];
         };
         const meas = document.createElement('canvas').getContext('2d');
         const heights = parts.map(p => p.above.reduce((a, x) => a + (x.h ? LH + 6 : SUB), 0) + p.pic.h * S + 12
@@ -9669,17 +9719,18 @@ var gStats = (() => {
             if (p.leg.length) {
                 for (const row of legRows(ctx, p.leg)) {
                     let x = (W - row.w) / 2;
+                    const k = row.k;
                     for (const { it, w } of row.r) {
                         if (it.sw) {
-                            const sw2 = it.sw.w * 2, sh = it.sw.h * 2;
+                            const sw2 = it.sw.w * 2 * k, sh = it.sw.h * 2 * k;
                             ctx.fillStyle = it.sw.bg;
                             if (it.sw.round) { ctx.beginPath(); ctx.arc(x + sw2 / 2, y + LEG / 2, sw2 / 2, 0, 7); ctx.fill(); }
                             else ctx.fillRect(x, y + (LEG - sh) / 2, sw2, sh);
                         }
                         ctx.fillStyle = muted; ctx.textAlign = 'left';
-                        ctx.fillText(it.text, x + (it.sw ? it.sw.w * 2 + 8 : 0), y + LEG / 2);
+                        ctx.fillText(it.text, x + (it.sw ? (it.sw.w * 2 + 8) * k : 0), y + LEG / 2);
                         ctx.textAlign = 'center';
-                        x += w + 24;
+                        x += w + 24 * k;
                     }
                     y += LEG;
                 }
