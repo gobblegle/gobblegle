@@ -389,8 +389,23 @@
 </script>
 
 <div id="test-banner">
-    Test Mode — board not saved &nbsp;·&nbsp; <a href="editor.html">← Back to Editor</a>
+    Test Mode — board not saved &nbsp;·&nbsp; <a href="editor.html" onclick="return backToEditor()">← Back to Editor</a>
 </div>
+<script>
+    // Opened by the editor's Test button: close this tab, which shows the editor tab
+    // again exactly as it was left. If the browser won't close it, load the editor
+    // here; it reopens the side, day and board that were tested (G2_ed_return).
+    function backToEditor() {
+        try {
+            if (window.opener && !window.opener.closed) {
+                window.close();
+                setTimeout(() => { location.href = 'editor.html'; }, 300);   // still open: couldn't close
+                return false;
+            }
+        } catch {}
+        return true;
+    }
+</script>
 
 <div class="loader" id="loader">
     <div class="spinner"></div>

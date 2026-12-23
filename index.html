@@ -2173,12 +2173,26 @@ function processDictText(text) {
 }
 
 // ── Board config (solo daily board) ───────────────────────────────────────
-async function loadBoardConfig() {
+async function loadBoardConfig(wantDate) {
     preloadedWords = null;
     preloadedBonusWords = null;
     currentBoardDate = null;
     const today = getPuzzleDate();
     try {
+        // A past day picked from the Puzzles list (Tom, 2026-12-23): switching Daily/Wattle
+        // stays on that day. If this track has no board for it, fall through to today's.
+        if (db && wantDate && wantDate !== today) {
+            const snap = await withTimeout(db.ref(`${FB_BOARDS(gameMode)}/${wantDate}`).once('value'), FB_TIMEOUT_MS);
+            const cfg = snap && snap.val();
+            if (cfg && Array.isArray(cfg.cells)) {
+                boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
+                if (cfg.words?.length) preloadedWords = new Set(cfg.words);
+                if (cfg.bonusWords?.length) preloadedBonusWords = new Set(cfg.bonusWords);
+                currentBoardDate = wantDate;
+                cacheDailyConfig(wantDate, cfg);
+                return;
+            }
+        }
         if (db) {
             // Try today's board for the active mode first
             const dailySnap = await withTimeout(db.ref(`${FB_BOARDS(gameMode)}/${today}`).once('value'), FB_TIMEOUT_MS);
@@ -2578,10 +2592,10 @@ function renderCalendarMonth(monthDate, availDates) {
             cell.classList.add(completed ? 'cal-day-done' : revealed ? 'cal-day-reveal' : 'cal-day-todo');
 
             cell.style.cursor = 'pointer';
-            // The open puzzle gets an inner ring; today gets an outer ring — both can
-            // show at once without hiding the status colour underneath.
-            if (isActive) cell.style.boxShadow = 'inset 0 0 0 2px var(--primary)';
-            if (isToday) { cell.style.outline = '2px solid var(--primary)'; cell.style.outlineOffset = '1px'; }
+            // Only the open puzzle gets the ring (Tom, 2026-12-23: today stayed ringed
+            // after picking another day; it shouldn't). It sits outside, so the status
+            // colour underneath still shows.
+            if (isActive) { cell.style.outline = '2px solid var(--primary)'; cell.style.outlineOffset = '1px'; }
 
             cell.appendChild(dayNum);
             if (found.length > 0 && total) {
@@ -2598,7 +2612,7 @@ function renderCalendarMonth(monthDate, availDates) {
             cell.onclick = () => loadDailyBoard(dateStr);
         } else {
             cell.style.color = isFuture ? 'var(--border)' : 'var(--text-muted)';
-            if (isToday) {
+            if (isToday && (!currentBoardDate || isActive)) {   // today with no puzzle: ring only while it's the day on screen
                 cell.style.outline = '2px solid var(--text-muted)';
                 cell.style.borderRadius = '6px';
             }
@@ -2712,6 +2726,7 @@ function updateHeaderForMode() {
 let modeSwitchToken = 0;
 let modeSwitchChain = Promise.resolve();
 let modeSwitchInFlight = false;
+let modeSwitchDate = null;   // the past day kept across a Daily/Wattle switch
 
 async function setGameMode(newMode) {
     if (roomMode) return;
@@ -2726,6 +2741,12 @@ async function setGameMode(newMode) {
     if (!modeSwitchInFlight) saveProgress();
     resetTimer();
 
+    // Keep the day: a past puzzle opened from the Puzzles list opens the same day on the
+    // other track too (Tom, 2026-12-23). Mid-switch, keep the day the first switch kept.
+    const today = getPuzzleDate();
+    if (!modeSwitchInFlight) modeSwitchDate = currentBoardDate && currentBoardDate !== today ? currentBoardDate : null;
+    const wantDate = modeSwitchDate || today;
+
     gameMode = newMode;
     modeSwitchInFlight = true;
     const myToken = ++modeSwitchToken;
@@ -2738,7 +2759,7 @@ async function setGameMode(newMode) {
     // Paint the new track from its local cache immediately when we have one. The fetch
     // below can take seconds on a phone, and leaving the previous mode's board on screen
     // made the tap look dead — which is exactly what invites the second tap.
-    if (loadCachedDailyConfig(getPuzzleDate()) && preloadedWords) {
+    if (loadCachedDailyConfig(wantDate) && preloadedWords) {
         loadProgress();
         calculateValidWords();
         renderBoard();
@@ -2755,7 +2776,7 @@ async function setGameMode(newMode) {
             // Load today's board for the new mode (mode-aware, with the full offline
             // fallback chain). loadProgress() then restores this mode's own saved
             // progress via the hash.
-            await loadBoardConfig();
+            await loadBoardConfig(wantDate);
             if (myToken !== modeSwitchToken) return;   // superseded by a later switch
             if (!preloadedWords && !dictionary.size) await loadDictionary();
             if (myToken !== modeSwitchToken) return;
@@ -9115,7 +9136,9 @@ var gStats = (() => {
         const fin = e.f != null;
         return { h: e.h || 0, hs: hintsOf(t, date), ts, fin, n: e.n, N: e.N, T: (fin ? e.f : (e.r?.length ? e.r[e.r.length - 1] : 0)) / 60 };
     }
-    const dateFor = t => t === track() ? currentBoardDate : getPuzzleDate();
+    // The day on screen, for both Daily and Wattle: a past puzzle opened from the Puzzles
+    // list shows that day's stats on both (Tom, 2026-12-23; the other one showed today's).
+    const dateFor = t => (!roomMode && currentBoardDate) || getPuzzleDate();
 
     // Anyone can add a result, so results that can't be real are left out of everyone's
     // graph: words that aren't in the puzzle (2 are let through, in case the puzzle was

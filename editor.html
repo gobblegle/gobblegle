@@ -456,6 +456,8 @@
         }
         .ob-bigword { flex-wrap: nowrap; }
         .ob-bigword .bt-alarm-wrap { flex: 0 1 230px; }
+        /* The big word's letter count, between its box and the i (Tom, 2026-12-23) */
+        .ob-seed-len { flex: 0 0 auto; min-width: 2ch; text-align: center; font-size: 0.86rem; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
         #bb-seed-input { width: 100%; padding: 7px 9px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
         .ob-note { font-size: 0.78rem; font-weight: 600; color: var(--error); }
         .ob-note:empty { display: none; }
@@ -664,6 +666,9 @@
 
             /* One board: tighter spacing so a 4×4 board, Build, words and Test/Save fit one phone screen. */
             body:not(.batch-view):not(.future-view) .page { padding: 10px 10px; gap: 10px; }
+            /* …but keep room under the word list for the pinned Test/Save bar (the line above
+               used to wipe it out, so the end of the list stayed behind the bar — Tom 2026-12-23). */
+            body.ed-unlocked:not(.batch-view):not(.future-view) .page { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
             .ob-top { margin: -4px -10px; padding: 4px 10px; gap: 6px; }
             .ob-top .bt-seg button { padding: 8px 11px; }
             .ob-date { padding: 0 8px; white-space: normal; line-height: 1.15; }   /* a long day wraps instead of hiding saved/empty */
@@ -862,6 +867,7 @@
             <span class="bt-alarm-wrap"><input type="text" id="bb-seed-input" class="field-input"
                    autocomplete="off" spellcheck="false" placeholder="type one, or New Word" oninput="bbSeedTyped()"
                    onkeydown="if(event.key==='Enter'){event.preventDefault();bbMixup();}"><span class="bt-alarm" aria-hidden="true">!</span></span>
+            <span class="ob-seed-len" id="bb-seed-len" title="Letters in the big word"></span>
             <button type="button" class="wf-info off" id="bb-seed-info" onclick="if (_bbSeed) openWordForms(_bbSeed, wfChanged)"
                     title="See this word's other forms, and ✓ or ✕ them" aria-label="See the big word's other forms">i</button>
         </div>
@@ -1377,8 +1383,9 @@ try { firebase.initializeApp(firebaseConfig); startAppCheck(); db = firebase.dat
 // only after an approved account has signed in — see the sign-in gate below.
 async function edStartEditor() {
     _edFixOpenAt();   // in the background: hide every saved puzzle until its day
-    try { await _edOpenFirstBoard(); }
-    finally { _edMarkClean(); }   // whatever opens first counts as the unchanged board
+    let keptDirty = false;
+    try { keptDirty = await _edOpenFirstBoard(); }
+    finally { if (!keptDirty) _edMarkClean(); }   // whatever opens first counts as the unchanged board
 }
 // Settles once the ✓ and ✕ lists have loaded after sign-in: true if both were
 // read from the database, false if only this device's saved copy was available.
@@ -1386,9 +1393,24 @@ let _edListsReady = null;
 async function _edOpenFirstBoard() {
     _edListsReady = (async () => { const x = await loadWordSelections(); const ok = await loadWordApprovals(); await loadDictEdits(); return x && ok; })();
     await _edListsReady;
+    // Back from Test in a fresh tab: open the side, day and board that were tested.
+    const ret = _edTakeReturn();
+    if (ret && (ret.track === 'mini') !== edMini) {
+        bbSaveSettings();
+        edMini = ret.track === 'mini';
+        _edPaintTrack();
+        bbLoadSettings();
+    }
     // Awaited (was fire-and-forget) so edAvailDates is populated before we decide
     // what to open. The calendar pre-selects today (edSelectedDate defaults to it).
     await initSchedCalendar();
+    if (ret) {
+        const day = ret.snap.date;
+        await selectCalendarDay(day, !!(db && edAvailDates && edAvailDates[day]));
+        if (!ret.dirty) return false;
+        _edApplySnapshot(ret.snap);
+        return true;   // still unsaved: keep the loaded board as the "saved" baseline
+    }
 
     // Default to today's scheduled puzzle — same board you'd get by clicking
     // "today" in the calendar — so the editor opens on the live daily board
@@ -1871,20 +1893,51 @@ async function edSetTrack(t) {
         // load the currently-selected date from this side (or start a fresh board).
         const day = back ? back.date : edSelectedDate;
         await selectCalendarDay(day, !!(edAvailDates && edAvailDates[day]));
-        if (back) {
-            // The saved board (if any) was just loaded as the "saved" baseline; put the unsaved one over it.
-            editorRows = back.rows; editorCols = back.cols;
-            _edPuzzleRemoved = new Set(back.removed); _edPuzzleIncluded = new Set(back.included);
-            _edPuzzleCustom = back.custom.slice(); _edAddedWords = back.added.slice();
-            buildEditorTable(false, back.cells);
-            _bbSetSeed(back.seed);
-            updateWordCount();
-            _edListsDirty = back.listsDirty;
-            _edHistory = back.history; _edRenderBackBtn();
-            const st = document.getElementById('status');   // the message line as it was left, too
-            st.textContent = back.status[0]; st.className = back.status[1];
-        }
+        if (back) _edApplySnapshot(back);
     } finally { _edSwitching = false; }
+}
+// The saved board (if any) was just loaded as the "saved" baseline; put the unsaved one over it.
+function _edApplySnapshot(back) {
+    editorRows = back.rows; editorCols = back.cols;
+    _edPuzzleRemoved = new Set(back.removed); _edPuzzleIncluded = new Set(back.included);
+    _edPuzzleCustom = back.custom.slice(); _edAddedWords = back.added.slice();
+    buildEditorTable(false, back.cells);
+    _bbSetSeed(back.seed);
+    updateWordCount();
+    _edListsDirty = back.listsDirty;
+    _edHistory = back.history || []; _edRenderBackBtn();
+    const st = document.getElementById('status');   // the message line as it was left, too
+    st.textContent = back.status[0]; st.className = back.status[1];
+}
+
+// ── Coming back from Test ──────────────────────────────────────────────────
+// Test opens test.html in a new tab. "← Back to Editor" there closes that tab, which
+// shows this one again just as it was. If the tab can't be closed (or this one was
+// gone), it loads a fresh editor instead, and that one opens the same Regular/Mini
+// side, day and board (saved or not) that was being tested (Tom, 2026-12-23: it used
+// to open today's board).
+const ED_RETURN_KEY = 'G2_ed_return';
+const _edTabId = Math.random().toString(36).slice(2);
+function _edRememberForTest() {
+    try {
+        localStorage.setItem(ED_RETURN_KEY, JSON.stringify({ tab: _edTabId, at: Date.now(),
+            track: _bbTrack(), dirty: _edIsDirty(), snap: _edSnapshot() }));
+    } catch {}
+}
+// This tab is on screen again (the test tab was closed): it is the editor that was
+// tested, so the note for a fresh editor isn't needed.
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    try { const r = JSON.parse(localStorage.getItem(ED_RETURN_KEY) || 'null'); if (r && r.tab === _edTabId) localStorage.removeItem(ED_RETURN_KEY); } catch {}
+});
+// A fresh editor: the note left by the Test button, if it's from the last 12 hours.
+function _edTakeReturn() {
+    try {
+        const r = JSON.parse(localStorage.getItem(ED_RETURN_KEY) || 'null');
+        localStorage.removeItem(ED_RETURN_KEY);
+        if (r && r.snap && r.snap.date && Date.now() - r.at < 12 * 3600e3) return r;
+    } catch {}
+    return null;
 }
 function _edPaintTrack() {
     document.querySelectorAll('#ob-track button').forEach(b => b.classList.toggle('active', (b.dataset.t === 'mini') === edMini));
@@ -2168,6 +2221,7 @@ function testBoard() {
     localStorage.setItem('G2_test_words', JSON.stringify(_edActivePuzzleWords()));
     // …and the red-checkmarked "Linguist Bonus" words for this board.
     localStorage.setItem('G2_test_bonus_words', JSON.stringify(_edBonusPuzzleWords()));
+    _edRememberForTest();   // so "← Back to Editor" comes back to this side, day and board
     window.open('./test.html', '_blank');
 }
 
@@ -4631,6 +4685,8 @@ function _bbRenderSeed() {
     const fam = _bbSeed ? _wfFamilyUsed(_bbSeed, _bbTrack(), { exceptDate: edSelectedDate }) : null;
     _markFamily(inp, fam);
     document.getElementById('bb-seed-info')?.classList.toggle('off', !_bbSeed);
+    const len = document.getElementById('bb-seed-len');
+    if (len) len.textContent = _bbSeed ? String(_bbSeed.length) : '';
     if (!_bbSeed) { note.textContent = ''; return; }
     const msgs = [];
     if (fam) msgs.push(_wfFamilyText(fam));
