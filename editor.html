@@ -3337,6 +3337,7 @@ async function _vwFlush() {
 // word you added out completely (dictRemove).
 // Only the rows on screen exist (65,000+ words), each DICT_ROW_H tall.
 const DICT_ROW_H = 39;
+const DICT_DEL_MIN = 3;   // shortest word Delete takes that isn't in the dictionary (the game's words start at 4)
 const DICT_SAVE_ERR = "Couldn't save yet. Paste the new database lock (database.rules.json) into Firebase, then try again.";
 let _dict = null;   // while open: { view: 'all'|'added'|'deleted', words: [], rows: Map(index → row), hi: word to highlight, raf }
 let _dictSorted = null, _dictSortedVer = -1;
@@ -3499,7 +3500,11 @@ async function dictDelete() {
     if (list.length > 1) return _dictDeleteMany(inp, list);
     const w = list[0];
     if (!w) return;
-    if (!edAllWords.has(w)) { _dictMsg(`${w} isn't in the dictionary.`, 'err'); return; }
+    // A word the dictionary doesn't have (a 3-letter swear word, say) goes on the deleted
+    // list too (Tom, 2026-12-23): it can never score, but a board it can be traced on gets
+    // the deleted-word alarm. Remove added word takes it off again.
+    const outside = !edAllWords.has(w);
+    if (outside && w.length < DICT_DEL_MIN) { _dictMsg(`Deleted words need at least ${DICT_DEL_MIN} letters.`, 'err'); return; }
     if (edDictEdits.get(w) === 'deleted') { _dictMsg(`${w} is already deleted.`); inp.value = ''; _dictJump(w); return; }
     _dictBusy = true; _dictMsg('');
     try { await _dictSetWord(w, 'deleted'); }
@@ -3507,6 +3512,7 @@ async function dictDelete() {
     finally { _dictBusy = false; }
     inp.value = '';
     _dictJump(w);
+    if (outside) _dictMsg(`${w} wasn't in the dictionary. It's on the deleted list now, so boards it can be traced on get the deleted-word alarm. Remove added word takes it off.`);
 }
 // A one-line box drops the line breaks of a pasted one-word-per-line list, gluing the
 // words together: put a comma between them instead.
@@ -3522,13 +3528,16 @@ function _dictPasteList(e) {
 }
 // Delete a whole list in one save, then show the Deleted list.
 async function _dictDeleteMany(inp, list) {
-    const todo = list.filter(w => edAllWords.has(w) && edDictEdits.get(w) !== 'deleted');
+    // Words the dictionary doesn't have go on the deleted list too (see dictDelete).
+    const short = list.filter(w => !edAllWords.has(w) && w.length < DICT_DEL_MIN);
+    const todo = list.filter(w => edDictEdits.get(w) !== 'deleted' && !short.includes(w));
     const already = list.filter(w => edDictEdits.get(w) === 'deleted');
-    const missing = list.filter(w => !edAllWords.has(w));
+    const outside = todo.filter(w => !edAllWords.has(w));
     const extra = [];
     if (already.length) extra.push(`${already.length} ${already.length === 1 ? 'was' : 'were'} already deleted.`);
-    if (missing.length) extra.push(`Not in the dictionary: ${missing.join(', ')}.`);
-    if (!todo.length) { _dictMsg(['Nothing new to delete.', ...extra].join(' '), missing.length ? 'err' : ''); return; }
+    if (outside.length) extra.push(`Not in the dictionary, added to the deleted list for the alarm: ${outside.join(', ')}.`);
+    if (short.length) extra.push(`Too short (under ${DICT_DEL_MIN} letters), not added: ${short.join(', ')}.`);
+    if (!todo.length) { _dictMsg(['Nothing new to delete.', ...extra].join(' '), short.length ? 'err' : ''); return; }
     _dictBusy = true; _dictMsg('Deleting…');
     try {
         if (!db) throw new Error("Firebase isn't connected");
@@ -3538,10 +3547,10 @@ async function _dictDeleteMany(inp, list) {
     }
     catch (e) { _dictSaveErr(e); return; }
     finally { _dictBusy = false; }
-    // Every word was already listed, so the related-word index needn't rebuild.
     for (const w of todo) edDictEdits.set(w, 'deleted');
     _dictSaveLocal();
     _dictRebuild();
+    if (outside.length && _wfIndex) { _wfIndex = null; _wfLoading = null; _wfWarm(); }   // new words joined the list
     for (const w of todo) _dictWordChanged(w);
     inp.value = '';
     if (_dict) {
