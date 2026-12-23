@@ -8374,7 +8374,12 @@ var gStats = (() => {
     const HINT_KINDS = ['alpha', 'first', 'last', 'reveal'];
     const WORD_RE = /^[A-Z]{4,20}$/;
     const GREEN = '#4fae5a', GREEN_D = '#2f7a3a', AVG = '#b8461a', HEAT = '#e0784a';
-    const ROWC = ['#e0784a', '#d68b5e', '#cc9c74', '#c3aa8b', '#bdb4a2'];
+    // Hints used, 0–4: orange, then a deeper blue for each hint (Tom, 2026-12-23; was orange
+    // fading to beige). The runs chart, the finish-time slabs and the player dots all use them.
+    // Dark mode gets lighter blues so they show on the dark brown.
+    const BLUES = { light: ['#6fb8f0', '#2f84d8', '#1d55a8', '#172f6a'], dark: ['#a8d8ff', '#5aa6f0', '#3a78d0', '#2f55a0'] };
+    const blues = () => BLUES[document.body.classList.contains('dark') ? 'dark' : 'light'];
+    const rowc = () => [HEAT, ...blues()];
     const ROWN = ['No hints', '0–1 hints', '0–2 hints', '0–3 hints', 'All'];
     // d: shown in the pop-up while you hold an achievement (Tom, 2026-12-20: all about the same length)
     const ACH = [
@@ -8700,6 +8705,10 @@ var gStats = (() => {
     // 15-second squares never sat on the points, the top one said 29 when the run had 30,
     // and a square centred on the point looked shifted left). A run taller than the chart goes off the top
     // (Tom), not along the edge.
+    // Hints (Tom, 2026-12-23): a run is orange until its first hint, then a deeper blue with
+    // each hint (1–4) from the moment it was used. So a band is also cut where a hint was
+    // used, and each piece counts how many runs had used 0, 1, 2, 3 or 4 hints by then (c).
+    // p.hs: the hint times (minutes). A hint whose time isn't known counts from the start.
     // segs[w]: pieces of row w (w words) with how many runs are there; ends: the squares.
     // q: times rounded to steps of q, only when there are so many runs that exact pieces
     // would be too many to draw.
@@ -8711,24 +8720,28 @@ var gStats = (() => {
         const rows = Array.from({ length: N + 1 }, () => []), ends = [];
         for (const p of pl) {
             const last = Math.max(p.last, p.ts[p.ts.length - 1] || 0);
+            const hs = p.hs || [], base = Math.max(0, Math.min(4, p.h || 0) - hs.length);
+            const lvl = t => Math.min(4, base + hs.filter(h => h <= t).length);
             for (let k = 0; k <= p.ts.length && k <= N; k++) {
-                const a = r(k ? p.ts[k - 1] : 0), b = r(k < p.ts.length ? p.ts[k] : last);
-                if (b > a) rows[k].push([a, b]);
+                const a = k ? p.ts[k - 1] : 0, b = k < p.ts.length ? p.ts[k] : last;
+                let x = a;
+                for (const h of hs) if (h > a && h < b) { if (r(h) > r(x)) rows[k].push([r(x), r(h), lvl(x)]); x = h; }
+                if (r(b) > r(x)) rows[k].push([r(x), r(b), lvl(x)]);
             }
-            if (p.ts.length <= N) ends.push({ w: p.ts.length, t: last, fin: p.fin });
+            if (p.ts.length <= N) ends.push({ w: p.ts.length, t: last, fin: p.fin, lv: lvl(last) });
         }
         let max = 0, maxAny = 1, count = ends.length;
         const segs = rows.map(iv => {
             const ev = [];
-            for (const [a, b] of iv) ev.push([a, 1], [b, -1]);
+            for (const [a, b, l] of iv) ev.push([a, 1, l], [b, -1, l]);
             ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);   // at the same moment, ends first
-            const out = []; let n = 0, from = 0;
-            for (const [t, d] of ev) {
+            const out = [], c = [0, 0, 0, 0, 0]; let n = 0, from = 0;
+            for (const [t, d, l] of ev) {
                 if (n > 0 && t > from) {
                     const s = out[out.length - 1];
-                    if (s && s.n === n && s.b === from) s.b = t; else out.push({ a: from, b: t, n });
+                    if (s && s.b === from && s.c.every((v, i) => v === c[i])) s.b = t; else out.push({ a: from, b: t, n, c: [...c] });
                 }
-                n += d; from = t;
+                n += d; c[l] += d; from = t;
             }
             for (const s of out) {
                 if (s.n > maxAny) maxAny = s.n;
@@ -8766,17 +8779,22 @@ var gStats = (() => {
         // Rows are centred on their word count, the top one too: it pokes half a row above
         // the top line, so the lines end in its middle (Y() would hold it below the top).
         const hb = heatBandsFit(pl, N, XM), rowY = w => T + H - (w + 0.5) / N * H, rowH = H / N + 0.3;
-        hb.segs.forEach((row, w) => row.forEach(s => {
+        // One layer per number of hints used so far, orange (none) on top; each layer's
+        // brightness is how many runs are in it. The pop-up says how many had used hints.
+        const HC = [P.heat, ...blues()];
+        const hinted = c => { const t = c.map((n, h) => h && n ? `${n} had used ${plural(h, 'hint', 'hints')}` : '').filter(Boolean).join(', '); return t ? ` (${t})` : ''; };
+        for (const h of [4, 3, 2, 1, 0]) hb.segs.forEach((row, w) => row.forEach(s => {
+            if (!s.c[h]) return;
             const a = fmtM(s.a), b = fmtM(s.b);
-            el('rect', { x: X(s.a), y: rowY(w), width: X(s.b) - X(s.a), height: rowH, fill: P.heat,
-                'fill-opacity': P.op(Math.min(1, s.n / o.max)).toFixed(3),
-                'data-tip': `${o.who(s.n)} had ${plural(w, 'word', 'words')} ${a === b ? 'at ' + a : `from ${a} to ${b}`}` }, svg);
+            el('rect', { x: X(s.a), y: rowY(w), width: X(s.b) - X(s.a), height: rowH, fill: HC[h],
+                'fill-opacity': P.op(Math.min(1, s.c[h] / o.max)).toFixed(3),
+                'data-tip': `${o.who(s.n)} had ${plural(w, 'word', 'words')} ${a === b ? 'at ' + a : `from ${a} to ${b}`}${hinted(s.c)}` }, svg);
         }));
         const sq = W / 60;   // the end squares: as wide as the old 15-second squares on a 15-minute chart
-        for (const e of hb.ends)
-            el('rect', { x: X(e.t), y: rowY(e.w), width: sq, height: rowH, fill: P.heat,
+        for (const e of [...hb.ends].sort((a, b) => b.lv - a.lv))
+            el('rect', { x: X(e.t), y: rowY(e.w), width: sq, height: rowH, fill: HC[e.lv],
                 'fill-opacity': P.op(1 / o.max).toFixed(3),
-                'data-tip': `${o.who(1)} ${e.fin ? 'finished with' : 'had'} ${plural(e.w, 'word', 'words')} at ${fmtM(e.t)}` }, svg);
+                'data-tip': `${o.who(1)} ${e.fin ? 'finished with' : 'had'} ${plural(e.w, 'word', 'words')} at ${fmtM(e.t)}${e.lv ? ` (${plural(e.lv, 'hint', 'hints')})` : ''}` }, svg);
         el('line', { x1: L, x2: L + W, y1: Y(0), y2: Y(0), stroke: P.axis }, svg);
         for (let m = 0; m <= XM + 1e-9; m += o.xs.step) tx(svg, X(m), T + H + 14, m, { 'text-anchor': 'middle', fill: P.ink });
         tx(svg, L + W / 2, T + H + 28, 'Time (min)', { 'text-anchor': 'middle', fill: P.ink });
@@ -8915,13 +8933,13 @@ var gStats = (() => {
             el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: css('--st-floor-line') }, svg);
             el('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1], stroke: css('--st-tick'), 'stroke-width': 1.5 }, svg);
         }
-        const sl = [];
+        const sl = [], RC = rowc();
         for (let r = 0; r < 5; r++) for (let i = 0; i < NB; i++) { const n = cnt[r][i]; if (n) sl.push({ r, i, n, z0: r * 0.28, zc: pr(i + 0.5, 0, r * 0.28 + 0.08)[2] }); }
         sl.sort((a, b) => b.zc - a.zc);
         let tip = null; const tops = {};
         for (const o of sl) {
             const x0 = o.i + 0.32, x1 = x0 + 0.36, z0 = o.z0, z1 = z0 + 0.16, h = o.n / MAX * HPX;
-            const me = you?.fin && o.r === you.h && o.i === yb, col = me ? GREEN : ROWC[o.r];
+            const me = you?.fin && o.r === you.h && o.i === yb, col = me ? GREEN : RC[o.r];
             const range = o.i === NB - 1 ? `${o.i * BM}+ min` : `${o.i * BM}–${o.i * BM + BM} min`;
             const g = el('g', { 'data-tip': `${range} · ${o.r === 4 ? 'all ' + who : ROWN[o.r]}: ${o.n}${me ? ' (' + label.toLowerCase() + ')' : ''}` }, svg);
             poly([pr(x1, 0, z0), pr(x1, 0, z1), pr(x1, h, z1), pr(x1, h, z0)], shade(col, -0.35), g);
@@ -9058,8 +9076,9 @@ var gStats = (() => {
         for (let m = 0; m <= XM + 1e-9; m += xs.step) tx(svg, x(m), t + h + 14, m, { 'text-anchor': 'middle' });
         tx(svg, l + w / 2, t + h + 30, 'Minutes', { 'text-anchor': 'middle' });
         el('text', { x: 10, y: t + h / 2, 'font-size': 11, fill: css('--text-muted'), transform: `rotate(-90 10 ${t + h / 2})`, 'text-anchor': 'middle' }, svg).textContent = 'Words';
+        const RC = rowc();
         [...pl].sort((a, b) => b.h - a.h).forEach(p => {
-            el('circle', { cx: x(p.last), cy: y(p.ts.length), r: 3.8, fill: ROWC[p.h], stroke: surf, 'stroke-width': 1.2,
+            el('circle', { cx: x(p.last), cy: y(p.ts.length), r: 3.8, fill: RC[p.h], stroke: surf, 'stroke-width': 1.2,
                 'data-tip': `${fmtM(p.last)} · ${plural(p.ts.length, 'word', 'words')} · ${plural(p.h, 'hint', 'hints')}${p.fin ? ' · finished' : ''}` }, svg);
         });
         if (you && you.ts.length) {
@@ -9070,11 +9089,17 @@ var gStats = (() => {
     }
 
     const sw = (c, w, h, round) => `<i style="width:${w}px;height:${h}px;background:${c};${round ? 'border-radius:50%;' : ''}"></i>`;
-    const raceLegend = (a, b, c) => { const P = racePal(); return `<div class="stats-leg"><span>${sw(P.key, 14, 3)}${a}</span><span>${sw(P.avg, 14, 2)}${b}</span><span>${sw('rgba(224,120,74,.7)', 10, 10)}${c}</span></div>`; };
-    const slabLegend = who => `<div class="stats-leg press">${ROWN.map((n, i) => `<span data-r="${i}">${sw(ROWC[i], 9, 12)}${n}</span>`).join('')}<span data-r="you">${sw(GREEN, 9, 12)}${who}</span></div>`;
-    const dotLegend = () => `<div class="stats-leg">${['0', '1', '2', '3', '4'].map((n, i) => `<span>${sw(ROWC[i], 9, 9, true)}${n}</span>`).join('')}<span>hints</span><span>${sw(GREEN, 11, 11, true)}You</span></div>`;
+    // The runs key: you, the average, then the hint colours (Tom, 2026-12-23: was one orange "Everyone")
+    const raceLegend = (a, b) => { const P = racePal(); return `<div class="stats-leg"><span>${sw(P.key, 14, 3)}${a}</span><span>${sw(P.avg, 14, 2)}${b}</span>`
+        + [P.heat, ...blues()].map((c, h) => `<span>${sw(c, 10, 10)}${h === 4 ? '4 hints' : h || 'No hints yet'}</span>`).join('') + '</div>'; };
+    const slabLegend = who => `<div class="stats-leg press">${ROWN.map((n, i) => `<span data-r="${i}">${sw(rowc()[i], 9, 12)}${n}</span>`).join('')}<span data-r="you">${sw(GREEN, 9, 12)}${who}</span></div>`;
+    const dotLegend = () => `<div class="stats-leg">${['0', '1', '2', '3', '4'].map((n, i) => `<span>${sw(rowc()[i], 9, 9, true)}${n}</span>`).join('')}<span>hints</span><span>${sw(GREEN, 11, 11, true)}You</span></div>`;
     const svgTag = (cls, h, label) => `<svg class="${cls}" viewBox="0 0 300 ${h}" role="img" aria-label="${label}"></svg>`;
 
+    // When each hint was used, in minutes: from the hint log this device keeps per puzzle
+    // (the share graph's hint arrows use it too).
+    const hintMins = evs => (Array.isArray(evs) ? evs : []).filter(e => HINT_KINDS.includes(e?.type) && Number.isFinite(e.t)).map(e => e.t / 60).sort((a, b) => a - b);
+    const hintsOf = (t, date) => hintMins(lsGet(`G2_hintevents_${t}_${date}`, []));
     // You, on one puzzle: the game in front of you live, otherwise this device's history.
     function youFor(t, date) {
         if (!date) return null;
@@ -9082,13 +9107,13 @@ var gStats = (() => {
             if (typeof syncTimerSeconds === 'function') syncTimerSeconds();
             const ts = validEvents().map(e => e.t / 60);
             const fin = won();
-            return { h: Math.min(4, hintsUsed.size), ts, fin, n: foundWords.size, N: validWords.size, T: timerSeconds / 60 };
+            return { h: Math.min(4, hintsUsed.size), hs: hintMins(hintEvents), ts, fin, n: foundWords.size, N: validWords.size, T: timerSeconds / 60 };
         }
         const e = loadHist(t)[date];
         if (!e || !e.n) return null;
         const ts = (e.r || []).map(s => s / 60);
         const fin = e.f != null;
-        return { h: e.h || 0, ts, fin, n: e.n, N: e.N, T: (fin ? e.f : (e.r?.length ? e.r[e.r.length - 1] : 0)) / 60 };
+        return { h: e.h || 0, hs: hintsOf(t, date), ts, fin, n: e.n, N: e.N, T: (fin ? e.f : (e.r?.length ? e.r[e.r.length - 1] : 0)) / 60 };
     }
     const dateFor = t => t === track() ? currentBoardDate : getPuzzleDate();
 
@@ -9135,7 +9160,8 @@ var gStats = (() => {
             const ts = Object.values(r.w || {}).filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b);
             if (!ts.length) return;
             const fin = Number.isFinite(r.f);
-            list.push({ h: Math.min(4, Object.keys(r.h || {}).length), ts, fin, last: fin ? r.f / 60 : ts[ts.length - 1], N: r.N });
+            const hs = Object.values(r.h || {}).filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b);
+            list.push({ h: Math.min(4, Object.keys(r.h || {}).length), hs, ts, fin, last: fin ? r.f / 60 : ts[ts.length - 1], N: r.N });
         });
         dayCache[key] = { at: Date.now(), list };
         return list;
@@ -9389,7 +9415,7 @@ var gStats = (() => {
             <div class="stats-headline"></div>
             <div class="stats-h">Everyone's progress</div>
             <div class="stats-card">${svgTag('g-race', 232, "Heat map of players' words found over time, the average run as a solid line, your run in green")}</div>
-            ${raceLegend('You', 'Average run', `Everyone (${racePal().more} = more)`)}
+            ${raceLegend('You', 'Average run')}
             ${sliderHtml('Include players who used up to this many hints')}
             <div class="stats-h">Finish times</div>
             <div class="stats-sub g-fin"></div>
@@ -9403,7 +9429,7 @@ var gStats = (() => {
         // average run, the finish average and the % finished. The headline still compares
         // you with the others, and the dot chart draws you once, in green.
         const yts = you?.ts.length ? [...you.ts].sort((a, b) => a - b) : null;
-        const me = yts ? { h: you.h, ts: yts, fin: !!you.fin, last: you.fin ? you.T : yts[yts.length - 1], N: you.N, me: true } : null;
+        const me = yts ? { h: you.h, hs: you.hs, ts: yts, fin: !!you.fin, last: you.fin ? you.T : yts[yts.length - 1], N: you.N, me: true } : null;
         const every = me ? [...all, me] : all;
         const N = Math.max(you?.N || 0, ...all.map(p => p.N || p.ts.length));
         const xs = xScale(all.map(p => p.last), you);
@@ -9500,7 +9526,7 @@ var gStats = (() => {
         body.innerHTML = `<div class="stats-kpi"></div>
             <div class="stats-h">Your runs</div>
             <div class="stats-card">${svgTag('y-race', 232, "Heat map of your past runs, your average run as a solid line, today's run in green")}</div>
-            ${raceLegend('Today', 'Your average', 'Your past games')}
+            ${raceLegend('Today', 'Your average')}
             ${sliderHtml('Include your games with up to this many hints')}
             <div class="stats-h">Your finish times</div>
             ${svgTag('stats-svg y-slabs', 220, "Your finish times in ten groups by hints used; today's slab is green")}
@@ -9508,9 +9534,9 @@ var gStats = (() => {
             <div class="stats-h">Achievements</div>
             <div class="stats-streaks"><div><b>📅 ${cur}</b><span>Current streak (days)</span></div><div><b>📅 ${longest}</b><span>Longest streak (days)</span></div>${fastE ? `<div data-d="Fastest and longest finish by hints used" data-html="${timesHtml}"><b>⏱️ ${formatShareTime(fastE.f)}</b><span>Fastest game<br>${fmtDate(fastD)}</span></div><div data-d="Fastest and longest finish by hints used" data-html="${timesHtml}"><b>🐢 ${formatShareTime(slowE.f)}</b><span>Longest game<br>${fmtDate(slowD)}</span></div>` : ''}</div>
             <div class="stats-ach">${mileBadge}${achCounts.map(([a, n]) => `<div data-d="${a.d.replace(/"/g, '&quot;')}" aria-label="${a.n}: ${a.d.replace(/"/g, '&quot;')}"><div class="ic">${a.ic}</div>${a.n}<small>×${n}</small></div>`).join('')}</div>`;
-        const past = entries.filter(([d, e]) => d !== date && e.r?.length).map(([, e]) => {
+        const past = entries.filter(([d, e]) => d !== date && e.r?.length).map(([d, e]) => {
             const ts = e.r.map(s => s / 60).sort((a, b) => a - b);
-            return { h: e.h || 0, ts, fin: e.f != null, last: (e.f != null ? e.f : e.r[e.r.length - 1]) / 60 };
+            return { h: e.h || 0, hs: hintsOf(t, d), ts, fin: e.f != null, last: (e.f != null ? e.f : e.r[e.r.length - 1]) / 60 };
         });
         // Tall enough for nearly all your runs and today's board, but not for one giant old
         // board (May 29's Daily had 419 words): a run that tall goes off the top of the chart.
