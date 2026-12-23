@@ -9550,12 +9550,12 @@ var gStats = (() => {
         // Share text: Tom's layout (2026-12-23), with the numbers for all hints
         {
             const [[pl], [fp], [av]] = kpiFor(4);
-            const lines = [`Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}stats!`, '',
+            const lines = [`My gobblegle ${t === 'mini' ? 'wattle ' : ''}stats:`, '',
                 `Played: ${pl}`, `Finished: ${fp}`, `Average: ${av}`, '',
                 `Current streak: ${plural(cur, 'day', 'days')}`, `Longest streak: ${plural(longest, 'day', 'days')}`];
             if (fastE) lines.push(`Fastest game: ${formatShareTime(fastE.f)}`, `Longest game: ${formatShareTime(slowE.f)}`);
             if (achCounts.length) lines.push('', ...achCounts.map(([a, n]) => `${a.ic} ${a.n} ×${n}`));
-            lines.push('', `🦃 ${shareLink(t)} 🦃`);
+            lines.push('', `🦃 ${shareLink(t)} 🦃`, '');   // a line break after the last turkey (Tom 2026-12-23)
             ui.share = { text: lines.join('\n') };
         }
         body.innerHTML = `<div class="stats-kpi"></div>
@@ -9599,7 +9599,7 @@ var gStats = (() => {
     // Shares the tab and puzzle on screen, always with all hints (the slider is set to 4
     // just for the picture, then put back). Nothing is stored or read for it.
     const shareLink = t => t === 'mini' ? 'gobblegle.com/?wattle' : 'gobblegle.com';
-    const shareTextGlobal = (t, head) => `Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}ranking!\n\n${head}\n🦃 ${shareLink(t)} 🦃`;
+    const shareTextGlobal = (t, head) => `Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}ranking!\n\n${head}\n🦃 ${shareLink(t)} 🦃\n`;
     const pictureFile = cv => { try { return new File([dataURLToBlob(cv.toDataURL('image/jpeg', 0.88))], 'gobblegle-stats.jpg', { type: 'image/jpeg' }); } catch { return 'none'; } };
     async function shareStats() {
         const u = ui;
