@@ -611,16 +611,16 @@
         .bt-alarm-wrap.on .bt-alarm { display: block; }
         @keyframes bt-alarm-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
         @media (prefers-reduced-motion: reduce) { .bt-alarm { animation: none; } }
-        /* Deleted words on a board: alarm in the board's top-right corner — red, orange once OK'd */
-        /* A small red circle with the count, in the top + row just past the last +, above
-           the × column (Tom: smaller, don't cover the +). Same size as the + buttons. */
+        /* Deleted words on a board: "! 2" tag, shaped like the "56 words" tag — red, orange
+           once OK'd. Batch / Future cards: right under the word count (Tom, 2026-12-23).
+           One board: the board card's top-right corner. */
         .del-alarm {
-            position: absolute; top: -27px; left: calc(100% + 11px); z-index: 2;
-            width: 19px; height: 19px; padding: 0; border-radius: 50%; border: none; cursor: pointer;
-            display: flex; align-items: center; justify-content: center;
-            background: #dc2626; color: #fff; font: 800 11px/1 -apple-system, "Segoe UI", sans-serif;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+            border: none; cursor: pointer; border-radius: 6px; padding: 2px 8px;
+            background: #dc2626; color: #fff; font: 800 0.82rem/1.3 inherit; white-space: nowrap;
         }
+        .bt-card-note > .del-alarm { float: right; margin: 3px 0 4px 10px; }
+        #ob-board-card { position: relative; }
+        #ob-board-card > .del-alarm { position: absolute; top: 8px; right: 10px; z-index: 2; }
         .del-alarm.ok { background: var(--primary); }
         .ws-panel.del-panel { max-width: 380px; }
         .fp-showdel { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
@@ -750,7 +750,7 @@
                (Wider grids scroll sideways inside their own card; the page stays put.)
                Grid margin must stay ≥ 27px: the +/× buttons sit 27px outside the grid. */
             .bt-card { padding: 10px 8px; }
-            .bt-card .grid-frame { margin: 28px 30px 28px 28px; }   /* room on the right for the deleted-words badge */
+            .bt-card .grid-frame { margin: 28px; }
 
             /* Push list: date + word count on top, the big word on its own line underneath. */
             .bt-date-row { flex-wrap: wrap; row-gap: 2px; padding: 7px 10px; }
@@ -923,7 +923,7 @@
     </div>
 
     <!-- The board comes after the options, so the options don't move when its size changes -->
-    <div class="card ob-card">
+    <div class="card ob-card" id="ob-board-card">
         <div class="table-wrap" id="ob-table-wrap">
             <div class="grid-frame">
                 <table class="editor-table" id="editor-table"></table>
@@ -3846,20 +3846,20 @@ function _delOkSet(delOk, cells) {
 function _delMakeOk(words, cells) { return words.length ? { w: words.slice(), b: _delKey(cells) } : null; }
 // 'none' | 'red' (a deleted word not OK'd) | 'orange' (all OK'd)
 function _delLevel(words, ok) { return !words.length ? 'none' : words.every(w => ok.has(w)) ? 'orange' : 'red'; }
-// The alarm in the board's top + row, past the last + (inside its .grid-frame): made if missing, then painted.
-function _delPaintAlarm(wrap, words, ok, open) {
-    wrap = wrap && wrap.querySelector('.grid-frame');
+// The "! 2" alarm, first thing inside `host` (a card's notes line, or One board's board card): made if missing, then painted.
+function _delPaintAlarm(host, words, ok, open) {
+    const wrap = host;
     if (!wrap) return;
     let b = wrap.querySelector(':scope > .del-alarm');
     const lvl = _delLevel(words, ok);
     if (lvl === 'none') { b?.remove(); return; }
     if (!b) {
         b = document.createElement('button'); b.type = 'button'; b.className = 'del-alarm';
-        wrap.appendChild(b);
+        wrap.prepend(b);
     }
     b.onclick = open;
     b.classList.toggle('ok', lvl === 'orange');
-    b.textContent = String(words.length);
+    b.textContent = `! ${words.length}`;
     b.title = lvl === 'orange' ? `Deleted words on this board, tagged OK: ${words.join(', ')}` : `Deleted words on this board: ${words.join(', ')}. Tap to see them.`;
     b.setAttribute('aria-label', b.title);
 }
@@ -4078,7 +4078,7 @@ function _edPaintDeleted() {
     const box = document.getElementById('ob-deleted');
     if (!box || !document.getElementById('editor-table')) return;
     const { words, ok } = _edDeletedNow(), lvl = _delLevel(words, ok);
-    _delPaintAlarm(document.getElementById('ob-table-wrap'), words, ok, edOpenDeleted);
+    _delPaintAlarm(document.getElementById('ob-board-card'), words, ok, edOpenDeleted);
     box.hidden = lvl === 'none';
     if (lvl === 'none') return;
     box.classList.toggle('ok', lvl === 'orange');
@@ -6096,7 +6096,7 @@ function _btUpdateCardInfo(it, el) {
         inp.classList.toggle('blocked', inp.value === '-');
     });
     const del = _delOnBoard(it.cells, it.rows, it.cols);
-    _delPaintAlarm(el.querySelector('.table-wrap'), del, _delOkSet(it.delOk, it.cells), () => btOpenDeleted(it.id));
+    _delPaintAlarm(el.querySelector('.bt-card-note'), del, _delOkSet(it.delOk, it.cells), () => btOpenDeleted(it.id));
 }
 // A batch board's deleted-words pop-up; the OK is kept with the board and pushed with it.
 function btOpenDeleted(id) {
@@ -6665,7 +6665,7 @@ function _fpUpdateCardInfo(it, el) {
     });
     el.querySelector('.fp-back').disabled = !it.hist.length;
     el.querySelector('.fp-reset').disabled = !changed;
-    _delPaintAlarm(el.querySelector('.table-wrap'), _fpDel(it), _fpDelOk(it), () => fpOpenDeleted(it.id));
+    _delPaintAlarm(el.querySelector('.bt-card-note'), _fpDel(it), _fpDelOk(it), () => fpOpenDeleted(it.id));
 }
 // Deleted words on a future puzzle (as it is on this page) and its OK, stored with the saved puzzle.
 function _fpDel(it) { return _delOnBoard(it.cells, it.rows, it.cols); }
