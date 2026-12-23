@@ -498,6 +498,9 @@
         .share-modal > :first-child { margin-top: auto; }
         .share-modal > :last-child { margin-bottom: auto; }
         .share-modal-actions + .share-modal-actions { margin-top: -6px; }
+        .share-modal-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+        .share-modal-top > :first-child { justify-self: start; }
+        .share-modal-top > :last-child { justify-self: end; }
 
         /* ── Stats button (right end of the Found row) ── */
         .stats-btn {
@@ -6699,7 +6702,8 @@ function renderShareChart() {
     const events = wordEvents.filter(e => e && typeof e.word === 'string' && Number.isFinite(e.t));
     const clock = Math.max(1, Number(timerSeconds) || 0); // elapsed seconds, coerced & clamped
 
-    const cs = getComputedStyle(document.documentElement);
+    // From the body, where dark mode sets its colours: the graph follows light/dark (Tom 2026-12-23)
+    const cs = getComputedStyle(document.body);
     const col = (name, fallback) => (cs.getPropertyValue(name).trim() || fallback);
     const C = {
         word:  col('--primary', '#c2410c'),
@@ -6974,21 +6978,18 @@ function openShareModal(text, canvas, opts = {}) {
         modal.appendChild(img);
     }
 
-    const actions = document.createElement('div');
-    actions.className = 'share-modal-actions';
     const flash = (btn, label) => {
         const prev = btn.textContent; btn.textContent = label;
         setTimeout(() => { btn.textContent = prev; }, 1600);
     };
-    const addBtn = (label, cls, onClick) => {
+    const mkBtn = (label, cls, onClick) => {
         const b = document.createElement('button');
         b.className = cls; b.textContent = label; b.onclick = () => onClick(b);
-        actions.appendChild(b); return b;
+        return b;
     };
 
     const canShareFiles = file && navigator.canShare && navigator.canShare({ files: [file] });
 
-    // Only Share (orange), Share Text and Close (Tom 2026-12-14).
     // Text only → native sheet with just the text; with no sheet, copy it.
     const shareText = (b) => {
         if (navigator.share) {
@@ -6998,23 +6999,26 @@ function openShareModal(text, canvas, opts = {}) {
                 .then(() => flash(b, '✓ Copied')).catch(() => prompt('Copy this:', text));
         }
     };
+    // One row along the top (Tom 2026-12-23): Close on the left, Share Text in the
+    // middle, Share (orange) on the right.
+    const top = document.createElement('div');
+    top.className = 'share-modal-top';
+    top.appendChild(mkBtn('Close', 'btn btn-outline btn-sm', cleanup));
+    // Share Text → the same as Share, without the image.
+    top.appendChild(mkBtn('Share Text', 'btn btn-outline btn-sm', shareText));
     // Share → native sheet (image + text together when supported), else text only.
-    addBtn('Share', 'btn btn-sm', (b) => {
+    top.appendChild(mkBtn('Share', 'btn btn-sm', (b) => {
         if (canShareFiles) navigator.share({ files: [file], text, title: 'Gobblegle' }).catch(() => {});
         else shareText(b);
-    });
-    // Share Text → the same as Share, without the image.
-    addBtn('Share Text', 'btn btn-outline btn-sm', shareText);
-    // Stats → swaps this pop-up for the Stats pop-up (Tom 2026-12-19). Close gets its own line.
-    if (!opts.stats) addBtn('Stats', 'btn btn-outline btn-sm', () => { cleanup(); openStats(); });
-    const closeRow = document.createElement('div');
-    closeRow.className = 'share-modal-actions';
-    const closeBtn = document.createElement('button');
-    closeBtn.className = 'btn btn-outline btn-sm'; closeBtn.textContent = 'Close'; closeBtn.onclick = cleanup;
-    closeRow.appendChild(closeBtn);
-
-    modal.appendChild(actions);
-    modal.appendChild(closeRow);
+    }));
+    modal.insertBefore(top, modal.firstChild);
+    // Stats → swaps this pop-up for the Stats pop-up (Tom 2026-12-19); stays at the bottom.
+    if (!opts.stats) {
+        const actions = document.createElement('div');
+        actions.className = 'share-modal-actions';
+        actions.appendChild(mkBtn('Stats', 'btn btn-outline btn-sm', () => { cleanup(); openStats(); }));
+        modal.appendChild(actions);
+    }
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 }
