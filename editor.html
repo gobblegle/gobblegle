@@ -611,6 +611,40 @@
         .bt-alarm-wrap.on .bt-alarm { display: block; }
         @keyframes bt-alarm-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
         @media (prefers-reduced-motion: reduce) { .bt-alarm { animation: none; } }
+        /* Deleted words on a board: alarm in the board's top-right corner — red, orange once OK'd */
+        .table-wrap { position: relative; }
+        .del-alarm {
+            position: absolute; top: 2px; right: 2px; z-index: 2;
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 9px 3px 4px; border-radius: 999px; border: none; cursor: pointer;
+            background: #dc2626; color: #fff; font: 700 0.74rem/1.2 inherit; white-space: nowrap;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+        }
+        .del-alarm.ok { background: var(--primary); }
+        .del-bang {
+            width: 16px; height: 16px; border-radius: 50%; background: #fff; color: #dc2626;
+            font: 800 11px/16px -apple-system, "Segoe UI", sans-serif; text-align: center;
+        }
+        .del-alarm.ok .del-bang { color: var(--primary); }
+        .ws-panel.del-panel { max-width: 380px; }
+        .fp-showdel { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+        .fp-showdel input { width: 18px; height: 18px; accent-color: var(--primary); }
+        .del-body { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+        .del-sub { font-weight: 700; }
+        .del-list { display: flex; flex-wrap: wrap; gap: 6px; }
+        .del-word { padding: 4px 9px; border-radius: 7px; font-weight: 800; letter-spacing: 0.04em; background: #dc2626; color: #fff; }
+        .del-word.ok { background: var(--primary); }
+        .del-none { font-size: 0.85rem; color: var(--text-muted); }
+        .del-ok-row { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+        .del-ok-row input { width: 20px; height: 20px; accent-color: var(--primary); }
+        .del-msg { font-size: 0.8rem; color: var(--error); }
+        .del-msg:empty { display: none; }
+        /* One board: the list under "This puzzle's words" */
+        .ob-deleted { margin: 8px 0 2px; padding: 8px 10px; border-radius: 9px; border: 1.5px solid #dc2626; cursor: pointer; font-size: 0.82rem; }
+        .ob-deleted.ok { border-color: var(--primary); }
+        .ob-deleted-head { font-weight: 700; color: #dc2626; margin-bottom: 4px; }
+        .ob-deleted.ok .ob-deleted-head { color: var(--primary); }
+        .ob-deleted-words { font-weight: 800; letter-spacing: 0.04em; }
         #bb-seed-input.bt-famused, .bt-words input.field-input.bt-famused, .bt-card .bt-word-input.bt-famused,
         .bt-card .bt-word-input.bt-famused:focus { background: var(--primary); color: #fff8f1; border-color: var(--primary); }
         #bb-seed-input.bt-famused.bt-usedword, .bt-words input.field-input.bt-famused.bt-usedword, .bt-card .bt-word-input.bt-famused.bt-usedword { background: #000; color: #fff; border-color: #000; }
@@ -894,7 +928,7 @@
 
     <!-- The board comes after the options, so the options don't move when its size changes -->
     <div class="card ob-card">
-        <div class="table-wrap">
+        <div class="table-wrap" id="ob-table-wrap">
             <div class="grid-frame">
                 <table class="editor-table" id="editor-table"></table>
                 <div class="grid-ctrls" id="grid-ctrls"></div>
@@ -916,6 +950,8 @@
                 <button class="btn btn-sec btn-sm" onclick="openPuzzleCustomize()">Customize</button>
             </span>
         </div>
+        <!-- Deleted words that can be traced on this board (red; orange once tagged OK). Tap to open the pop-up. -->
+        <div class="ob-deleted" id="ob-deleted" hidden onclick="edOpenDeleted()" role="button" tabindex="0"></div>
         <div id="word-list-container"></div>
     </div>
 
@@ -1026,8 +1062,9 @@
     <!-- ══ Future puzzles: saved puzzles from tomorrow on that have grey tiles, Regular and Mini together ══ -->
     <div id="future-view">
         <div class="card">
-            <div class="card-title">Future puzzles with grey tiles <span class="bt-section-note" id="fp-total"></span></div>
-            <div class="hint">Every saved puzzle from tomorrow on that has a grey tile (a letter no word uses), Regular and Mini together, in date order. Fix a board, tick <b>OK</b>, then press <b>Save</b> at the bottom of the screen. Only OK puzzles are saved. A board you fix stays here until you save it. <b style="color:#16a34a">✓</b> and <b style="color:#dc2626">✕</b> update every future puzzle's word list straight away, like Validate all future puzzles; if a ✕ leaves another puzzle with a grey tile, it's added here. Changes you haven't saved yet are kept in this browser, so a reload won't lose them.</div>
+            <div class="card-title">Future puzzles with grey tiles or deleted words <span class="bt-section-note" id="fp-total"></span></div>
+            <div class="hint">Every saved puzzle from tomorrow on that has a grey tile (a letter no word uses) or a deleted word players can trace (red alarm), Regular and Mini together, in date order. Tap a red alarm to see the words and tag them OK; it turns orange, and that puzzle is hidden unless <b>Show deleted alarm</b> is on. If the board changes after that, the OK is undone.</div>
+            <div class="hint">Fix a board, tick <b>OK</b>, then press <b>Save</b> at the bottom of the screen. Only OK puzzles are saved. A board you fix stays here until you save it. <b style="color:#16a34a">✓</b> and <b style="color:#dc2626">✕</b> update every future puzzle's word list straight away, like Validate all future puzzles; if a ✕ leaves another puzzle with a grey tile, it's added here. Changes you haven't saved yet are kept in this browser, so a reload won't lose them.</div>
             <div class="bt-row">
                 <span class="fp-set-name">Regular</span>
                 <label class="bt-field">Big word length
@@ -1049,6 +1086,7 @@
             <div class="hint">Mixup aims for the Word count. New Word also uses the Big word length. These are the same settings as One board's.</div>
             <div class="bt-row">
                 <button class="btn btn-sec btn-sm bt-act" onclick="fpRefresh()">Read the puzzles again</button>
+                <label class="fp-showdel"><input type="checkbox" id="fp-showdel" onchange="fpSetShowOkd(this.checked)"> Show deleted alarm</label>
             </div>
             <div class="status" id="fp-load-status"></div>
         </div>
@@ -1317,6 +1355,24 @@
                 <button class="cal-arrow" onclick="calNextMonth()" aria-label="Next month">›</button>
             </div>
             <div id="sched-calendar"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Deleted words on a board: opened from a board's red / orange "deleted" alarm -->
+<div id="del-modal" class="ws-modal-shell" onclick="if (event.target === this) closeDeletedWords()">
+    <div class="ws-panel del-panel" role="dialog" aria-labelledby="del-title">
+        <div class="ws-header">
+            <span id="del-title">Deleted words on this board</span>
+            <button class="btn btn-sec btn-sm" onclick="closeDeletedWords()" aria-label="Close">✕</button>
+        </div>
+        <div class="del-body">
+            <div class="del-sub" id="del-sub"></div>
+            <div class="hint">These words were deleted in Review dictionary, so players can't score them, but they can still trace them on this board.</div>
+            <div class="del-list" id="del-list"></div>
+            <label class="del-ok-row"><input type="checkbox" id="del-ok" onchange="delToggleOk(this.checked)"> These are OK in this puzzle</label>
+            <div class="del-msg" id="del-msg"></div>
+            <button class="btn btn-sec" onclick="closeDeletedWords()">Close</button>
         </div>
     </div>
 </div>
@@ -1870,7 +1926,7 @@ const ECONFIG = () => edMini ? 'boardConfigMini'     : 'boardConfig';
 const _edStash = { daily: null, mini: null };   // track → the unsaved board left there
 let _edSwitching = false;
 function _edSnapshot() {
-    return { date: edSelectedDate, rows: editorRows, cols: editorCols, cells: _edGridValues(), seed: _bbSeed,
+    return { date: edSelectedDate, rows: editorRows, cols: editorCols, cells: _edGridValues(), seed: _bbSeed, delOk: _edDelOk,
         removed: [..._edPuzzleRemoved], included: [..._edPuzzleIncluded],
         custom: _edPuzzleCustom.slice(), added: _edAddedWords.slice(),
         listsDirty: _edListsDirty, history: _edHistory,
@@ -1901,6 +1957,7 @@ function _edApplySnapshot(back) {
     editorRows = back.rows; editorCols = back.cols;
     _edPuzzleRemoved = new Set(back.removed); _edPuzzleIncluded = new Set(back.included);
     _edPuzzleCustom = back.custom.slice(); _edAddedWords = back.added.slice();
+    _edDelOk = back.delOk || null;
     buildEditorTable(false, back.cells);
     _bbSetSeed(back.seed);
     updateWordCount();
@@ -2110,7 +2167,8 @@ function closeEdMenu() {
 }
 document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (document.getElementById('ed-menu').classList.contains('open')) closeEdMenu();
+    if (document.getElementById('del-modal').classList.contains('open')) closeDeletedWords();
+    else if (document.getElementById('ed-menu').classList.contains('open')) closeEdMenu();
     else if (document.getElementById('cal-modal').classList.contains('open')) closeCalendar();
 });
 
@@ -2131,6 +2189,7 @@ async function selectCalendarDay(dateStr, hasBoard) {
     } else {
         editorRows = 3; editorCols = 3;
         _edAddedWords = [];
+        _edDelOk = null;
         _resetPuzzleCustomizations(null);
         buildEditorTable(false, null);
         _bbSetSeed(null);
@@ -2150,6 +2209,7 @@ async function _loadDailyBoardIntoEditor(dateStr) {
         if (!cfg) { showStatus(`No board found for ${dateStr}.`, 'err'); return; }
         editorRows = cfg.rows; editorCols = cfg.cols;
         _edAddedWords = [];
+        _edDelOk = cfg.delOk || null;
         _resetPuzzleCustomizations(cfg);
         buildEditorTable(false, _edGapsAsBlocked(cfg.cells, cfg.rows, cfg.cols));
         _bbSetSeed(typeof cfg.seedWord === 'string' ? cfg.seedWord : null);
@@ -2191,6 +2251,8 @@ async function saveBoard() {
         // again for this track. Saving over a date replaces (frees) its old one.
         const seedWord = _bbSeedForSave(cells);
         if (seedWord) payload.seedWord = seedWord;
+        // Deleted words tagged OK, kept only while it's still this board they were OK'd on.
+        if (_delOkSet(_edDelOk, cells).size) payload.delOk = _edDelOk;
         payload.openAt = _edOpenAt(edSelectedDate);   // players can't read it before its day
         _vwOutdated();   // Validate All's copy of this board is about to be out of date
         await db.ref(`${EBOARDS()}/${edSelectedDate}`).set(payload);
@@ -3763,6 +3825,84 @@ function edCanSpell(word, cells, rows, cols) {
     return false;
 }
 
+// ── Deleted words on a board (Tom, 2026-12-23) ─────────────────────────────
+// A word deleted in Review dictionary is gone from every word list, but its
+// letters can still sit on a board where players can trace it (a slur, say).
+// Every board shows an alarm when one can be traced on it: red until the words
+// are tagged OK in its pop-up, then orange. The OK is stored with the puzzle
+// (delOk: the words OK'd), so a newly deleted word turns it red again.
+function _delAll() { const out = []; for (const [w, k] of edDictEdits) if (k === 'deleted') out.push(w); return out; }
+// The deleted words that can be traced on these tiles (letters may be reused, as in the game).
+function _delOnBoard(cells, rows, cols) {
+    if (!cells) return [];
+    const letters = new Set();
+    for (const row of cells) for (const v of row || []) if (/^[A-Z]$/.test(v || '')) letters.add(v);
+    if (!letters.size) return [];
+    return _delAll().filter(w => { for (const ch of w) if (!letters.has(ch)) return false; return edCanSpell(w, cells, rows, cols); }).sort();
+}
+// The OK is tied to the board it was given on: { w: words OK'd, b: the tiles then }.
+// If the tiles change afterwards, the OK no longer counts (Tom: "if any of those
+// change after I've okayed them, uncheck my ok so I have to re-review").
+const _delKey = cells => (cells || []).map(row => (row || []).map(v => /^[A-Z]$/.test(v || '') ? v : '-').join('')).join('/');
+function _delOkSet(delOk, cells) {
+    return delOk && typeof delOk === 'object' && Array.isArray(delOk.w) && delOk.b === _delKey(cells) ? new Set(delOk.w) : new Set();
+}
+function _delMakeOk(words, cells) { return words.length ? { w: words.slice(), b: _delKey(cells) } : null; }
+// 'none' | 'red' (a deleted word not OK'd) | 'orange' (all OK'd)
+function _delLevel(words, ok) { return !words.length ? 'none' : words.every(w => ok.has(w)) ? 'orange' : 'red'; }
+// The alarm in a board's top-right corner (inside its .table-wrap): made if missing, then painted.
+function _delPaintAlarm(wrap, words, ok, open) {
+    if (!wrap) return;
+    let b = wrap.querySelector(':scope > .del-alarm');
+    const lvl = _delLevel(words, ok);
+    if (lvl === 'none') { b?.remove(); return; }
+    if (!b) {
+        b = document.createElement('button'); b.type = 'button'; b.className = 'del-alarm';
+        wrap.appendChild(b);
+    }
+    b.onclick = open;
+    b.classList.toggle('ok', lvl === 'orange');
+    b.innerHTML = '<span class="del-bang">!</span>';
+    b.append(`${words.length} deleted`);
+    b.title = lvl === 'orange' ? `Deleted words on this board, tagged OK: ${words.join(', ')}` : `Deleted words on this board: ${words.join(', ')}. Tap to see them.`;
+    b.setAttribute('aria-label', b.title);
+}
+// The pop-up: the deleted words, and an OK tick for all of them.
+let _delCtx = null;   // { title, words(), ok() → Set, setOk(on) }
+function openDeletedWords(ctx) {
+    _delCtx = ctx;
+    _delRenderModal();
+    document.getElementById('del-modal').classList.add('open');
+}
+function closeDeletedWords() { document.getElementById('del-modal').classList.remove('open'); _delCtx = null; }
+function _delRenderModal() {
+    if (!_delCtx) return;
+    const words = _delCtx.words(), ok = _delCtx.ok(), lvl = _delLevel(words, ok);
+    document.getElementById('del-sub').textContent = _delCtx.title;
+    const list = document.getElementById('del-list');
+    list.innerHTML = '';
+    if (!words.length) list.innerHTML = '<div class="del-none">No deleted words can be traced on this board now.</div>';
+    for (const w of words) {
+        const s = document.createElement('span');
+        s.className = 'del-word' + (ok.has(w) ? ' ok' : '');
+        s.textContent = w;
+        if (!ok.has(w) && ok.size) s.title = 'Not OK yet: new since the last OK';
+        list.appendChild(s);
+    }
+    const cb = document.getElementById('del-ok');
+    cb.checked = lvl === 'orange';
+    cb.disabled = !words.length;
+}
+async function delToggleOk(on) {
+    if (!_delCtx) return;
+    const msg = document.getElementById('del-msg');
+    const words = _delCtx.words();
+    msg.textContent = '';
+    try { await _delCtx.setOk(!!on && words.length > 0); }
+    catch (e) { msg.textContent = `Couldn't save the OK: ${e.message || e}`; }
+    _delRenderModal();
+}
+
 // First spellable path for `word` as cell indices (r*cols+c), or null.
 function _edFirstPath(word, cells, rows, cols) {
     function dfs(idx, r, c, path) {
@@ -3930,8 +4070,48 @@ function updateWordCount() {
     if (document.body.classList.contains('ed-unlocked')) _wfWarm();
 }
 
+// ── Deleted words on the One-board board: alarm in the grid's corner + the list under
+// "This puzzle's words". _edDelOk = this day's OK ({ w, b }), saved with the puzzle.
+var _edDelOk = null;
+function _edDeletedNow() {
+    const { cells } = readCells();
+    const words = _delOnBoard(cells, editorRows, editorCols);
+    return { cells, words, ok: _delOkSet(_edDelOk, cells) };
+}
+function _edPaintDeleted() {
+    const box = document.getElementById('ob-deleted');
+    if (!box || !document.getElementById('editor-table')) return;
+    const { words, ok } = _edDeletedNow(), lvl = _delLevel(words, ok);
+    _delPaintAlarm(document.getElementById('ob-table-wrap'), words, ok, edOpenDeleted);
+    box.hidden = lvl === 'none';
+    if (lvl === 'none') return;
+    box.classList.toggle('ok', lvl === 'orange');
+    box.innerHTML = '';
+    const head = document.createElement('div'); head.className = 'ob-deleted-head';
+    head.textContent = `Deleted words on this board · ${words.length}${lvl === 'orange' ? ' · OK' : ''}`;
+    const list = document.createElement('div'); list.className = 'ob-deleted-words';
+    list.textContent = words.join('  ');
+    box.append(head, list);
+}
+function edOpenDeleted() {
+    openDeletedWords({
+        title: `${edMini ? 'Mini' : 'Regular'} · ${_btFmtDate(edSelectedDate)}`,
+        words: () => _edDeletedNow().words,
+        ok: () => _edDeletedNow().ok,
+        setOk: async on => {
+            const { cells, words } = _edDeletedNow();
+            const val = on ? _delMakeOk(words, cells) : null;
+            // A day with a saved board keeps the OK straight away; otherwise it goes with Save.
+            if (db && edAvailDates && edAvailDates[edSelectedDate]) await db.ref(`${EBOARDS()}/${edSelectedDate}/delOk`).set(val);
+            _edDelOk = val;
+            _edPaintDeleted();
+        },
+    });
+}
+
 // This puzzle's words, always listed (last on the One-board page).
 function renderWordList() {
+    _edPaintDeleted();
     const container = document.getElementById('word-list-container');
     if (!_edCurrentWords.length) {
         container.innerHTML = '<div style="font-size:0.82rem;color:var(--text-muted)">No valid words yet</div>';
@@ -5022,7 +5202,7 @@ function _btClearStatuses() {
 function _btSave() { clearTimeout(_btSaveTimer); _btSaveTimer = setTimeout(_btSaveNow, 250); }
 function _btDraft(b) {
     return { v: 1, track: b.track, count: b.count, len: b.len, range: b.range, fillFrom: b.fillFrom,
-        items: b.items.map(it => ({ word: it.word, rows: it.rows, cols: it.cols, cells: it.cells, state: it.state, ok: it.ok })) };
+        items: b.items.map(it => ({ word: it.word, rows: it.rows, cols: it.cols, cells: it.cells, state: it.state, ok: it.ok, delOk: it.delOk || null })) };
 }
 function _btSaveNow() {
     clearTimeout(_btSaveTimer);
@@ -5061,6 +5241,7 @@ function _btParse(d) {
             x.cells.every(row => Array.isArray(row) && row.length === C && row.every(v => v === '' || v === '-' || /^[A-Z]$/.test(v)));
         if ((x.state === 'built' || x.state === 'nofit') && okCells) {
             it.rows = R; it.cols = C; it.cells = x.cells.map(row => row.slice()); it.state = x.state; it.ok = !!x.ok;
+            if (x.delOk && typeof x.delOk === 'object' && Array.isArray(x.delOk.w)) it.delOk = { w: x.delOk.w.filter(w => typeof w === 'string'), b: String(x.delOk.b || '') };
         }
         b.items.push(it);
     }
@@ -5918,6 +6099,22 @@ function _btUpdateCardInfo(it, el) {
         inp.classList.toggle('exhausted', grey.has(+inp.dataset.r * it.cols + +inp.dataset.c));
         inp.classList.toggle('blocked', inp.value === '-');
     });
+    const del = _delOnBoard(it.cells, it.rows, it.cols);
+    _delPaintAlarm(el.querySelector('.table-wrap'), del, _delOkSet(it.delOk, it.cells), () => btOpenDeleted(it.id));
+}
+// A batch board's deleted-words pop-up; the OK is kept with the board and pushed with it.
+function btOpenDeleted(id) {
+    const it = _btItem(id);
+    if (!it) return;
+    openDeletedWords({
+        title: `Batch ${_btNum(it)} · ${it.word}`,
+        words: () => _delOnBoard(it.cells, it.rows, it.cols),
+        ok: () => _delOkSet(it.delOk, it.cells),
+        setOk: on => {
+            it.delOk = on ? _delMakeOk(_delOnBoard(it.cells, it.rows, it.cols), it.cells) : null;
+            _btSave(); _btUpdateCardInfo(it);
+        },
+    });
 }
 
 // ── 4 · Word review: one combined "Validate This Puzzle's Words" list ───────
@@ -6024,6 +6221,7 @@ function _btPayload(it) {
     if (it.ev.active.length) p.words = it.ev.active.slice();
     if (it.ev.bonus.length) p.bonusWords = it.ev.bonus.slice();     // ✕'d → Linguist Bonus
     if (it.ev.seedOn && it.ev.active.includes(it.word)) p.seedWord = it.word;   // never picked again
+    if (_delOkSet(it.delOk, it.cells).size) p.delOk = it.delOk;   // deleted words tagged OK on this very board
     return p;
 }
 async function btPush() {
@@ -6245,6 +6443,7 @@ window.addEventListener('pagehide', () => _fpSaveDraftNow());
 
 // ── Reading the puzzles ─────────────────────────────────────────────────────
 function fpShow() {
+    const sd = document.getElementById('fp-showdel'); if (sd) sd.checked = _fpShowOkd();
     if (!edStarted || !document.body.classList.contains('future-view')) return;
     if (!fp || !fp.loaded || !_vw || _vw.stale) fpLoad();
 }
@@ -6308,8 +6507,7 @@ function _fpSync() {
             }
             if (it.found) _fpScore(it); else _fpEval(it);
         }
-        // On the page: has a grey tile now, or has changes / an OK tick not saved yet.
-        it.shown = _fpGrey(it) || it.ok || _fpChanged(it);
+        it.shown = _fpWanted(it);
         items.push(it);
     }
     items.sort((a, b) => a.date.localeCompare(b.date) || (a.track === 'mini') - (b.track === 'mini'));
@@ -6328,7 +6526,7 @@ function fpRenderBoards() {
     if (!shown.length) {
         const e = document.createElement('div'); e.className = 'fp-empty';
         const n = fp.items.length;
-        e.textContent = n ? `No grey tiles. Every tile is used in all ${n} puzzle${_btS(n)} from tomorrow on.` : 'No puzzles are saved for tomorrow or later yet.';
+        e.textContent = n ? `No grey tiles or deleted words. Every tile is used in all ${n} puzzle${_btS(n)} from tomorrow on${_fpShowOkd() ? '' : ' (puzzles with deleted words you tagged OK are hidden)'}.` : 'No puzzles are saved for tomorrow or later yet.';
         box.appendChild(e);
     } else {
         const frag = document.createDocumentFragment();
@@ -6471,6 +6669,44 @@ function _fpUpdateCardInfo(it, el) {
     });
     el.querySelector('.fp-back').disabled = !it.hist.length;
     el.querySelector('.fp-reset').disabled = !changed;
+    _delPaintAlarm(el.querySelector('.table-wrap'), _fpDel(it), _fpDelOk(it), () => fpOpenDeleted(it.id));
+}
+// Deleted words on a future puzzle (as it is on this page) and its OK, stored with the saved puzzle.
+function _fpDel(it) { return _delOnBoard(it.cells, it.rows, it.cols); }
+function _fpDelOk(it) { return _delOkSet(it.cfg && it.cfg.delOk, it.cells); }
+function _fpDelLevel(it) { return _delLevel(_fpDel(it), _fpDelOk(it)); }
+// The OK is written to the saved puzzle straight away (no Save needed).
+function fpOpenDeleted(id) {
+    const it = _fpItem(id);
+    if (!it) return;
+    openDeletedWords({
+        title: _fpName(it),
+        words: () => _fpDel(it),
+        ok: () => _fpDelOk(it),
+        setOk: async on => {
+            const val = on ? _delMakeOk(_fpDel(it), it.cells) : null;
+            if (!db) throw new Error("Firebase isn't connected");
+            await db.ref(`${_btPaths(it.track).boards}/${it.date}/delOk`).set(val);
+            if (val) it.cfg.delOk = val; else delete it.cfg.delOk;
+            _fpUpdateCardInfo(it);
+        },
+    });
+}
+// "Show deleted alarm" (Tom, 2026-12-23): off (the default) hides puzzles whose deleted
+// words are all tagged OK; on shows them too. Red ones always show.
+const FP_SHOWDEL_KEY = 'G2_future_show_okd_deleted';
+function _fpShowOkd() { try { return localStorage.getItem(FP_SHOWDEL_KEY) === '1'; } catch { return false; } }
+function fpSetShowOkd(on) {
+    try { localStorage.setItem(FP_SHOWDEL_KEY, on ? '1' : '0'); } catch {}
+    if (!fp || !fp.loaded) return;
+    for (const it of fp.items) it.shown = _fpWanted(it);
+    fpRenderBoards(); fpRenderReview(true); _fpRenderBar();
+}
+// On the page: a grey tile, a deleted word not OK'd (or OK'd, with the switch on),
+// or changes / an OK tick not saved yet.
+function _fpWanted(it) {
+    const d = _fpDelLevel(it);
+    return _fpGrey(it) || d === 'red' || (d === 'orange' && _fpShowOkd()) || it.ok || _fpChanged(it);
 }
 // Big word colours and notes on every card of a track (a big word changed, or
 // the used list / word-family lists arrived).
@@ -6668,6 +6904,7 @@ function _fpPayload(it) {
     if (Array.isArray(c.puzzleRemoved) && c.puzzleRemoved.length) p.puzzleRemoved = c.puzzleRemoved.slice();
     if (Array.isArray(c.puzzleIncluded) && c.puzzleIncluded.length) p.puzzleIncluded = c.puzzleIncluded.slice();
     if (Array.isArray(c.puzzleCustom) && c.puzzleCustom.length) p.puzzleCustom = c.puzzleCustom.slice();
+    if (_delOkSet(c.delOk, it.cells).size) p.delOk = c.delOk;   // deleted words tagged OK on this very board
     // The big word is stored only if it's on the board and in the puzzle (so it's never picked again).
     if (it.word && edCanSpell(it.word, cells, it.rows, it.cols) && l.words.includes(it.word)) p.seedWord = it.word;
     return p;
