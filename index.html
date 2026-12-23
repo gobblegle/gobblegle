@@ -6483,6 +6483,14 @@ function renderRoomPlaying(data) {
     }, 50);
 }
 
+// Stop the Versus round clock. The solo game shows its clock in the same spot, so the
+// red last-30-seconds warning goes too: a round stopped early (Give Up, everyone done,
+// leaving) used to leave the solo clock flashing red.
+function stopRoomCountdown() {
+    if (roomCountdownInterval) { clearInterval(roomCountdownInterval); roomCountdownInterval = null; }
+    document.getElementById('timer-display').classList.remove('urgent');
+}
+
 function startRoomCountdown(endAt) {
     // Never leave a previous round-timer running: a second startRoomCountdown without
     // this clear would spawn a rival setInterval, and the two would fight over
@@ -6597,7 +6605,7 @@ function renderScoreboard(data) {
             .set({ score: totalScore(roomFoundWords), words: [...roomFoundWords], bonusWords: [...foundBonusWords] });
         roomRef.child(`players/${playerId}`).update({ ready: false, closedScoreboard: false });
     }
-    if (roomCountdownInterval) { clearInterval(roomCountdownInterval); roomCountdownInterval=null; }
+    stopRoomCountdown();
 
     if (!scoreBoardShown) { scoreBoardShown=true; showPanel('scoreboard'); }
 
@@ -6820,7 +6828,7 @@ async function giveUp() {
     const round = roomCurrentRound;
     roomScoreSubmitted = true;     // my score is in; the round's end won't submit it again
     roomGaveUpRound = round;
-    if (roomCountdownInterval) { clearInterval(roomCountdownInterval); roomCountdownInterval = null; }
+    stopRoomCountdown();
     if (isSelecting) { undoSlide.reset(); isSelecting = false; clearPathUI(); }
     closeWordPopup();
     if (lastRoomData) renderScoreboard(lastRoomData);   // straight away; Firebase updates follow
@@ -6852,7 +6860,7 @@ async function leaveRoom() {
         } catch {}
         roomRef.off(); roomRef=null;
     }
-    if (roomCountdownInterval) { clearInterval(roomCountdownInterval); roomCountdownInterval=null; }
+    stopRoomCountdown();
     if (lobbyGameTimerInterval) { clearInterval(lobbyGameTimerInterval); lobbyGameTimerInterval=null; }
     lastRoomData = null;
     hideStartCountdown();
