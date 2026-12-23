@@ -612,20 +612,16 @@
         @keyframes bt-alarm-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
         @media (prefers-reduced-motion: reduce) { .bt-alarm { animation: none; } }
         /* Deleted words on a board: alarm in the board's top-right corner — red, orange once OK'd */
-        .table-wrap { position: relative; }
+        /* A small red circle with the count, in the top + row just past the last +, above
+           the × column (Tom: smaller, don't cover the +). Same size as the + buttons. */
         .del-alarm {
-            position: absolute; top: 2px; right: 2px; z-index: 2;
-            display: inline-flex; align-items: center; gap: 5px;
-            padding: 3px 9px 3px 4px; border-radius: 999px; border: none; cursor: pointer;
-            background: #dc2626; color: #fff; font: 700 0.74rem/1.2 inherit; white-space: nowrap;
-            box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+            position: absolute; top: -27px; left: calc(100% + 11px); z-index: 2;
+            width: 19px; height: 19px; padding: 0; border-radius: 50%; border: none; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            background: #dc2626; color: #fff; font: 800 11px/1 -apple-system, "Segoe UI", sans-serif;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.25);
         }
         .del-alarm.ok { background: var(--primary); }
-        .del-bang {
-            width: 16px; height: 16px; border-radius: 50%; background: #fff; color: #dc2626;
-            font: 800 11px/16px -apple-system, "Segoe UI", sans-serif; text-align: center;
-        }
-        .del-alarm.ok .del-bang { color: var(--primary); }
         .ws-panel.del-panel { max-width: 380px; }
         .fp-showdel { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
         .fp-showdel input { width: 18px; height: 18px; accent-color: var(--primary); }
@@ -754,7 +750,7 @@
                (Wider grids scroll sideways inside their own card; the page stays put.)
                Grid margin must stay ≥ 27px: the +/× buttons sit 27px outside the grid. */
             .bt-card { padding: 10px 8px; }
-            .bt-card .grid-frame { margin: 28px; }
+            .bt-card .grid-frame { margin: 28px 30px 28px 28px; }   /* room on the right for the deleted-words badge */
 
             /* Push list: date + word count on top, the big word on its own line underneath. */
             .bt-date-row { flex-wrap: wrap; row-gap: 2px; padding: 7px 10px; }
@@ -3850,8 +3846,9 @@ function _delOkSet(delOk, cells) {
 function _delMakeOk(words, cells) { return words.length ? { w: words.slice(), b: _delKey(cells) } : null; }
 // 'none' | 'red' (a deleted word not OK'd) | 'orange' (all OK'd)
 function _delLevel(words, ok) { return !words.length ? 'none' : words.every(w => ok.has(w)) ? 'orange' : 'red'; }
-// The alarm in a board's top-right corner (inside its .table-wrap): made if missing, then painted.
+// The alarm in the board's top + row, past the last + (inside its .grid-frame): made if missing, then painted.
 function _delPaintAlarm(wrap, words, ok, open) {
+    wrap = wrap && wrap.querySelector('.grid-frame');
     if (!wrap) return;
     let b = wrap.querySelector(':scope > .del-alarm');
     const lvl = _delLevel(words, ok);
@@ -3862,8 +3859,7 @@ function _delPaintAlarm(wrap, words, ok, open) {
     }
     b.onclick = open;
     b.classList.toggle('ok', lvl === 'orange');
-    b.innerHTML = '<span class="del-bang">!</span>';
-    b.append(`${words.length} deleted`);
+    b.textContent = String(words.length);
     b.title = lvl === 'orange' ? `Deleted words on this board, tagged OK: ${words.join(', ')}` : `Deleted words on this board: ${words.join(', ')}. Tap to see them.`;
     b.setAttribute('aria-label', b.title);
 }
