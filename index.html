@@ -6999,25 +6999,35 @@ function openShareModal(text, canvas, opts = {}) {
                 .then(() => flash(b, '✓ Copied')).catch(() => prompt('Copy this:', text));
         }
     };
-    // One row along the top (Tom 2026-12-23): Close on the left, Share Text in the
-    // middle, Share (orange) on the right.
-    const top = document.createElement('div');
-    top.className = 'share-modal-top';
-    top.appendChild(mkBtn('Close', 'btn btn-outline btn-sm', cleanup));
-    // Share Text → the same as Share, without the image.
-    top.appendChild(mkBtn('Share Text', 'btn btn-outline btn-sm', shareText));
     // Share → native sheet (image + text together when supported), else text only.
-    top.appendChild(mkBtn('Share', 'btn btn-sm', (b) => {
+    const shareAll = (b) => {
         if (canShareFiles) navigator.share({ files: [file], text, title: 'Gobblegle' }).catch(() => {});
         else shareText(b);
-    }));
-    modal.insertBefore(top, modal.firstChild);
-    // Stats → swaps this pop-up for the Stats pop-up (Tom 2026-12-19); stays at the bottom.
-    if (!opts.stats) {
+    };
+    if (opts.stats) {
+        // Sharing stats: one row along the TOP, so you don't scroll past the tall picture
+        // to reach them (Tom 2026-12-23): Close left, Share Text middle, Share (orange) right.
+        const top = document.createElement('div');
+        top.className = 'share-modal-top';
+        top.appendChild(mkBtn('Close', 'btn btn-outline btn-sm', cleanup));
+        top.appendChild(mkBtn('Share Text', 'btn btn-outline btn-sm', shareText));
+        top.appendChild(mkBtn('Share', 'btn btn-sm', shareAll));
+        modal.insertBefore(top, modal.firstChild);
+    } else {
+        // Sharing a result: unchanged (Tom 2026-12-14): Share, Share Text, Stats, then Close
+        // on its own line.
         const actions = document.createElement('div');
         actions.className = 'share-modal-actions';
+        actions.appendChild(mkBtn('Share', 'btn btn-sm', shareAll));
+        // Share Text → the same as Share, without the image.
+        actions.appendChild(mkBtn('Share Text', 'btn btn-outline btn-sm', shareText));
+        // Stats → swaps this pop-up for the Stats pop-up (Tom 2026-12-19).
         actions.appendChild(mkBtn('Stats', 'btn btn-outline btn-sm', () => { cleanup(); openStats(); }));
+        const closeRow = document.createElement('div');
+        closeRow.className = 'share-modal-actions';
+        closeRow.appendChild(mkBtn('Close', 'btn btn-outline btn-sm', cleanup));
         modal.appendChild(actions);
+        modal.appendChild(closeRow);
     }
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
