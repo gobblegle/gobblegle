@@ -8728,6 +8728,8 @@ var gStats = (() => {
         });
         if (labs.length === 2) apart(labs[0], labs[1], (labs[0].w + labs[1].w) / 2 + 6, L + labs[0].w / 2, L + W - labs[1].w / 2);
         labs.forEach(l => l.e.setAttribute('x', l.p.toFixed(1)));
+        // The share picture's backdrop stays above the finish times on the time axis (statsPicture)
+        svg.dataset.bg = [L, T, L + W, labs.length ? y0 - ah - 4 - 13 : y0].join();
     }
 
     // Finish times: ten groups, five thin slabs each (no hints at the front, all
@@ -8767,7 +8769,10 @@ var gStats = (() => {
         });
         const MAX = Math.max(1, ...cnt[4]) * 1.06;
         const surf = css('--surface'), poly = (pts, fill, g) => el('polygon', { points: pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '), fill }, g);
-        poly([pr(-0.1, 0, -0.15), pr(NB + 0.1, 0, -0.15), pr(NB + 0.1, 0, 1.45), pr(-0.1, 0, 1.45)], css('--st-floor'), svg);
+        const floor = [pr(-0.1, 0, -0.15), pr(NB + 0.1, 0, -0.15), pr(NB + 0.1, 0, 1.45), pr(-0.1, 0, 1.45)];
+        poly(floor, css('--st-floor'), svg);
+        // The space above the floor, for the share picture's backdrop (statsPicture)
+        svg.dataset.bg = [Math.min(...floor.map(q => q[0])), 0, Math.max(...floor.map(q => q[0])), Math.min(...floor.map(q => q[1])) - 2].join();
         // A floor line at every group edge, with a tick sticking out the front.
         for (let i = 0; i <= NB; i++) {
             const a = pr(i, 0, -0.15), b = pr(i, 0, 1.45), c = pr(i, 0, -0.45);
@@ -9445,7 +9450,9 @@ var gStats = (() => {
                     return { text: s.textContent.trim(), sw: c && { w: parseFloat(c.width), h: parseFloat(c.height), bg: c.backgroundColor, round: c.borderRadius === '50%' } };
                 }) : [];
                 const card = block !== svg ? getComputedStyle(block) : null;
-                return { above, leg, card: card && { bg: card.backgroundColor, line: card.borderTopColor }, pic: svgPicture(svg, S * dpr) };
+                // Backdrop box: inside the axes and their labels (slabs: above the floor)
+                const box = (svg.dataset.bg || svg.dataset.plot || '').split(',').map(Number);
+                return { above, leg, box: box.length === 4 && box.every(Number.isFinite) ? box : null, card: card && { bg: card.backgroundColor, line: card.borderTopColor }, pic: svgPicture(svg, S * dpr) };
             });
         } finally { setK(was); }
         if (!parts.length) return null;
@@ -9488,9 +9495,12 @@ var gStats = (() => {
                 ctx.save(); ctx.beginPath(); ctx.roundRect ? ctx.roundRect(PAD - 8, y - 6, W - 2 * PAD + 16, bh + 12, 18) : ctx.rect(PAD - 8, y - 6, W - 2 * PAD + 16, bh + 12);
                 ctx.fillStyle = p.card.bg; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = p.card.line; ctx.stroke(); ctx.restore();
             }
-            if (back.complete && back.naturalWidth) {   // the turkey backdrop, faint, like the result graph's
-                const s = Math.min((W - 2 * PAD) / back.naturalWidth, bh / back.naturalHeight), dw = back.naturalWidth * s, dh = back.naturalHeight * s;
-                ctx.save(); ctx.globalAlpha = 0.25; ctx.drawImage(back, (W - dw) / 2, y + (bh - dh) / 2, dw, dh); ctx.restore();
+            if (back.complete && back.naturalWidth && p.box) {   // the turkey backdrop, faint, like the result graph's:
+                // as big as fits inside the axes and their labels, then 90% of that (Tom, 2026-12-23)
+                const [u0, v0, u1, v1] = p.box, X = u => PAD + (u - pic.vb.x) * S, Y = v => y + (v - pic.y) * S;
+                const inX = X(u0) + 1, inY = Y(v0) + 1, inW = X(u1) - X(u0) - 2, inH = Y(v1) - Y(v0) - 2;
+                const s = 0.9 * Math.min(inW / back.naturalWidth, inH / back.naturalHeight), dw = back.naturalWidth * s, dh = back.naturalHeight * s;
+                ctx.save(); ctx.globalAlpha = 0.25; ctx.drawImage(back, inX + (inW - dw) / 2, inY + (inH - dh) / 2, dw, dh); ctx.restore();
             }
             ctx.drawImage(pics[i], bx, y, bw, bh);
             y += bh + 12;
