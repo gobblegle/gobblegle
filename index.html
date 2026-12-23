@@ -86,6 +86,14 @@
             padding: 9px 12px; border-radius: 7px; display: flex; align-items: center;
         }
         .mode-popup-item:hover { background: var(--cell-active); }
+        /* "There's no Wattle puzzle for Dec 18." — where the Daily/Mini pop-up opens */
+        .no-puzzle-note {
+            position: absolute; left: 0; bottom: 100%; margin-bottom: 6px; z-index: 60;
+            background: var(--surface); border: 1px solid var(--border); color: var(--text);
+            border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,0.18);
+            padding: 9px 12px; font-size: 0.85rem; font-weight: 700; white-space: nowrap;
+            pointer-events: none; transition: opacity .4s;
+        }
         .mode-popup-item.active { color: var(--primary); }
         .mode-popup-item.active::after { content: '✓'; margin-left: auto; font-size: 0.9rem; }
         .room-create-btn {
@@ -2180,7 +2188,8 @@ async function loadBoardConfig(wantDate) {
     const today = getPuzzleDate();
     try {
         // A past day picked from the Puzzles list (Tom, 2026-12-23): switching Daily/Wattle
-        // stays on that day. If this track has no board for it, fall through to today's.
+        // stays on that day. (setGameMode checks first that this track has a board that
+        // day; only if that check couldn't be made does this fall through to today's.)
         if (db && wantDate && wantDate !== today) {
             const snap = await withTimeout(db.ref(`${FB_BOARDS(gameMode)}/${wantDate}`).once('value'), FB_TIMEOUT_MS);
             const cfg = snap && snap.val();
@@ -2728,11 +2737,37 @@ let modeSwitchChain = Promise.resolve();
 let modeSwitchInFlight = false;
 let modeSwitchDate = null;   // the past day kept across a Daily/Wattle switch
 
+// "There's no Wattle puzzle for Dec 18": a small note under the 🧩 button that fades away.
+function showNoPuzzleNote(mode, date) {
+    const host = document.getElementById('mode-control');
+    if (!host) return;
+    host.querySelector('.no-puzzle-note')?.remove();
+    const d = new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const n = document.createElement('div');
+    n.className = 'no-puzzle-note';
+    n.setAttribute('role', 'status');
+    n.textContent = `There's no ${mode === 'mini' ? 'Wattle' : 'Daily'} puzzle for ${d}.`;
+    host.appendChild(n);
+    setTimeout(() => { n.style.opacity = '0'; }, 2600);
+    setTimeout(() => n.remove(), 3000);
+}
+
 async function setGameMode(newMode) {
     if (roomMode) return;
     const popup = document.getElementById('mode-popup');
     if (popup) popup.style.display = 'none';
     if (newMode === gameMode) return;
+
+    // On a past day, the other track may have no puzzle for it: say so and stay put
+    // (Tom, 2026-12-23: not today's puzzle instead). If the check can't be made
+    // (offline), switch as usual.
+    if (!modeSwitchInFlight && db && currentBoardDate && currentBoardDate !== getPuzzleDate()) {
+        const day = currentBoardDate, fromMode = gameMode;
+        let snap = null;
+        try { snap = await withTimeout(db.ref(`${FB_BOARDS(newMode)}/${day}/rows`).once('value'), FB_TIMEOUT_MS); } catch {}
+        if (gameMode !== fromMode || currentBoardDate !== day || modeSwitchInFlight) return;   // something else moved meanwhile
+        if (snap && !snap.exists()) { showNoPuzzleNote(newMode, day); return; }
+    }
 
     // Persist the OUTGOING board first (still under the old mode's correct hash),
     // before any state is reset — otherwise its timer/found words are lost. Skipped
