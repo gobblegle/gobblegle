@@ -525,6 +525,11 @@
         .stats-head { padding: 12px 14px 0; flex-shrink: 0; }
         .stats-title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
         .stats-title { font-size: 1.05rem; font-weight: 800; }
+        /* Share icon left of the title, the same one as on the board (Tom, 2026-12-23) */
+        .stats-title-l { display: flex; align-items: center; gap: 4px; }
+        .stats-share { background: none; border: none; padding: 2px 4px 2px 0; cursor: pointer; opacity: 0.55; transition: opacity .15s; }
+        .stats-share:hover { opacity: 0.9; }
+        .stats-share img { height: 1.3rem; width: auto; display: block; }
         .stats-track { display: flex; }
         .stats-track button {
             font: inherit; font-size: 12px; padding: 4px 12px; cursor: pointer;
@@ -6931,12 +6936,13 @@ function dataURLToBlob(dataURL) {
 // Preview modal for the share card. Shows the text summary on top and the chart
 // (if any) below, with Share / Share Text / Close. Share sends image + text
 // together where the platform supports files, else falls back to text.
-function openShareModal(text, canvas) {
+function openShareModal(text, canvas, opts = {}) {
     document.getElementById('share-modal-overlay')?.remove();
 
     const overlay = document.createElement('div');
     overlay.id = 'share-modal-overlay';
     overlay.className = 'share-modal-overlay';
+    if (opts.stats) overlay.style.zIndex = 320;   // from Stats: on top of it
     const cleanup = () => overlay.remove();
     overlay.onclick = e => { if (e.target === overlay) cleanup(); };
 
@@ -6954,15 +6960,16 @@ function openShareModal(text, canvas) {
     let dataURL = null, blob = null, file = null;
     if (canvas) {
         try {
-            dataURL = canvas.toDataURL('image/png');
+            // Stats pictures are tall and busy: JPEG keeps them a few hundred KB instead of over a megabyte
+            dataURL = opts.stats ? canvas.toDataURL('image/jpeg', 0.88) : canvas.toDataURL('image/png');
             blob = dataURLToBlob(dataURL);
-            file = new File([blob], 'gobblegle.png', { type: 'image/png' });
+            file = opts.stats ? new File([blob], 'gobblegle-stats.jpg', { type: 'image/jpeg' }) : new File([blob], 'gobblegle.png', { type: 'image/png' });
         } catch (err) { dataURL = null; blob = null; file = null; }
     }
     if (dataURL) {
         const img = document.createElement('img');
         img.className = 'share-modal-img';
-        img.alt = 'Your Gobblegle words and score over time';
+        img.alt = opts.stats ? 'Your Gobblegle stats charts' : 'Your Gobblegle words and score over time';
         img.src = dataURL;
         modal.appendChild(img);
     }
@@ -6999,7 +7006,7 @@ function openShareModal(text, canvas) {
     // Share Text → the same as Share, without the image.
     addBtn('Share Text', 'btn btn-outline btn-sm', shareText);
     // Stats → swaps this pop-up for the Stats pop-up (Tom 2026-12-19). Close gets its own line.
-    addBtn('Stats', 'btn btn-outline btn-sm', () => { cleanup(); openStats(); });
+    if (!opts.stats) addBtn('Stats', 'btn btn-outline btn-sm', () => { cleanup(); openStats(); });
     const closeRow = document.createElement('div');
     closeRow.className = 'share-modal-actions';
     const closeBtn = document.createElement('button');
@@ -9000,7 +9007,7 @@ var gStats = (() => {
         overlay.className = 'stats-overlay';
         overlay.innerHTML = `<div class="stats-modal" role="dialog" aria-modal="true" aria-label="Stats">
             <div class="stats-head">
-                <div class="stats-title-row"><span class="stats-title">Stats</span>
+                <div class="stats-title-row"><span class="stats-title-l"><button type="button" class="stats-share" title="Share these stats" aria-label="Share these stats"><img src="turkeyshare.png" alt=""></button><span class="stats-title">Stats</span></span>
                     <div class="stats-track" role="group" aria-label="Puzzle"><button data-t="daily">Daily</button><button data-t="mini">Wattle</button></div></div>
                 <div class="stats-tabs" role="tablist"><button data-tab="global" role="tab">Global</button><button data-tab="you" role="tab">You</button></div>
             </div>
@@ -9018,6 +9025,7 @@ var gStats = (() => {
             ui.track = b.dataset.t; ui.hints = null; render(p);
         });
         overlay.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+        overlay.querySelector('.stats-share').onclick = shareStats;
         wireSwipe(ui, overlay.querySelector('.stats-modal'));
         wireTips(ui);
         render();
@@ -9190,6 +9198,7 @@ var gStats = (() => {
         overlay.querySelectorAll('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === ui.tab); b.setAttribute('aria-selected', b.dataset.tab === ui.tab); });
         ui.tip.style.display = 'none';
         ui.achTip.style.display = 'none';
+        ui.share = null;   // set again once the tab has drawn
         ui.body.style.opacity = '';
         if (!p) ui.body.scrollTop = 0;
         if (ui.tab === 'you') { renderYou(); if (p) goSpot(p); } else renderGlobal(p);
@@ -9232,6 +9241,7 @@ var gStats = (() => {
         if (!all.length) {
             body.innerHTML = `<div class="stats-sub" style="margin-top:12px">${trackName(t)} · ${fmtDate(date)}</div>
                 <div class="stats-empty">${you?.ts.length ? "No one else has played this puzzle yet.<br>Check back later to see how you compare." : 'No one has played this puzzle yet.'}</div>`;
+            ui.share = { text: shareTextGlobal(t, you?.ts.length ? 'No one else has played this puzzle yet.' : 'No one has played this puzzle yet.'), noImage: true };
             return;
         }
         body.innerHTML = `<div class="stats-sub" style="margin-top:12px">${trackName(t)} · ${fmtDate(date)}</div>
@@ -9263,15 +9273,20 @@ var gStats = (() => {
             : 'No one has finished yet';
         const gs = body.querySelector('.g-slabs');
         wireKey(gs.nextElementSibling, slabs(gs, all, you, 'players', 'You'));
+        const headFor = k => {
+            const pl = all.filter(p => p.h <= k);
+            if (!pl.length) return 'No players with these hints yet';
+            if (you?.fin) return `Faster than ${Math.round(pl.filter(p => !p.fin || p.last > you.T).length / pl.length * 100)}% of players`;
+            if (you && you.ts.length) {
+                const at = you.T, mine = you.ts.length;
+                return `Ahead of ${Math.round(pl.filter(p => p.ts.filter(x => x <= at).length < mine).length / pl.length * 100)}% of players`;
+            }
+            return 'Play this puzzle to see where you stand';
+        };
+        ui.share = { text: shareTextGlobal(t, headFor(4)) };   // shares with all hints (Tom, 2026-12-23)
         wireSlider(body, k => k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`, k => {
             const pl = all.filter(p => p.h <= k);
-            const head = body.querySelector('.stats-headline');
-            if (!pl.length) head.textContent = 'No players with these hints yet';
-            else if (you?.fin) head.textContent = `Faster than ${Math.round(pl.filter(p => !p.fin || p.last > you.T).length / pl.length * 100)}% of players`;
-            else if (you && you.ts.length) {
-                const at = you.T, mine = you.ts.length;
-                head.textContent = `Ahead of ${Math.round(pl.filter(p => p.ts.filter(x => x <= at).length < mine).length / pl.length * 100)}% of players`;
-            } else head.textContent = 'Play this puzzle to see where you stand';
+            body.querySelector('.stats-headline').textContent = headFor(k);
             race(body.querySelector('.g-race'), every.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'You', avgFin: true, who: n => plural(n, 'player', 'players') });
             dots(body.querySelector('.g-dots'), pl, you, N, xs);
         });
@@ -9330,6 +9345,17 @@ var gStats = (() => {
         const byTime = finished.slice().sort((a, b) => a[1].f - b[1].f);
         const [fastD, fastE] = byTime[0] || [], [slowD, slowE] = byTime[byTime.length - 1] || [];
         if (!played) { body.innerHTML = `<div class="stats-empty">Play a ${trackName(t)} puzzle and your stats will show up here.</div>`; return; }
+        // Share text: Tom's layout (2026-12-23), with the numbers for all hints
+        {
+            const [[pl], [fp], [av]] = kpiFor(4);
+            const lines = [`Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}stats!`, '',
+                `Played: ${pl}`, `Finished: ${fp}`, `Average: ${av}`, '',
+                `Current streak: ${plural(cur, 'day', 'days')}`, `Longest streak: ${plural(longest, 'day', 'days')}`];
+            if (fastE) lines.push(`Fastest game: ${formatShareTime(fastE.f)}`, `Longest game: ${formatShareTime(slowE.f)}`);
+            if (achCounts.length) lines.push('', ...achCounts.map(([a, n]) => `${a.ic} ${a.n} ×${n}`));
+            lines.push('', `🦃 ${shareLink(t)} 🦃`);
+            ui.share = { text: lines.join('\n') };
+        }
         body.innerHTML = `<div class="stats-kpi"></div>
             <div class="stats-h">Your runs</div>
             <div class="stats-card">${svgTag('y-race', 232, "Heat map of your past runs, your average run as a solid line, today's run in green")}</div>
@@ -9362,6 +9388,134 @@ var gStats = (() => {
         const ys = body.querySelector('.y-slabs');
         wireKey(ys.nextElementSibling, slabs(ys, pastFin, you, 'your games', 'Today'));
         wireAch(body);
+    }
+
+    // ── Share these stats (Tom, 2026-12-23) ────────────────────────────────
+    // Works like sharing a result: the share pop-up with the text and one picture.
+    // Shares the tab and puzzle on screen, always with all hints (the slider is set to 4
+    // just for the picture, then put back). Nothing is stored or read for it.
+    const shareLink = t => t === 'mini' ? 'gobblegle.com/?wattle' : 'gobblegle.com';
+    const shareTextGlobal = (t, head) => `Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}ranking!\n\n${head}\n🦃 ${shareLink(t)} 🦃`;
+    async function shareStats() {
+        const u = ui;
+        if (!u || !u.share || u.busy) return;
+        u.busy = true;
+        try {
+            let canvas = null;
+            if (!u.share.noImage) { try { canvas = await statsPicture(u); } catch (err) { canvas = null; } }
+            if (ui === u) openShareModal(u.share.text, canvas, { stats: true });
+        } finally { u.busy = false; }
+    }
+    // The SVG's look, copied onto it so it draws the same as a picture on its own
+    const SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap',
+        'stroke-linejoin', 'opacity', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline',
+        'visibility', 'display', 'paint-order', 'letter-spacing', 'filter'];
+    function svgPicture(svg, scale) {
+        const vb = svg.viewBox.baseVal, bb = svg.getBBox();
+        const x = Math.min(vb.x, bb.x) - 2, y = Math.min(vb.y, bb.y) - 2;
+        const w = Math.max(vb.x + vb.width, bb.x + bb.width) + 2 - x, h = Math.max(vb.y + vb.height, bb.y + bb.height) + 2 - y;
+        const copy = svg.cloneNode(true), from = [svg, ...svg.querySelectorAll('*')], to = [copy, ...copy.querySelectorAll('*')];
+        from.forEach((el, i) => {
+            const cs = getComputedStyle(el), st = to[i].style;
+            for (const p of SVG_PROPS) { const v = cs.getPropertyValue(p); if (v) st.setProperty(p, v); }
+        });
+        copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        copy.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+        copy.setAttribute('width', Math.round(w * scale));
+        copy.setAttribute('height', Math.round(h * scale));
+        copy.removeAttribute('class');
+        copy.style.overflow = 'hidden';
+        return { url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy)), vb, x, y, w, h };
+    }
+    async function statsPicture(u) {
+        const body = u.body, input = body.querySelector('.stats-slider input'), was = input?.value;
+        const S = 2.15, W = 680, PAD = (W - 300 * S) / 2, dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const setK = v => { if (input && input.value !== v) { input.value = v; input.dispatchEvent(new Event('input')); } };
+        let parts;
+        setK('4');
+        try {
+            parts = [...body.querySelectorAll('svg')].filter(s => /\b[gy]-(race|slabs|dots)\b/.test(s.getAttribute('class') || '')).map(svg => {
+                const block = svg.closest('.stats-card') || svg, above = [];
+                for (let el = block.previousElementSibling; el; el = el.previousElementSibling) {
+                    if (el.classList.contains('stats-sub') && el.textContent.trim()) above.unshift({ sub: el.textContent.trim() });
+                    if (el.classList.contains('stats-h')) { above.unshift({ h: el.textContent.trim() }); break; }
+                }
+                const leg = block.nextElementSibling?.classList.contains('stats-leg') ? [...block.nextElementSibling.children].map(s => {
+                    const i = s.querySelector('i'), c = i && getComputedStyle(i);
+                    return { text: s.textContent.trim(), sw: c && { w: parseFloat(c.width), h: parseFloat(c.height), bg: c.backgroundColor, round: c.borderRadius === '50%' } };
+                }) : [];
+                const card = block !== svg ? getComputedStyle(block) : null;
+                return { above, leg, card: card && { bg: card.backgroundColor, line: card.borderTopColor }, pic: svgPicture(svg, S * dpr) };
+            });
+        } finally { setK(was); }
+        if (!parts.length) return null;
+        const pics = await Promise.all(parts.map(p => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = p.pic.url; })));
+        const modal = getComputedStyle(u.overlay.querySelector('.stats-modal'));
+        const ink = modal.color, bg = modal.backgroundColor;
+        const muted = getComputedStyle(document.body).getPropertyValue('--text-muted').trim() || '#78614f';
+        const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        const LH = 34, SUB = 28, LEG = 30;
+        const legRows = (ctx, leg) => {   // the key's pieces, wrapped to lines that fit
+            ctx.font = `22px ${FONT}`;
+            const rows = [[]], widths = [0];
+            for (const it of leg) {
+                const w = (it.sw ? it.sw.w * 2 + 8 : 0) + ctx.measureText(it.text).width;
+                const r = rows.length - 1, add = (rows[r].length ? 24 : 0) + w;
+                if (rows[r].length && widths[r] + add > W - 2 * PAD) { rows.push([{ it, w }]); widths.push(w); }
+                else { rows[r].push({ it, w }); widths[r] += add; }
+            }
+            return rows.map((r, i) => ({ r, w: widths[i] }));
+        };
+        const meas = document.createElement('canvas').getContext('2d');
+        const heights = parts.map(p => p.above.reduce((a, x) => a + (x.h ? LH + 6 : SUB), 0) + p.pic.h * S + 12
+            + (p.leg.length ? legRows(meas, p.leg).length * LEG + 6 : 0));
+        const H = 28 + heights.reduce((a, b) => a + b + 22, 0);
+        const cv = document.createElement('canvas');
+        cv.width = W * dpr; cv.height = H * dpr;
+        const ctx = cv.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const back = u.track === 'mini' ? shareGraphBgImgMini : shareGraphBgImg;
+        let y = 28;
+        parts.forEach((p, i) => {
+            for (const a of p.above) {
+                if (a.h) { ctx.font = `bold 26px ${FONT}`; ctx.fillStyle = ink; ctx.fillText(a.h, W / 2, y + LH / 2); y += LH + 6; }
+                else { ctx.font = `22px ${FONT}`; ctx.fillStyle = muted; ctx.fillText(a.sub, W / 2, y + SUB / 2 - 4); y += SUB; }
+            }
+            const { pic } = p, bx = PAD + (pic.x - pic.vb.x) * S, bw = pic.w * S, bh = pic.h * S;
+            if (p.card) {   // the runs chart's card, as on screen
+                ctx.save(); ctx.beginPath(); ctx.roundRect ? ctx.roundRect(PAD - 8, y - 6, W - 2 * PAD + 16, bh + 12, 18) : ctx.rect(PAD - 8, y - 6, W - 2 * PAD + 16, bh + 12);
+                ctx.fillStyle = p.card.bg; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = p.card.line; ctx.stroke(); ctx.restore();
+            }
+            if (back.complete && back.naturalWidth) {   // the turkey backdrop, faint, like the result graph's
+                const s = Math.min((W - 2 * PAD) / back.naturalWidth, bh / back.naturalHeight), dw = back.naturalWidth * s, dh = back.naturalHeight * s;
+                ctx.save(); ctx.globalAlpha = 0.25; ctx.drawImage(back, (W - dw) / 2, y + (bh - dh) / 2, dw, dh); ctx.restore();
+            }
+            ctx.drawImage(pics[i], bx, y, bw, bh);
+            y += bh + 12;
+            if (p.leg.length) {
+                for (const row of legRows(ctx, p.leg)) {
+                    let x = (W - row.w) / 2;
+                    for (const { it, w } of row.r) {
+                        if (it.sw) {
+                            const sw2 = it.sw.w * 2, sh = it.sw.h * 2;
+                            ctx.fillStyle = it.sw.bg;
+                            if (it.sw.round) { ctx.beginPath(); ctx.arc(x + sw2 / 2, y + LEG / 2, sw2 / 2, 0, 7); ctx.fill(); }
+                            else ctx.fillRect(x, y + (LEG - sh) / 2, sw2, sh);
+                        }
+                        ctx.fillStyle = muted; ctx.textAlign = 'left';
+                        ctx.fillText(it.text, x + (it.sw ? it.sw.w * 2 + 8 : 0), y + LEG / 2);
+                        ctx.textAlign = 'center';
+                        x += w + 24;
+                    }
+                    y += LEG;
+                }
+                y += 6;
+            }
+            y += 22;
+        });
+        return cv;
     }
 
     // Anything this device played on today's puzzle but hasn't sent yet (the page
