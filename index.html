@@ -8380,7 +8380,7 @@ var gStats = (() => {
     const BLUES = { light: ['#6fb8f0', '#2f84d8', '#1d55a8', '#172f6a'], dark: ['#a8d8ff', '#5aa6f0', '#3a78d0', '#2f55a0'] };
     const blues = () => BLUES[document.body.classList.contains('dark') ? 'dark' : 'light'];
     const rowc = () => [HEAT, ...blues()];
-    const ROWN = ['No hints', '0–1 hints', '0–2 hints', '0–3 hints', 'All'];
+    const ROWN = ['0', '0–1 hints', '0–2 hints', '0–3 hints', 'All'];
     // d: shown in the pop-up while you hold an achievement (Tom, 2026-12-20: all about the same length)
     const ACH = [
         { id: 'first',    ic: '📏', n: 'Longest first', d: 'Your first word was the longest on the board' },
@@ -8941,7 +8941,7 @@ var gStats = (() => {
             const x0 = o.i + 0.32, x1 = x0 + 0.36, z0 = o.z0, z1 = z0 + 0.16, h = o.n / MAX * HPX;
             const me = you?.fin && o.r === you.h && o.i === yb, col = me ? GREEN : RC[o.r];
             const range = o.i === NB - 1 ? `${o.i * BM}+ min` : `${o.i * BM}–${o.i * BM + BM} min`;
-            const g = el('g', { 'data-tip': `${range} · ${o.r === 4 ? 'all ' + who : ROWN[o.r]}: ${o.n}${me ? ' (' + label.toLowerCase() + ')' : ''}` }, svg);
+            const g = el('g', { 'data-tip': `${range} · ${o.r === 4 ? 'all ' + who : o.r === 0 ? '0 hints' : ROWN[o.r]}: ${o.n}${me ? ' (' + label.toLowerCase() + ')' : ''}` }, svg);
             poly([pr(x1, 0, z0), pr(x1, 0, z1), pr(x1, h, z1), pr(x1, h, z0)], shade(col, -0.35), g);
             poly([pr(x0, h, z0), pr(x1, h, z0), pr(x1, h, z1), pr(x0, h, z1)], shade(col, 0.3), g);
             poly([pr(x0, 0, z0), pr(x1, 0, z0), pr(x1, h, z0), pr(x0, h, z0)], col, g);
@@ -9091,7 +9091,7 @@ var gStats = (() => {
     const sw = (c, w, h, round) => `<i style="width:${w}px;height:${h}px;background:${c};${round ? 'border-radius:50%;' : ''}"></i>`;
     // The runs key: you, the average, then the hint colours (Tom, 2026-12-23: was one orange "Everyone")
     const raceLegend = (a, b) => { const P = racePal(); return `<div class="stats-leg"><span>${sw(P.key, 14, 3)}${a}</span><span>${sw(P.avg, 14, 2)}${b}</span>`
-        + [P.heat, ...blues()].map((c, h) => `<span>${sw(c, 10, 10)}${h === 4 ? '4 hints' : h || 'No hints yet'}</span>`).join('') + '</div>'; };
+        + [P.heat, ...blues()].map((c, h) => `<span>${sw(c, 10, 10)}${h === 4 ? '4 hints' : h}</span>`).join('') + '</div>'; };
     const slabLegend = who => `<div class="stats-leg press">${ROWN.map((n, i) => `<span data-r="${i}">${sw(rowc()[i], 9, 12)}${n}</span>`).join('')}<span data-r="you">${sw(GREEN, 9, 12)}${who}</span></div>`;
     const dotLegend = () => `<div class="stats-leg">${['0', '1', '2', '3', '4'].map((n, i) => `<span>${sw(rowc()[i], 9, 9, true)}${n}</span>`).join('')}<span>hints</span><span>${sw(GREEN, 11, 11, true)}You</span></div>`;
     const svgTag = (cls, h, label) => `<svg class="${cls}" viewBox="0 0 300 ${h}" role="img" aria-label="${label}"></svg>`;
