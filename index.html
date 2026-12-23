@@ -939,7 +939,7 @@
     <span class="room-code-label" id="room-code-label"></span>
     <div style="display:flex;gap:8px">
         <button class="bar-btn bar-btn-primary" onclick="shareRoom()">Share</button>
-        <button class="bar-btn bar-btn-sec"     onclick="backToLobby()">Back to Lobby</button>
+        <button class="bar-btn bar-btn-sec"     onclick="confirmGiveUp()">Give Up</button>
     </div>
 </div>
 
@@ -1234,6 +1234,7 @@ let roomMode = false, roomId = null, playerId = null;
 let roomFoundWords = new Set(), roomRef = null;
 let roomCurrentRound = 0, roomLastPlayedRound = -1, roomScoreSubmitted = false;
 let roomPlayingInitialized = false, scoreBoardShown = false;
+let roomGaveUpRound = -1;   // round I pressed Give Up in (this room only): no way back onto that board
 // Round whose scoreboard THIS client has dismissed locally. The server flag
 // closedScoreboard can be transiently re-set to false by other players' writes
 // during the post-round storm (4-player races), so we keep a local, terminal
@@ -1316,11 +1317,11 @@ function fbUser() {
 
 // ── Empty rooms are deleted (Tom 2026-12-20) ───────────────────────────────
 // Every open copy of the game that's in a room stamps the room's activeAt (database
-// clock) once a minute. A room whose stamp is 5 minutes old has nobody in it, and is
-// deleted. There's no server to do that, so every open copy of the game looks for such
-// rooms on load and once a minute after. The database rules allow listing only those
-// rooms and deleting only those rooms.
-const ROOM_EMPTY_MS     = 5 * 60000;
+// clock) once a minute. A room whose stamp is 15 minutes old (Tom 2026-12-23, was 5) has
+// nobody in it, and is deleted. There's no server to do that, so every open copy of the
+// game looks for such rooms on load and once a minute after. The database rules allow
+// listing only those rooms and deleting only those rooms (900000 there = this number).
+const ROOM_EMPTY_MS     = 15 * 60000;
 const ROOM_HEARTBEAT_MS = 60000;
 let roomHeartbeatTimer = null;
 function roomHeartbeat() {
@@ -1343,7 +1344,7 @@ async function sweepEmptyRooms() {
         if (!await fbUser()) return;
         let off = 0;
         try { off = (await db.ref('.info/serverTimeOffset').once('value')).val() || 0; } catch {}
-        // The database rule only lets anyone list rooms up to a cut-off at least 5 minutes
+        // The database rule only lets anyone list rooms up to a cut-off at least 15 minutes
         // back, rounded to 10 s (its engine can check "equals" on a query's end point but
         // not "older than"). Round the same way; if this phone's clock is a step off and
         // the first try is refused, try one step further back.
@@ -2838,7 +2839,7 @@ async function setGameMode(newMode) {
 window.addEventListener('DOMContentLoaded', async () => {
     setupPointerListeners();
     syncDarkModeToggle();
-    // Delete Versus rooms that have been empty for 5 minutes (see sweepEmptyRooms).
+    // Delete Versus rooms that have been empty for 15 minutes (see sweepEmptyRooms).
     setTimeout(sweepEmptyRooms, 4000);
     setInterval(sweepEmptyRooms, ROOM_HEARTBEAT_MS);
 
@@ -3187,7 +3188,7 @@ function setupPointerListeners() {
 }
 
 function startSelection(r, c) {
-    if (answersRevealed) return;
+    if (answersRevealed && !roomMode) return;   // a solo give-up never locks a Versus board
     // The tap-out strip below the Found dialog usually sits over the board. A
     // press there is a dismissal — the global handlers close the dialog on it —
     // so it must not also start tracing a word underneath.
@@ -5708,7 +5709,7 @@ async function createRoom() {
     roomRef   = db.ref(`rooms/${roomId}`);
     try {
         // activeAt: the database's clock, restamped once a minute while anyone has the
-        // room open. Five minutes without a stamp = an empty room, which is deleted.
+        // room open. Fifteen minutes without a stamp = an empty room, which is deleted.
         await roomRef.set({ created: Date.now(), activeAt: firebase.database.ServerValue.TIMESTAMP,
                             state: 'lobby', settings: { rows: 3, cols: 3, minutes: 5 }, currentRound: -1 });
     } catch { noRoom(); return; }
@@ -5736,6 +5737,12 @@ async function initRoomMode(rid) {
     roomId    = rid;
     playerId  = getPlayerId();
     roomRef   = db.ref(`rooms/${rid}`);
+    // "Show Answers" belongs to past solo puzzles only. Coming here from one left the
+    // button on screen, and pressing it (or having shown that puzzle's answers before)
+    // locked the board for every Versus game. Leaving the room reloads the solo flag.
+    answersRevealed = false;
+    updateAnswerRevealSection();
+    roomGaveUpRound = -1;   // round numbers restart in every room
 
     // Sync the shared clock BEFORE the room listener starts, so the very first
     // countdown/round-expiry comparison already uses server time, not this phone's.
@@ -5881,7 +5888,23 @@ function handleRoomUpdate(data) {
             renderLobby(data);
             return;
         }
-        // I hit "Back to Lobby" this round: stay in the lobby (forfeit), don't get
+        // I pressed Give Up this round (my score is in while the round is still on):
+        // show the scoreboard, where players still playing show "-", until I press
+        // Close — then wait in the lobby like anyone else not in the round.
+        const meNow = data.players[playerId];
+        if (roomGaveUpRound === data.currentRound
+            || (!roomPlayingInitialized && meNow?.playingRound === data.currentRound
+                && meNow?.rounds?.[data.currentRound]?.score != null)) {
+            if (meNow?.closedScoreboard || roomScoreboardClosedRound === data.currentRound) {
+                showPanel('lobby');
+                renderLobby(data);
+            } else {
+                roomCurrentRound = data.currentRound;
+                renderScoreboard(data);
+            }
+            return;
+        }
+        // I hit the old "Back to Lobby" this round: stay in the lobby (forfeit), don't get
         // pulled back into the live board. No checkAutoStart here — a new game can't
         // start while a round is still active.
         if (data.players[playerId]?.bailedRound === data.currentRound) {
@@ -6600,6 +6623,7 @@ function renderScoreboard(data) {
         foundBonusWords = new Set(roomWords(mine?.bonusWords));
     }
     const pointsDone = (data[`pointsRound${round}`] || '').toString().startsWith('done:');
+    const stillPlaying = data.state === 'playing';   // I gave up; the others' scores show "-" until the round ends
     // Other players' records are untrusted: plain-text names, numbers, capital words.
     const entries = Object.entries(players).filter(([, p]) => p && typeof p === 'object').map(([pid,p]) => ({
         pid,
@@ -6634,7 +6658,7 @@ function renderScoreboard(data) {
         row.className='score-row'+(wonRound?' gold':'');
         row.innerHTML=`<span class="score-name">${escHtml(e.name)}${gameLeader?' <span class="score-crown" title="Game leader">👑</span>':''}</span>
             <span class="score-gp">${e.gamePoints} pt${e.gamePoints!==1?'s':''}</span>
-            <span class="score-rnd">${e.roundScore!==null?'+'+e.roundScore:'…'}</span>`;
+            <span class="score-rnd">${e.roundScore!==null?'+'+e.roundScore:(stillPlaying?'-':'…')}</span>`;
         row.onclick = () => openPlayerModal(e.name, e.roundWords, e.roundBonus);
         sb.appendChild(row);
     });
@@ -6746,28 +6770,73 @@ async function closeScoreboard() {
     } catch { /* local flag + optimistic hide keep the UI correct; listener reconciles on reconnect */ }
 }
 
-// "Back to Lobby" during an active round: forfeit the round and return to the
-// room lobby WITHOUT leaving the room. A new game can't start while the round is
-// still live, but if this was the last active player, the round is cancelled so
-// the group can set up a fresh game (the "everyone bail to cancel" escape hatch).
-async function backToLobby() {
+// "Give Up" during a round (Tom, 2026-12-23; replaced "Back to Lobby"): after a
+// confirmation, my score so far is handed in and I go to the scoreboard. Players
+// still playing show "-" there until the round ends (or until I press Close, which
+// takes me to the lobby). The full word list is at the bottom as usual. My
+// doneRound mark means I don't hold the round up; if I was the last one still
+// playing, the round ends now for everyone.
+function confirmGiveUp() {
+    if (!roomPlayingInitialized || roomScoreSubmitted) return;
+    document.getElementById('giveup-confirm-overlay')?.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'giveup-confirm-overlay';
+    overlay.className = 'player-modal-overlay';
+    overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+
+    const modal = document.createElement('div');
+    modal.className = 'player-modal';
+    modal.style.maxWidth = '300px';
+    modal.onclick = e => e.stopPropagation();
+
+    const title = document.createElement('div');
+    title.className = 'player-modal-title';
+    title.textContent = 'Give up?';
+
+    const msg = document.createElement('div');
+    msg.style.cssText = 'font-size:0.9rem;line-height:1.5;color:var(--text)';
+    msg.textContent = 'Your score so far counts, but you can’t keep playing this game.';
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+    const cancel = document.createElement('button');
+    cancel.className = 'btn btn-outline btn-sm';
+    cancel.textContent = 'Cancel';
+    cancel.onclick = () => overlay.remove();
+    const ok = document.createElement('button');
+    ok.className = 'btn btn-sm';
+    ok.textContent = 'Give Up';
+    ok.onclick = () => { overlay.remove(); giveUp(); };
+    actions.append(cancel, ok);
+
+    modal.append(title, msg, actions);
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+}
+
+async function giveUp() {
+    if (!roomRef || !roomPlayingInitialized || roomScoreSubmitted) return;
     const round = roomCurrentRound;
-    if (roomCountdownInterval) { clearInterval(roomCountdownInterval); roomCountdownInterval=null; }
-    roomPlayingInitialized=false; scoreBoardShown=false; roomScoreSubmitted=false;
-    roomScoreboardClosedRound=-1;
-    roomLastPlayedRound = round;   // don't let a stray 'playing' update bounce me back in
-    showPanel('lobby');            // optimistic: leave the game view immediately
+    roomScoreSubmitted = true;     // my score is in; the round's end won't submit it again
+    roomGaveUpRound = round;
+    if (roomCountdownInterval) { clearInterval(roomCountdownInterval); roomCountdownInterval = null; }
+    if (isSelecting) { undoSlide.reset(); isSelecting = false; clearPathUI(); }
+    closeWordPopup();
+    if (lastRoomData) renderScoreboard(lastRoomData);   // straight away; Firebase updates follow
     try {
-        await roomRef.update({
-            [`players/${playerId}/bailedRound`]: round,
-            [`players/${playerId}/ready`]: false
-        });
-        // If nobody is still actively playing this round, cancel it back to the lobby.
+        await roomRef.child(`players/${playerId}/rounds/${round}`)
+            .set({ score: totalScore(roomFoundWords), words: [...roomFoundWords], bonusWords: [...foundBonusWords] });
+        await roomRef.child(`players/${playerId}`).update({ doneRound: round, ready: false, closedScoreboard: false });
+        // Nobody else still playing this round? Then it ends now, the same way as the clock running out.
         const players = (await roomRef.child('players').once('value')).val() || {};
-        const stillActive = Object.values(players).some(p =>
-            p.online !== false && p.playingRound === round &&
-            p.bailedRound !== round && p.rounds?.[round]?.score == null);
-        if (!stillActive) roomRef.child('state').transaction(cur => cur === 'playing' ? 'lobby' : undefined, undefined, false);
+        const stillActive = Object.entries(players).some(([pid, p]) => pid !== playerId &&
+            p && p.online !== false && !p.left && p.playingRound === round && p.bailedRound !== round &&
+            p.doneRound !== round && p.rounds?.[round]?.score == null);
+        if (!stillActive)
+            roomRef.child('state').transaction(cur => cur === 'playing' ? 'finished' : undefined,
+                (err, committed) => { if (committed) waitForAllScores(round).then(awardGamePoints); },
+                false);
     } catch { /* listener reconciles on reconnect */ }
 }
 
@@ -6791,7 +6860,7 @@ async function leaveRoom() {
     // Reset room state
     roomMode=false; roomId=null; roomFoundWords=new Set(); preloadedWords=null;
     roomPlayingInitialized=false; scoreBoardShown=false; roomScoreSubmitted=false;
-    roomLastPlayedRound=-1; roomScoreboardClosedRound=-1;
+    roomLastPlayedRound=-1; roomScoreboardClosedRound=-1; roomGaveUpRound=-1;
 
     // Leaving a room returns to whichever solo track was active, so say so in the URL.
     updateUrlParams({ room: null, ...modeUrlEdits(gameMode) });
