@@ -2846,6 +2846,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const rid = new URLSearchParams(location.search).get('room');
 
     if (rid) {
+        if (db) showRoomShell(rid);   // the room page from the first moment, while the dictionary loads
         // Room mode always needs full dictionary (host generates boards)
         await loadDictionary();
         if (!db) {
@@ -5717,12 +5718,55 @@ async function createRoom() {
     await initRoomMode(roomId);
 }
 
+// Opening a room link shows the room page straight away (code at the top), not the
+// half-loaded solo page behind it — the empty board, 00:00 clock and the share/rotate
+// arrows piled on top of each other looked broken (Tom, 2026-12-24).
+function showRoomShell(rid) {
+    document.getElementById('game-container').style.display = 'none';
+    document.getElementById('start-room-btn').style.display = 'none';
+    document.getElementById('burger-btn').style.display = 'none';
+    document.getElementById('mode-btn').style.display = 'none';
+    document.getElementById('room-bar').classList.remove('visible');
+    document.getElementById('room-overlay').classList.add('visible');
+    document.getElementById('lobby-panel').style.display = '';
+    document.getElementById('scoreboard-panel').style.display = 'none';
+    document.getElementById('lobby-code').textContent = String(rid || '').trim().toUpperCase().slice(0, 8);
+}
+
+// The room is gone (or can't be opened): say so in our own pop-up on top of the room
+// page, and only go to the main game when Close is pressed.
+function showRoomGone(message, onClose) {
+    document.getElementById('room-gone-overlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'room-gone-overlay';
+    overlay.className = 'player-modal-overlay';
+    const modal = document.createElement('div');
+    modal.className = 'player-modal';
+    modal.style.maxWidth = '300px';
+    const msg = document.createElement('div');
+    msg.style.cssText = 'font-size:1rem;line-height:1.5;color:var(--text);font-weight:600';
+    msg.textContent = message;
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;justify-content:flex-end';
+    const ok = document.createElement('button');
+    ok.className = 'btn btn-sm';
+    ok.textContent = 'Close';
+    ok.onclick = () => { overlay.remove(); onClose(); };
+    actions.append(ok);
+    modal.append(msg, actions);
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+}
+function roomGoneToSolo() {
+    updateUrlParams({ room: null });   // reload lands on solo, keeping ?wattle if set
+    location.reload();
+}
+
 async function initRoomMode(rid) {
+    showRoomShell(rid);
     rid = String(rid || '').trim().toUpperCase();
     if (!ROOM_ID_RE.test(rid)) {   // not a room code (and not safe to use as a database path)
-        alert('Room not found.');
-        updateUrlParams({ room: null });
-        location.reload();
+        showRoomGone('Room not found.', roomGoneToSolo);
         return;
     }
     saveProgress(); // snapshot solo state before room board overwrites boardCells
@@ -5756,9 +5800,7 @@ async function initRoomMode(rid) {
     let snap = null;
     if (await fbUser()) { try { snap = await roomRef.once('value'); } catch {} }
     if (!snap || !snap.val()?.state) {
-        alert(snap ? 'Room not found.' : "Couldn't open the room. Check your connection and try again.");
-        updateUrlParams({ room: null });   // reload lands on solo, keeping ?wattle if set
-        location.reload();
+        showRoomGone(snap ? 'This room has closed.' : "Couldn't open the room. Check your connection and try again.", roomGoneToSolo);
         return;
     }
     // Someone's here: stamp the room now (before anything else is written; the rules
@@ -5812,8 +5854,16 @@ function setupPresence() {
 }
 
 function handleRoomUpdate(data) {
-    // Gone (deleted after 5 empty minutes) or not a real room any more.
-    if (!data || !data.state) { lastRoomData = null; alert('This room has been closed.'); leaveRoom(); return; }
+    // Gone (deleted after 15 empty minutes) or not a real room any more.
+    if (!data || !data.state) {
+        // Leave the room on screen as it was, with the notice on top; Close goes to the main game.
+        lastRoomData = null;
+        stopRoomHeartbeat();
+        stopRoomCountdown();
+        roomRef?.off();
+        showRoomGone('This room has closed.', () => leaveRoom());
+        return;
+    }
     // Only a checked copy of the board is used (letters and words must be capitals).
     if (data.board) data.board = cleanRoomBoard(data.board);
     lastRoomData = data;
