@@ -4051,8 +4051,9 @@ void main() {
 // and the word shows a blinking cursor: the letters after it are greyed out and come off.
 // Slide left to take more off, right to put them back. The last letter kept pulses the
 // whole time. Coming back down, the slider holds on until the finger is a good way past
-// it (30% of the board's width: 100 px on an iPhone 16 Pro), so a slight dip doesn't
-// drop it; then the board ignores the finger until it reaches that letter, and the swipe
+// it (30% of the board's width: 100 px on an iPhone 16 Pro) and below the first row of
+// letters, so a slight dip doesn't drop it; then the board ignores the finger until it
+// reaches that letter (going back up for a letter in the first row), and the swipe
 // carries on from there. Letting go enters the word as it stands; slide every letter off
 // to cancel the swipe. If the finger stopped on a letter and then went straight to the
 // slider, the letters it crossed on the way without pausing don't count.
@@ -4143,7 +4144,16 @@ var undoSlide = (() => {
         markTarget();
     }
     function hide() { ui?.classList.remove('show'); }
-    const exitY = () => g.mid + exitPx();
+    // Tom 2026-12-24: the slider must also hold on until the finger is below the board's first
+    // row of letters. On a 3×3 board the 30% line fell inside that row, so with the last letter
+    // up there the swipe picked up again the moment the slider let go and ran straight on into
+    // the next row: no chance to go anywhere else.
+    function firstRowBottom() {
+        let y = Infinity;
+        for (const row of cellElements) for (const el of row || []) { if (!el) continue; const h = tileHome(el); y = Math.min(y, h.y + h.w / 2); }
+        return y === Infinity ? -Infinity : y;
+    }
+    const exitY = () => Math.max(g.mid + exitPx(), firstRowBottom());
 
     function clearTarget() { target?.classList.remove('undo-target'); target = null; }
     function markTarget() {   // the last letter kept pulses until the finger gets back to it
@@ -8992,10 +9002,15 @@ var gStats = (() => {
         // finished, averaged word by word, so it always sits between the finished runs and
         // ends at their average finish time. Until someone finishes, it's the average number
         // of words found at each moment, everyone counted.
-        // Your runs: for each word count, the typical time your past games reached it. It
-        // stops once fewer than a quarter of them got that far, so one odd run (a giant old
-        // board) can't drag it off on its own.
-        let avgD = null, avgEnd = null;
+        // Your runs (o.avgRuns; Tom, 2026-12-24: "the graph and the number should match"):
+        // the same finished games as the Average number at the top (today's too), and it ends
+        // exactly at that Average, with the gold arrow. Your puzzles have different numbers of
+        // words, so each game is followed through its own puzzle (a tenth of its words, a
+        // quarter, half...) and the times averaged; the line climbs to the average number of
+        // words in those puzzles. (It used to be the middle time for each word count, cut off
+        // where fewer than a quarter of your games got that far, so it ended partway up and
+        // short of the Average.)
+        let avgD = null, avgEnd = null, avgTop = null;
         if (o.avgFin) {
             const F = pl.filter(p => p.fin && p.ts.length);
             if (F.length) {
@@ -9014,15 +9029,21 @@ var gStats = (() => {
                 for (const t of all) { d += `L${X(t)},${Y(w)}`; w += 1 / pl.length; d += `L${X(t)},${Y(w)}`; }
                 avgD = d;
             }
-        } else {
-            const avg = [], need = Math.max(1, Math.ceil(pl.length * 0.25)); let prev = 0;
-            for (let k = 1; k <= N; k++) {
-                const v = pl.filter(p => p.ts.length >= k).map(p => p.ts[k - 1]).sort((a, b) => a - b);
-                if (v.length < need) break;
-                prev = Math.max(prev, v[Math.floor(v.length / 2)]);
-                avg.push(prev);
+        } else if (o.avgRuns && o.avgEnd != null) {
+            const F = o.avgRuns.filter(p => p.ts.length);
+            if (F.length) {
+                const K = Math.max(1, Math.round(F.reduce((a, p) => a + p.ts.length, 0) / F.length));
+                // 1, unless some finished games have no find times (they still count in the Average):
+                // then the line is stretched a little so it still ends on the Average
+                const fit = o.avgEnd / (F.reduce((a, p) => a + p.last, 0) / F.length || o.avgEnd);
+                const avg = []; let prev = 0;
+                for (let k = 1; k <= K; k++) {
+                    prev = Math.max(prev, fit * F.reduce((a, p) => a + Math.min(p.ts[Math.ceil(k / K * p.ts.length) - 1], p.last), 0) / F.length);
+                    avg.push(prev);
+                }
+                avgEnd = o.avgEnd; avgTop = K;
+                avgD = step(avg, avgEnd);
             }
-            if (avg.length) avgD = step(avg);
         }
         // Finish marks: your finish time (green) and the average finish (gold) each sit on
         // the time axis, on a small arrow like the share graph's hint arrows, with the time
@@ -9038,7 +9059,7 @@ var gStats = (() => {
             a.p += sh; b.p += sh;
         };
         const marks = [];
-        if (avgEnd != null) marks.push({ t: avgEnd, top: Y(N) + 2, c: P.avg, ink: P.avg });
+        if (avgEnd != null) marks.push({ t: avgEnd, top: Y(avgTop ?? N) + 2, c: P.avg, ink: P.avg });
         if (you?.fin && you.ts.length) marks.push({ t: you.T, top: Y(you.ts.length) + 6, c: P.dot, ink: P.youText });
         marks.sort((a, b) => a.t - b.t);
         marks.forEach(m => { m.p = X(m.t); });
@@ -9688,12 +9709,16 @@ var gStats = (() => {
         const finished = entries.filter(([, e]) => e.f != null);
         // The numbers at the top follow the hints slider (Tom, 2026-12-22); no Best time
         // (it's in Fastest game, with the hints breakdown when you hold it).
+        // The Average (seconds) and the gold average line in Your runs come from the same
+        // finished games, so the line ends on the number (Tom, 2026-12-24)
+        const finFor = k => entries.filter(([, e]) => (e.h || 0) <= k && e.f != null);
+        const avgSecFor = k => { const fs = finFor(k); return fs.length ? Math.round(fs.reduce((a, [, e]) => a + e.f, 0) / fs.length) : null; };
         const kpiFor = k => {
-            const es = entries.filter(([, e]) => (e.h || 0) <= k), fs = es.filter(([, e]) => e.f != null);
+            const es = entries.filter(([, e]) => (e.h || 0) <= k), fs = finFor(k), av = avgSecFor(k);
             return [
                 [es.length, 'Played'],
                 [es.length ? Math.round(fs.length / es.length * 100) + '%' : '–', 'Finished'],
-                [fs.length ? formatShareTime(Math.round(fs.reduce((a, [, e]) => a + e.f, 0) / fs.length)) : '–', 'Average'],
+                [av != null ? formatShareTime(av) : '–', 'Average'],
             ];
         };
         // Streaks: puzzles played on their own day, in a row.
@@ -9768,8 +9793,11 @@ var gStats = (() => {
                 + (past.some(p => p.h <= k) ? '' : ' (none yet)'),
             k => {
                 body.querySelector('.stats-kpi').innerHTML = kpiFor(k).map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+                const av = avgSecFor(k);
+                const avgRuns = finFor(k).filter(([, e]) => e.r?.length).map(([, e]) => ({
+                    ts: e.r.filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b), last: e.f / 60 }));
                 race(body.querySelector('.y-race'), past.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'Today',
-                    who: n => `${n} of your games` });
+                    avgRuns, avgEnd: av != null ? av / 60 : null, who: n => `${n} of your games` });
             });
         const pastFin = entries.filter(([d, e]) => d !== date && e.f != null).map(([, e]) => ({ h: e.h || 0, fin: true, last: e.f / 60 }));
         const ys = body.querySelector('.y-slabs');
