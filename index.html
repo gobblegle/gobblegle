@@ -5370,6 +5370,14 @@ function renderHintScreen(popup) {
         const revealUsed = hintsUsed.has('reveal');
         const canReveal = revealableLengths().some(len =>
             [...validWords].some(w => w.length === len && !foundWords.has(w)));
+        // Nothing left to use: just that (Tom 2026-12-24: "All hints used should be all
+        // hints used. Not showing the one left").
+        if (['alpha', 'first', 'last'].every(k => hintsUsed.has(k)) && (revealUsed || !canReveal)) {
+            const all=document.createElement('div'); all.className='hint-note';
+            all.textContent='All hints used';
+            popup.appendChild(all);
+            return;
+        }
         const reveal=document.createElement('button'); reveal.className='hint-option';
         reveal.textContent = revealUsed ? 'Reveal Word (used)' : 'Reveal Word';
         reveal.disabled = revealUsed || !canReveal;
@@ -5406,9 +5414,14 @@ function renderHintScreen(popup) {
 // Apply a persisting list hint ('alpha' | 'first' | 'last') to the main #/#
 // by-length view: mark it used (which also adds a '*' to the share count), then
 // close the hint page and open the Found list on # so the placeholders show
-// straight away (Tom 2026-12-23).
+// straight away (Tom 2026-12-23). Since 2026-12-24 (Tom: "shows what's there, then
+// animates to what the hint reveals") the list opens as it was before the hint and
+// hintListFx turns it into the new one.
+var listHintFrom;   // set only while the list is drawn as it was before a hint
 function applyListHint(kind) {
-    if (!hintsUsed.has(kind)) {
+    const from = hintsUsed.has('last') ? 'last' : hintsUsed.has('first') ? 'first' : hintsUsed.has('alpha') ? 'alpha' : null;
+    const fresh = !hintsUsed.has(kind);
+    if (fresh) {
         hintsUsed.add(kind);
         if (!roomMode) { hintEvents.push({ type: kind, t: timerSeconds }); saveProgress(); window.gStats?.hint(kind); }
     }
@@ -5416,8 +5429,111 @@ function applyListHint(kind) {
     popupView = 'len'; popupScrollTop = 0;
     const popup = document.getElementById('word-popup');
     if (popup.style.display === 'none') { lockPageScroll(); popup.style.display = 'flex'; }
+    if (fresh) listHintFrom = from;
     renderPopup();
+    listHintFrom = undefined;
+    if (!fresh) return;
+    const body = popup.querySelector('.popup-body');
+    hintListFx.play(body, kind, [...validWords], foundWords).then(() => {
+        // then the list exactly as the game draws it (it looks the same)
+        if (body?.isConnected && popup.style.display !== 'none' && popupView === 'len') renderPopup();
+    });
 }
+
+// ── A list hint arriving in the Found list: "Flip" (Tom 2026-12-24) ─────────
+// Picked on the "Hint animations" mockup. The # list shows as it was; a moment later:
+//  Order Alphabetical: "N remaining" fades, the hidden words flip in as **** after the
+//    found ones, then everything glides into A–Z order (found words glow orange meanwhile).
+//  Show First / Last Letter: that letter of every hidden word flips over from * to the
+//    letter, orange, fading to the placeholder grey.
+// The game and the tutorial's practice list both use it. Reduced motion: nothing moves.
+var hintListFx = (() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const settle = list => Promise.all(list.filter(Boolean).map(a => a.finished)).catch(() => {});
+    const color = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+    const hiddenOf = (words, found, n) => words.filter(w => w.length === n && !found.has(w)).sort();
+    function hiddenChip(w) {   // as the lists draw an unfound word after Order Alphabetical
+        const c = document.createElement('span'); c.className = 'popup-chip';
+        c.style.color = 'var(--word-already)'; c.style.letterSpacing = '0.12em';
+        c.textContent = '*'.repeat(w.length);
+        return c;
+    }
+    // body: the list's .popup-body, drawn as it was before the hint (sections carry data-len)
+    async function play(body, kind, words, found) {
+        if (!body || reduce.matches) return;
+        await wait(650);   // a moment to see the list as it was
+        if (!body.isConnected) return;
+        const secs = [...body.querySelectorAll('.popup-section[data-len]')];
+        const P = color('--primary'), A = color('--word-already'), X = color('--text');
+        if (kind === 'alpha') return alpha(body, secs, words, found, P, A, X);
+        return letter(body, secs, kind, words, found, P, A);
+    }
+    async function alpha(body, secs, words, found, P, A, X) {
+        const rems = secs.map(s => s.querySelector('.popup-remaining')).filter(Boolean);
+        await settle(rems.map(r => r.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' })));
+        if (!body.isConnected) return;
+        rems.forEach(r => r.remove());
+        const key = new Map(), fresh = [];   // the hidden words' chips → their words (for the A–Z order)
+        secs.forEach(sec => {
+            const hid = hiddenOf(words, found, +sec.dataset.len);
+            if (!hid.length) return;
+            let wl = sec.querySelector('.popup-words');
+            if (!wl) { wl = document.createElement('div'); wl.className = 'popup-words'; sec.appendChild(wl); }
+            hid.forEach(w => { const c = hiddenChip(w); key.set(c, w); wl.appendChild(c); fresh.push(c); });
+        });
+        const gap = Math.min(22, 700 / Math.max(1, fresh.length));
+        await settle(fresh.map((c, i) => c.animate([
+            { transform: 'perspective(240px) rotateY(90deg)', opacity: 0, color: P },
+            { transform: 'none', opacity: 1, color: P, offset: 0.5 }, { color: A }],
+            { duration: 620, delay: i * gap, easing: 'ease-out', fill: 'backwards' })));
+        await wait(250);
+        if (!body.isConnected) return;
+        // Glide: where each chip is now, where it goes in A–Z order, then slide it there
+        const chips = secs.flatMap(s => [...s.querySelectorAll('.popup-chip')]);
+        const was = new Map(chips.map(c => [c, c.getBoundingClientRect()]));
+        const k = c => key.get(c) || c.textContent;
+        secs.forEach(s => {
+            const wl = s.querySelector('.popup-words');
+            if (wl) [...wl.children].sort((x, y) => k(x) < k(y) ? -1 : k(x) > k(y) ? 1 : 0).forEach(c => wl.appendChild(c));
+        });
+        await settle(chips.map(c => {
+            const a = was.get(c), b = c.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+            const moved = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5, lit = !key.has(c);
+            if (!moved && !lit) return null;
+            const go = `translate(${dx}px,${dy}px)`;
+            const kf = moved && lit ? [{ transform: go, color: P }, { transform: 'none', color: P, offset: 0.75 }, { transform: 'none', color: X }]
+                : moved ? [{ transform: go }, { transform: 'none', offset: 0.75 }, { transform: 'none' }]
+                : [{ color: P }, { color: P, offset: 0.75 }, { color: X }];
+            return c.animate(kf, { duration: 1100, easing: 'cubic-bezier(.65,0,.35,1)' });
+        }));
+    }
+    async function letter(body, secs, kind, words, found, P, A) {
+        // the hidden chips of each length are the hidden words in A–Z order
+        const jobs = [];
+        secs.forEach(sec => {
+            const hid = hiddenOf(words, found, +sec.dataset.len);
+            [...sec.querySelectorAll('.popup-chip')].filter(c => c.textContent.includes('*'))
+                .forEach((c, i) => { const w = hid[i]; if (w && w.length === c.textContent.length) jobs.push([c, w]); });
+        });
+        const gap = Math.min(30, 900 / Math.max(1, jobs.length));
+        await settle(jobs.map(([c, w], i) => {
+            const at = kind === 'first' ? 0 : w.length - 1, text = c.textContent;
+            c.textContent = '';
+            const chars = [...text].map(t => { const s = document.createElement('span'); s.style.display = 'inline-block'; s.textContent = t; c.appendChild(s); return s; });
+            const ch = chars[at];
+            const out = ch.animate([{ transform: 'perspective(200px) rotateX(0deg)' }, { transform: 'perspective(200px) rotateX(90deg)' }],
+                { duration: 150, delay: i * gap, easing: 'ease-in', fill: 'forwards' });
+            return { finished: out.finished.then(() => {
+                if (!body.isConnected) return;
+                ch.textContent = w[at]; out.cancel();
+                return ch.animate([{ transform: 'perspective(200px) rotateX(-90deg)', color: P }, { transform: 'none', color: P, offset: 0.3 }, { color: A }],
+                    { duration: 950, easing: 'ease-out' }).finished;
+            }) };
+        }));
+    }
+    return { play };
+})();
 
 // "Reveal Word" — one button per eligible word-length; clicking reveals a random
 // unfound word of that length (shown green in the preview, as if just found).
@@ -5509,6 +5625,7 @@ function renderPopupByLength(popup) {
     // Persisting list hints (solo only). Highest unlocked level wins since each
     // reveals strictly more: 'last' (first+last letters) > 'first' > 'alpha' (****).
     const listHint = roomMode ? null
+        : listHintFrom !== undefined ? listHintFrom   // the list as it was before a hint (applyListHint)
         : (hintsUsed.has('last') ? 'last'
           : (hintsUsed.has('first') ? 'first'
           : (hintsUsed.has('alpha') ? 'alpha' : null)));
@@ -5521,6 +5638,7 @@ function renderPopupByLength(popup) {
         keys.forEach(len => {
             const {total,found:fc} = groups[len];
             const sec=document.createElement('div'); sec.className='popup-section';
+            sec.dataset.len = len;   // hintListFx finds each length's words by it
             const row=document.createElement('div'); row.className='popup-row';
             row.innerHTML=`<span class="popup-label">${len}-letter words</span><span class="popup-count">${fc} / ${total}</span>`;
             sec.appendChild(row);
@@ -7971,19 +8089,29 @@ function showPanel(panel) {
     if (fl.found.size >= words.length) { body.appendChild(mk('div', 'hint-note', 'You found every word. No hints needed!')); return; }
     const used = fl.hints.has('reveal');
     const canReveal = flRevealLengths().some(n => words.some(w => w.length === n && !fl.found.has(w)));
+    // Each list hint unlocks the next: Alphabetical → First Letter → Last Letter.
+    const next = ['alpha', 'first', 'last'].find(k => !fl.hints.has(k));
+    // As in the game: nothing left to use → just "All hints used" (Tom 2026-12-24)
+    if (!next && (used || !canReveal)) { body.appendChild(mk('div', 'hint-note', 'All hints used')); return; }
     const rv = mkBtn('hint-option', used ? 'Reveal Word (used)' : 'Reveal Word', () => go('reveal'));
     rv.disabled = used || !canReveal;
     body.appendChild(rv);
-    // Each list hint unlocks the next: Alphabetical → First Letter → Last Letter.
-    const next = ['alpha', 'first', 'last'].find(k => !fl.hints.has(k));
     if (next) {
       const label = { alpha: 'Order Alphabetical', first: 'Show First Letter', last: 'Show Last Letter' }[next];
       body.appendChild(mkBtn('hint-option', label, () => {
-        // As in the game: the hint page closes and the Found list opens on #, showing it.
+        // As in the game: the hint page closes and the Found list opens on #, as it was,
+        // then changes into what the hint gives (hintListFx).
+        const from = fl.hints.has('first') ? 'first' : fl.hints.has('alpha') ? 'alpha' : null;
         fl.hints.add(next);
         fbClose(false);
         fl.fromHint = true;
+        fl.animFrom = from;
         flToggle();
+        fl.animFrom = undefined;
+        const list = fl.open ? $('tut-found-popup').querySelector('.popup-body') : null;
+        window.hintListFx?.play(list, next, flWords(), fl.found).then(() => {
+          if (fl.open && fl.view === 'len' && list?.isConnected) flRender();
+        });
       }));
     } else {
       const note = mk('div', 'hint-note', 'All list hints applied to your word list.');
@@ -8027,7 +8155,8 @@ function showPanel(panel) {
 
   // # view: words grouped by length with counts; after a list hint, the unfound ones as **** / F*** / F**T.
   function flByLength(body, words) {
-    const hint = fl.hints.has('last') ? 'last' : fl.hints.has('first') ? 'first' : fl.hints.has('alpha') ? 'alpha' : null;
+    const hint = fl.animFrom !== undefined ? fl.animFrom   // the list as it was before a hint
+      : fl.hints.has('last') ? 'last' : fl.hints.has('first') ? 'first' : fl.hints.has('alpha') ? 'alpha' : null;
     const hide = w => hint === 'first' ? w[0] + '*'.repeat(w.length - 1)
                     : hint === 'last' ? w[0] + '*'.repeat(w.length - 2) + w[w.length - 1]
                     : '*'.repeat(w.length);
@@ -8035,6 +8164,7 @@ function showPanel(panel) {
       const all = words.filter(w => w.length === n).sort();
       const got = all.filter(w => fl.found.has(w));
       const sec = mk('div', 'popup-section');
+      sec.dataset.len = n;   // hintListFx finds each length's words by it
       const row = mk('div', 'popup-row');
       row.innerHTML = `<span class="popup-label">${n}-letter words</span><span class="popup-count">${got.length} / ${all.length}</span>`;
       sec.appendChild(row);
