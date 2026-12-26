@@ -33,6 +33,8 @@
             --word-already: #94a3b8;
             --exhausted-text: #c0c0c0;
             --exhausted-border: #ede5dc;
+            /* typing on a keyboard (keyTyping): more than one way = blue; a way through a grey tile = pale; grey tiles light grey */
+            --kb-blue-f: #dcecfb; --kb-blue-b: #6fb8f0; --kb-pale-f: #f4f4f4; --kb-pale-b: #c9c9c9; --kb-grey-f: #ececec; --kb-grey-b: #b5b5b5;
         }
         body.dark {
             --primary: #e07a4b;
@@ -50,6 +52,7 @@
             --word-already: #7c6f64;
             --exhausted-text: #6b5d50;
             --exhausted-border: #3a2f27;
+            --kb-blue-f: #1d3350; --kb-blue-b: #5aa6f0; --kb-pale-f: #3b3836; --kb-pale-b: #7a736e; --kb-grey-f: #3a3532; --kb-grey-b: #6b625c;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
         body {
@@ -3051,6 +3054,7 @@ window.addEventListener('resize', () => { clearTimeout(_resizeTimer); _resizeTim
 function rotateBoard() {
     const wrapper = document.getElementById('board-wrapper');
     if (wrapper?.dataset.rotating === 'true') return;
+    window.keyTyping?.drop(true, 'game');   // a word being typed goes
     if (!roomMode) window.gStats?.rotate();   // "Hands off" = a finish with no turns
     const grid = document.getElementById('grid');
     const cellSz = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--cell-size')) || 54;
@@ -3194,6 +3198,7 @@ function startSelection(r, c) {
     // press there is a dismissal — the global handlers close the dialog on it —
     // so it must not also start tracing a word underneath.
     if (document.getElementById('word-popup').style.display !== 'none') return;
+    window.keyTyping?.drop();   // a word being typed goes
     traceFx?.flush();   // the last word's result first (it waits for its flying letters), then this swipe clears it
     isSelecting = true;
     currentPath = [{r,c}];
@@ -3673,7 +3678,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
     const A_MAX = 0.08, REACH = 0.9;             // level 1: growth at the middle, reach in tiles
     const CAP = Math.exp(-1 / (REACH * REACH));  // the share a tile right next to the middle gets (its growth = the cap)
     // The board being swiped: the game's (Daily, Mini, Versus) unless start() is handed another one.
-    const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting };
+    const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting || !!window.keyTyping?.on('game') };
     let board = GAME;
     // How quickly things ease to where they're going (higher = quicker): the swell gliding to the
     // next letter (~0.3 s), growing when a swipe starts (~0.25 s) and settling after it (~0.35 s).
@@ -3683,6 +3688,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
     // so with every tile always "scaled" a letter is drawn the same at rest and while growing (no hop).
     const REST = 1.0001;
     let A = 0, vA = 0, cx = 0, cy = 0, vx = 0, vy = 0, snap = false, raf = 0, last = 0;
+    let heads = null;   // typing (keyTyping): () => every tile the newest letter could be
     const eachTile = (b, fn) => { for (const row of b.cells() || []) for (const el of row || []) if (el) fn(el); };
     const letterOf = el => el._letter || (el._letter = el.querySelector('.tile-letter'));
     // One step of a smooth spring: eases in and out, never overshoots (critically damped, exact for any step)
@@ -3695,7 +3701,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         if (A < 0 || (!live && A < 0.0002 && Math.abs(vA) < 0.002)) { A = 0; vA = 0; }
         const tiles = [];   // read every position first, then write
         eachTile(board, el => tiles.push({ el, h: tileHome(el) }));
-        let moving = false;
+        let moving = false, more = [];
         if (live) {   // the middle glides to the last letter picked
             const q = path[path.length - 1], el = board.cells()?.[q.r]?.[q.c];
             if (el) {
@@ -3703,12 +3709,15 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
                 if (snap) { cx = h.x; cy = h.y; vx = vy = 0; }
                 else { [cx, vx] = spring(cx, vx, h.x, GLIDE_W, dt); [cy, vy] = spring(cy, vy, h.y, GLIDE_W, dt); }
                 moving = Math.hypot(h.x - cx, h.y - cy) > 0.05 || Math.hypot(vx, vy) > 1;
+                if (heads) more = heads().map(o => board.cells()?.[o.r]?.[o.c]).filter(e => e && e !== el).map(tileHome);   // typing: the other options swell too
             }
             snap = false;
         }
         const reach = REACH * ((tiles[0]?.h.w || 54) + 8);   // a tile plus the 8px gap
         for (const { el, h } of tiles) {
-            const d = Math.hypot(h.x - cx, h.y - cy), g = Math.exp(-(d / reach) * (d / reach));
+            const d = Math.hypot(h.x - cx, h.y - cy);
+            let g = Math.exp(-(d / reach) * (d / reach));
+            for (const m of more) { const e = Math.hypot(h.x - m.x, h.y - m.y) / reach; g = Math.max(g, Math.exp(-e * e)); }
             const s = 1 + A * Math.min(g, CAP), lift = g * A / 0.14;
             const grown = s > REST + 0.00002, ss = s.toFixed(5), lt = letterOf(el);
             el.style.transform = grown ? `scale(${ss})` : '';   // one size: never stretched ('' = the CSS's resting REST)
@@ -3726,6 +3735,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
             eachTile(board, el => { el.style.transform = el.style.boxShadow = el.style.zIndex = ''; const lt = letterOf(el); if (lt) lt.style.transform = ''; });
             board = next; A = 0; vA = 0;
         }
+        heads = null;
         snap = A < 0.005;   // jump straight to the first letter only when nothing is still swollen; otherwise glide there
         kick();
     }
@@ -3845,7 +3855,7 @@ var tileFx = (() => {   // var: safe to check (tileFx?.kick) before this line ha
         try { [...new Set(path.map(({ r, c }) => cells[r]?.[c]).filter(Boolean))].forEach(el => soft(el, grey ? 'bonus' : 'good')); }
         catch (e) { /* an older browser without these animations: nothing else changes */ }
     }
-    return { start, kick, letGo, again };
+    return { start, kick, letGo, again, typing: fn => { heads = fn || null; kick(); } };
 })();
 
 // ── A tile that has just turned grey: it swells to 1.2× while spinning once round its
@@ -4297,8 +4307,15 @@ function endSelection() {
     if (!isSelecting) return;
     undoSlide.lifted();   // put the swipe-undo slider away
     isSelecting = false;
-    const path = currentPath, word = path.map(({r,c}) => boardCells[r][c]).join('');
+    const path = currentPath;
     currentPath = [];
+    scoreWord(path);
+}
+
+// A word entered: a swipe let go, or Enter typed (keyTyping). path = the tiles it counts as;
+// lit = every tile that flashes (typing: every way still lit, not just the one counted).
+function scoreWord(path, lit = path) {
+    const word = path.map(({r,c}) => boardCells[r][c]).join('');
     tileFx?.kick();
     for (let r=0;r<boardRows;r++) for (let c=0;c<boardCols;c++) cellElements[r]?.[c]?.classList.remove('active');
 
@@ -4331,7 +4348,7 @@ function endSelection() {
     }
     // ...and how it shows waits until the letters still flying up have landed in the word
     traceFx.finish(null, path, () => showWordResult(path, word, kind));
-    tileResult(path, word, kind);   // the tiles go straight away, while the letters are still landing
+    tileResult(lit, word, kind);   // the tiles go straight away, while the letters are still landing
 }
 
 // The word above the board, and the tiles, once the swipe is over
@@ -4410,7 +4427,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     const KEEP = 6, FADE_MS = 250, W = 7, HOT = '#ea580c';
     // The board being traced: the game's (Daily, Mini, Versus) unless start() is handed another one
     // (the tutorial's board, and its ghost-finger demo, which has no word above it).
-    const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting,
+    const GAME = { cells: () => cellElements, path: () => currentPath, live: () => isSelecting || !!window.keyTyping?.on('game'),
         letter: q => boardCells[q.r][q.c], word: () => document.getElementById('word-preview'),
         svg: () => document.getElementById('svg-overlay'), box: () => document.getElementById('board-container'),
         fit: () => window.fitWordPreview?.(), held: () => !!window.undoSlide?.sliding?.() };
@@ -4418,6 +4435,110 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     let times = [], lAt = [], lOp = [], lW = [], landed = 0, gen = 0, raf = 0, finger = null;
     const hot = new Set(), tint = new Set();
     let frozen = null, pending = null, pendTimer = 0;   // after the finger lifts: the word as entered, and what runs once the letters are in
+
+    // Typing on a keyboard (keyTyping, Tom's design 2026-12-26): every way the letters typed could
+    // go is drawn at once, each with the whole trace. A part only some of the ways use is BLUE, a
+    // part all of them use is ORANGE; a way through a used-up (grey) tile is pale from then on (85%
+    // of its colour out, plain light grey once it's the only pale one), and grey tiles light up
+    // grey. Orange vs blue is judged among the coloured ways, and among the pale ones on their own.
+    // A part no longer possible fades away, and every change of colour takes 0.25 s.
+    // multi: null while swiping; typing: () => ({ paths: [[{r,c}...]...], grey: q => bool })
+    let multi = null, mLast = 0;
+    const mSegs = new Map(), mTiles = new Map();
+    const COL = { body: [251, 146, 60], hot: [234, 88, 12], bBody: [111, 184, 240], bHot: [47, 132, 216] };
+    const paleAmt = (d, blue) => d * (0.85 + 0.15 * (1 - blue));
+    const mixc = (a, b, t, d = 0) => {   // a → b by t, then d of the way to a slightly lighter grey
+        const c = a.map((v, i) => v + (b[i] - v) * t), l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2], lg = l + (255 - l) * 0.25 * d;
+        return `rgb(${c.map(v => Math.round(v + (lg - v) * d)).join(',')})`;
+    };
+    const approach = (x, to, step) => x < to ? Math.min(to, x + step) : Math.max(to, x - step);
+    const layer = (top, amt, under) => amt <= 0.001 ? under : amt >= 0.999 ? top : `color-mix(in srgb, ${top} ${(amt * 100).toFixed(1)}%, ${under})`;
+    function typing(fn) { multi = fn || null; mSegs.clear(); mTiles.clear(); mLast = 0; }
+    function drawMulti(view) {
+        const svg = board.svg();
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+        const P = view.paths, grey = view.grey, n = P[0].length;
+        const now = performance.now(), dt = Math.min(250, now - (mLast || now)); mLast = now;   // fades go by the clock, even on a slow screen
+        const greyed = p => p.some(grey);
+        const C = P.filter(p => !greyed(p)), G = P.filter(greyed);
+        // where every part of the trail should be now
+        const T = new Map();
+        for (const p of P) {
+            const gp = greyed(p);
+            let k = 0;
+            const seen = new Set();
+            for (let j = n - 1; j >= 0; j--) { seen.add(key(p[j])); if (seen.size > KEEP) { k = j + 1; break; } }
+            const kept = n - 1 - k;
+            for (let i = Math.max(1, k + 1); i < n; i++) {
+                const head = i === n - 1, rank = kept > 1 ? (i - 1 - k) / (kept - 1) : 1;
+                const op = head ? 1 : 0.22 + 0.53 * rank, w = head ? W * 1.15 : W * (0.4 + 0.45 * rank);
+                const id = i + ':' + key(p[i - 1]) + '>' + key(p[i]), cur = T.get(id);
+                if (cur) { cur.cnt++; cur.gc += gp; } else T.set(id, { a: p[i - 1], b: p[i], op, w, head, cnt: 1, gc: +gp });
+            }
+        }
+        const lasts = new Map();   // the newest letter's tile(s): a soft glow
+        for (const p of P) { const q = p[n - 1], e = lasts.get(key(q)) || { q, cnt: 0, gc: 0 }; e.cnt++; e.gc += greyed(p); lasts.set(key(q), e); }
+        for (const [t, e] of lasts) T.set('g' + t, { a: e.q, b: e.q, op: 0.28, glow: true, cnt: e.cnt, gc: e.gc });
+        for (const v of T.values()) {
+            v.pale = v.gc === v.cnt ? 1 : 0;                              // pale only where every way using it is pale
+            v.blue = (v.pale ? v.gc < G.length : v.cnt - v.gc < C.length) ? 1 : 0;   // blue unless every way of its kind uses it
+        }
+        for (const [id, v] of T) {
+            let r = mSegs.get(id);
+            if (!r) { r = { blue: v.blue, d: v.pale }; mSegs.set(id, r); }
+            Object.assign(r, { a: v.a, b: v.b, op: v.op, w: v.w, head: v.head, glow: v.glow, tb: v.blue, td: v.pale, dropAt: 0, lastOp: v.op });
+        }
+        const light = new Map(), lightUp = (q, v) => light.set(key(q), Math.max(light.get(key(q)) || 0, v));
+        for (const [id, r] of mSegs) {
+            if (!T.has(id)) {   // no longer possible: fades away
+                if (!r.dropAt) r.dropAt = now;
+                r.op = r.lastOp * (1 - (now - r.dropAt) / FADE_MS);
+                if (r.op <= 0.01) { mSegs.delete(id); continue; }
+            }
+            r.blue = approach(r.blue, r.tb, dt / FADE_MS);
+            r.d = approach(r.d, r.td, dt / FADE_MS);
+            if (r.glow) lightUp(r.a, r.op / 0.28);
+            else { const tv = Math.min(1, r.op / 0.75); lightUp(r.a, tv); lightUp(r.b, tv); }
+        }
+        // the tiles: lit as brightly as their part of the trail, blue / orange / pale like it
+        const sureOf = ps => { const s = new Set(); if (ps.length) for (let i = 0; i < n; i++) { const t = key(ps[0][i]); if (ps.every(p => key(p[i]) === t)) s.add(t); } return s; };
+        const sureC = sureOf(C), sureG = sureOf(G), inC = new Set(C.flat().map(key)), inAny = new Set(P.flat().map(key)), uses = new Map();
+        for (const p of P) { const c = new Map(); p.forEach(q => c.set(key(q), (c.get(key(q)) || 0) + 1)); for (const [t, m] of c) uses.set(t, Math.max(uses.get(t) || 0, m)); }
+        (board.cells() || []).forEach((row, r) => (row || []).forEach((el, c) => {
+            if (!el) return;
+            const q = { r, c }, t = key(q), g = grey(q) ? 1 : 0;
+            let s = mTiles.get(t);
+            if (!s) mTiles.set(t, s = { v: 0, b: 0, d: 0, tb: 0, td: 0 });
+            if (inAny.has(t)) { s.td = inC.has(t) ? 0 : 1; s.tb = (s.td ? sureG : sureC).has(t) ? 0 : 1; }   // a tile no longer possible keeps its colour while it fades
+            if (s.v < 0.02) { s.b = s.tb; s.d = s.td; }   // a tile lighting up starts in its own colour
+            else { s.b = approach(s.b, s.tb, dt / FADE_MS); s.d = approach(s.d, s.td, dt / FADE_MS); }
+            s.v = Math.max(light.get(t) || 0, s.v - dt / FADE_MS);
+            if (s.v > 0.01) {
+                const pd = paleAmt(s.d, s.b);
+                const fill = layer('var(--kb-grey-f)', g, layer('var(--kb-pale-f)', pd, layer('var(--kb-blue-f)', s.b, 'var(--cell-active)')));
+                const line = layer('var(--kb-grey-b)', g, layer('var(--kb-pale-b)', pd, layer('var(--kb-blue-b)', s.b, 'var(--cell-border-active)')));
+                el.style.background = layer(fill, s.v, 'var(--tile-bg)');
+                el.style.borderColor = layer(line, s.v, g ? 'var(--exhausted-border)' : 'var(--border)');
+            } else el.style.background = el.style.borderColor = '';
+            rings(el, inAny.has(t) ? (uses.get(t) || 1) - 1 : 0, s.v, (s.b > 0.5 ? 'b' : 'o') + (s.d > 0.5 ? 'p' : ''));
+        }));
+        // the trail: glows first, then the lines over them
+        const box = board.box().getBoundingClientRect();
+        const at = q => { const el = cellOf(board, q); if (!el) return null; const h = tileHome(el); return { x: h.x - box.left, y: h.y - box.top, w: h.w }; };
+        const add = (tag, o) => { const e = document.createElementNS(NS, tag); for (const k in o) e.setAttribute(k, o[k]); svg.appendChild(e); };
+        for (const r of mSegs.values()) {
+            if (!r.glow) continue;
+            const a = at(r.a);
+            if (a) add('circle', { cx: a.x, cy: a.y, r: a.w * 0.62, fill: mixc(COL.body, COL.bBody, r.blue, paleAmt(r.d, r.blue)), opacity: r.op.toFixed(3) });
+        }
+        for (const r of mSegs.values()) {
+            if (r.glow) continue;
+            const a = at(r.a), b = at(r.b);
+            if (!a || !b) continue;
+            add('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'stroke-linecap': 'round', 'stroke-width': r.w, opacity: r.op.toFixed(3),
+                stroke: mixc(r.head ? COL.hot : COL.body, r.head ? COL.bHot : COL.bBody, r.blue, paleAmt(r.d, r.blue)) });
+        }
+    }
     const path = () => frozen || board.path() || [];
     const cellOf = (b, q) => b.cells()?.[q.r]?.[q.c];
     const key = q => q.r * 64 + q.c;
@@ -4462,24 +4583,34 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         const p = board.word?.();
         if (!p) return;
         const ps = path(), q = ps[i], el = cellOf(board, q);
-        const re = ps.slice(0, i).some(o => o.r === q.r && o.c === q.c);
+        const same = (a, b) => a.r === b.r && a.c === b.c;
+        // Typing: the letter flies from every tile it could be (only one copy lands); it counts as
+        // re-used when every way re-uses its tile
+        const view = multi?.(), P = view?.paths.length ? view.paths : null;
+        const re = P ? P.every(pp => pp[i] && pp.slice(0, i).some(o => same(o, pp[i]))) : ps.slice(0, i).some(o => same(o, q));
         if (reduce.matches || !el || !p.children[i] || cursorShown(p)) { flights.forEach(f => f.els.forEach(e => e?.remove())); flights = []; land(i, re); return; }
-        const src = el.getBoundingClientRect(), fs = parseFloat(getComputedStyle(el).fontSize), ink = getComputedStyle(el).color;
-        const make = op => {
-            const f = document.createElement('div');
-            f.className = 'tw-fly'; f.textContent = board.letter(q);
-            Object.assign(f.style, { transform: `translate(${src.left}px,${src.top}px)`, width: src.width + 'px', height: src.height + 'px',
-                fontSize: fs + 'px', opacity: op, color: re ? 'var(--tw-re)' : ink });
-            document.body.appendChild(f);
-            return f;
-        };
-        const ghosts = [3, 2, 1, 1][flights.length] ?? 0;   // 3 when it's the only one in the air; none once 4 are flying
-        const els = [];
-        for (let k = ghosts; k >= 1; k--) els[k] = make(0.42 - k * 0.1);
-        els[0] = make(1);
+        const srcs = [q];
+        if (P) for (const pp of P) if (pp[i] && !srcs.some(o => same(o, pp[i]))) srcs.push(pp[i]);
+        const ghosts = [3, 2, 1, 1][new Set(flights.map(f => f.i)).size] ?? 0;   // 3 when it's the only one in the air; none once 4 are flying
         const now = performance.now(), T = Math.max(now + (re ? 425 : 340), lastLand + GAP);
         lastLand = T;
-        flights.push({ i, re, sx: src.left, sy: src.top, w: src.width, h: src.height, fs, t0: now, T, els, g: gen, done: false });
+        srcs.forEach((sq, si) => {
+            const se = cellOf(board, sq);
+            if (!se) return;
+            const src = se.getBoundingClientRect(), fs = parseFloat(getComputedStyle(se).fontSize), ink = getComputedStyle(se).color;
+            const make = op => {
+                const f = document.createElement('div');
+                f.className = 'tw-fly'; f.textContent = board.letter(sq);
+                Object.assign(f.style, { transform: `translate(${src.left}px,${src.top}px)`, width: src.width + 'px', height: src.height + 'px',
+                    fontSize: fs + 'px', opacity: op, color: re ? 'var(--tw-re)' : ink });
+                document.body.appendChild(f);
+                return f;
+            };
+            const els = [];
+            for (let k = ghosts; k >= 1; k--) els[k] = make(0.42 - k * 0.1);
+            els[0] = make(1);
+            flights.push({ i, re, decoy: si > 0, sx: src.left, sy: src.top, w: src.width, h: src.height, fs, t0: now, T, els, g: gen, done: false });
+        });
         if (!fRaf) fRaf = requestAnimationFrame(steer);
     }
     const ease = t => 1 - Math.pow(1 - t, 2.6);
@@ -4498,7 +4629,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
                 const t = Math.max(0, Math.min(1, (now - f.t0 - k * 38) / (f.T - f.t0)));
                 if (t >= 1) {
                     e.remove(); f.els[k] = null;
-                    if (k === 0) land(f.i, f.re);
+                    if (k === 0 && !f.decoy) land(f.i, f.re);
                     return;
                 }
                 const u = ease(t), a = 1 - u;
@@ -4516,6 +4647,8 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
 
     // The comet and the lit tiles, redrawn every frame while swiping
     function draw() {
+        const view = multi?.();
+        if (view?.paths.length) { drawMulti(view); return; }   // typing: every way at once
         const svg = board.svg();
         while (svg.firstChild) svg.removeChild(svg.firstChild);
         const ps = path(), n = ps.length;
@@ -4572,15 +4705,16 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     // Each ring is darker than the one outside it (closer to the tile's own colour), and they
     // squeeze closer together rather than ever reaching the letter. They fade with the tile's trail,
     // down to a quarter (Tom 2026-12-21), and are back at full strength when the tile is used again.
-    function rings(el, n, v) {
+    function rings(el, n, v, hue = 'o') {   // hue (typing): o orange or b blue, then p if pale
         let ring = el.querySelector(':scope > .tw-ring');
         if (n <= 0) { ring?.remove(); return; }
         const op = Math.max(0.25, Math.min(1, v || 0)).toFixed(2);
         if (ring && ring.dataset.op !== op) { ring.dataset.op = op; ring.style.opacity = op; }
-        if (ring && +ring.dataset.n === n) return;
+        if (ring && +ring.dataset.n === n && (ring.dataset.h || 'o') === hue) return;
         const fresh = !ring || +ring.dataset.n < n;
         if (!ring) { ring = document.createElement('span'); ring.className = 'tw-ring'; ring.dataset.op = op; ring.style.opacity = op; el.prepend(ring); }
-        ring.dataset.n = n;
+        ring.dataset.n = n; ring.dataset.h = hue;
+        const base = hue === 'o' ? HOT : mixc(hue[0] === 'b' ? COL.bHot : COL.hot, COL.hot, 0, hue[1] ? paleAmt(1, hue[0] === 'b' ? 1 : 0) : 0);
         const room = Math.max(6, (el.clientWidth - 0.8 * parseFloat(getComputedStyle(el).fontSize)) / 2 - 2);   // from the edge to the letter
         const step = Math.min(4.5, room / n), w = Math.max(1.2, step * 0.55);
         ring.innerHTML = '';
@@ -4588,7 +4722,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
             const pc = Math.round(100 * Math.pow(0.62, j)), o = 1 + j * step;   // 100%, 62%, 38%, 24%… of the orange
             const e = document.createElement('i');
             Object.assign(e.style, { inset: o.toFixed(1) + 'px', borderWidth: w.toFixed(1) + 'px', borderRadius: Math.max(3, 10 - o).toFixed(1) + 'px',
-                borderColor: `color-mix(in srgb, ${HOT} ${pc}%, var(--tile-bg))` });
+                borderColor: `color-mix(in srgb, ${base} ${pc}%, var(--tile-bg))` });
             ring.appendChild(e);
         }
         const e = ring.lastChild;   // the newest ring is the one that pops in
@@ -4650,6 +4784,7 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
         const next = on || GAME;
         if (next !== board) tidy(board);
         board = next; finger = null;
+        typing(null);
         reset();
     }
     // The swipe ended: letters still in the air just appear, the word goes back to plain text,
@@ -4691,8 +4826,141 @@ var traceFx = (() => {   // var: safe to check (traceFx?.stop) before this line 
     }
     // A new swipe starting: the last word's result shows first, if it was still waiting
     const flush = () => { if (pending) done(); };
-    return { start, sync, stop, finish, flush, finger: (x, y) => { finger = { x, y }; } };
+    return { start, sync, stop, finish, flush, typing, finger: (x, y) => { finger = { x, y }; } };
 })();
+
+// ── Typing on a keyboard ───────────────────────────────────────────────────
+// Tom's design, 2026-12-26 (worked out on the keyboard demo page): on a computer a word can be
+// typed as well as swiped. Every tile a typed letter could be lights up and gets the whole trace
+// (comet, lit tiles, flying letters, rings, swell): BLUE while there's more than one way, ORANGE
+// once there's only one; ways ruled out fade away in 0.25 s. A way through a used-up (grey) tile
+// is pale from there on, and grey tiles light up grey (traceFx draws all that). Where two ways
+// reach the same tile at the same letter, only one is kept (Tom's "Show one"): fewest grey tiles,
+// then the one already showing, then fewest repeated tiles, then the first. Nothing happens until
+// Enter, which counts the word (every tile still lit flashes). Backspace or Delete takes a letter
+// off, Esc clears the word, and a letter no tile can be does nothing. Keys are left alone while a
+// pop-up is open, while a box is being typed in, or with Ctrl, Cmd or Alt held. Starting a swipe
+// drops a typed word.
+// Each board hands over an adapter: { id, rows(), cols(), letter(r, c), cell(r, c), grey(r, c),
+// ready(), begin(), path(p), submit(main, lit, word), clear() }.
+var keyTyping = (() => {
+    const boards = [], rcs = new Map();
+    let ad = null, typed = '', shown = [], shownRC = [];
+    const rcOf = t => { let q = rcs.get(t); if (!q) rcs.set(t, q = { r: Math.floor(t / 64), c: t % 64 }); return q; };
+    const isGrey = t => !!ad.grey(Math.floor(t / 64), t % 64);
+    const MAX = () => typeof MAX_PATH === 'number' ? MAX_PATH : 23;
+    // Every way the word typed so far can be traced (at most cap of them): neighbouring tiles, never
+    // the same tile twice in a row, going back over a tile allowed (as in a swipe)
+    function allPaths(w, cap = 300) {
+        const R = ad.rows() || 0, C = ad.cols() || 0, out = [], p = [];
+        const fits = (r, c, ch) => !!ad.cell(r, c) && String(ad.letter(r, c) || '').toUpperCase() === ch;
+        const go = () => {
+            const i = p.length;
+            if (i === w.length) { out.push(p.slice()); return; }
+            const last = p[i - 1], lr = Math.floor(last / 64), lc = last % 64;
+            const r0 = i ? Math.max(0, lr - 1) : 0, r1 = i ? Math.min(R - 1, lr + 1) : R - 1;
+            const c0 = i ? Math.max(0, lc - 1) : 0, c1 = i ? Math.min(C - 1, lc + 1) : C - 1;
+            for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+                const t = r * 64 + c;
+                if (t === last || !fits(r, c, w[i])) continue;
+                p.push(t); go(); p.pop();
+                if (out.length >= cap) return;
+            }
+        };
+        if (w) go();
+        return out;
+    }
+    // Show one: where ways meet on the same tile at the same letter, keep one of them
+    function choose(ps) {
+        if (ps.length < 2) return ps;
+        const key = (p, i) => p.slice(0, i + 1).join();
+        const score = (p, i, was) => { const pre = p.slice(0, i + 1);
+            return [[...new Set(pre)].filter(isGrey).length, was.has(key(p, i)) ? 0 : 1, pre.length - new Set(pre).size]; };
+        let keep = ps;
+        for (let i = 1; i < typed.length; i++) {
+            const was = new Set(shown.filter(q => q.length > i).map(q => key(q, i))), groups = new Map();
+            keep.forEach(p => { if (!groups.has(p[i])) groups.set(p[i], []); groups.get(p[i]).push(p); });
+            keep = [];
+            for (const g of groups.values()) {
+                const best = g.slice().sort((a, b) => { const x = score(a, i, was), y = score(b, i, was); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; })[0];
+                keep.push(...g.filter(p => key(p, i) === key(best, i)));
+            }
+        }
+        return keep;
+    }
+    function setTyped(w) {
+        typed = w;
+        shown = choose(w ? allPaths(w) : []);
+        shownRC = shown.map(p => p.map(rcOf));
+        ad.path(shownRC[0] ? shownRC[0].slice() : []);   // the board's own path: the first way (the word, the letters, the swell follow it)
+    }
+    const VIEW = { get paths() { return shownRC; }, grey: q => !!ad && !!ad.grey(q.r, q.c) };
+    const view = () => VIEW;
+    const heads = () => shownRC.map(p => p[p.length - 1]);
+    function forget() { typed = ''; shown = []; shownRC = []; const a = ad; ad = null; window.traceFx?.typing(null); window.tileFx?.typing(null); return a; }
+    // The typed word goes. show: tidy its board too (Esc, a swipe starting); id: only if typed on that board.
+    function drop(show = true, id) {
+        if (!ad || (id && ad.id !== id)) return;
+        const a = forget();
+        if (show) a.clear();
+    }
+    function enter() {
+        const main = shownRC[0].slice(), lit = shownRC.flat(), word = typed;
+        forget().submit(main, lit, word);
+    }
+    document.addEventListener('keydown', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+        const k = e.key, letter = /^[a-z]$/i.test(k) ? k.toUpperCase() : '';
+        if (!letter && k !== 'Enter' && k !== 'Backspace' && k !== 'Delete' && k !== 'Escape') return;
+        const tg = e.target;
+        if (tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName))) return;
+        const a = typed ? ad : boards.find(b => b.ready());
+        if (!a || !a.ready()) return;   // a pop-up is open, the board is turning, a swipe is going on...
+        if (letter) {
+            e.preventDefault();
+            if (typed.length >= MAX()) return;
+            const first = !typed;
+            ad = a;
+            if (!allPaths(typed + letter, 1).length) { if (first) ad = null; return; }   // no tile can be this letter next
+            if (first) a.begin();
+            setTyped(typed + letter);
+            if (first) { traceFx.typing(view); tileFx.typing(heads); }
+            traceFx.sync(); tileFx.kick();
+            return;
+        }
+        if (!typed) return;   // Enter, Backspace or Esc with nothing typed: left to the page
+        e.preventDefault();
+        if (k === 'Enter') enter();
+        else if (k === 'Escape' || typed.length === 1) drop(true);
+        else { setTyped(typed.slice(0, -1)); traceFx.sync(); tileFx.kick(); }
+    });
+    return { add: b => boards.push(b), drop, on: id => !!typed && ad?.id === id };
+})();
+// The game's board (Daily, Mini, Versus)
+keyTyping.add({
+    id: 'game',
+    rows: () => boardRows, cols: () => boardCols,
+    letter: (r, c) => boardCells[r]?.[c],
+    cell: (r, c) => cellElements[r]?.[c],
+    grey: (r, c) => { const el = cellElements[r]?.[c]; return !!el && el.classList.contains('exhausted') && !el.classList.contains('grey-hold'); },
+    ready: () => !isSelecting && !(typeof answersRevealed !== 'undefined' && answersRevealed && !roomMode)
+        && !document.documentElement.classList.contains('modal-lock') && !document.body.classList.contains('tutorial-active')
+        && document.getElementById('board-wrapper')?.dataset.rotating !== 'true'
+        && !!document.getElementById('grid')?.getClientRects().length,
+    begin: () => {   // as a swipe starts (startSelection)
+        traceFx?.flush();
+        if (!roomMode) startTimer();
+        const p = document.getElementById('word-preview');
+        clearTimeout(p._fadeTimer); wordFx?.detach(); textFx?.stop(p);
+        p.classList.remove('found','already','bonus','error','small','settling');
+        p.style.transition = ''; p.style.opacity = '';
+        tileFx?.start();
+        traceFx?.start();
+    },
+    path: p => { currentPath = p; },
+    submit: (main, lit) => { currentPath = []; scoreWord(main, lit); },
+    clear: () => { currentPath = []; traceFx?.stop(); document.getElementById('word-preview').textContent = ''; tileFx?.kick(); },
+});
 
 // ── Path UI ────────────────────────────────────────────────────────────────
 function updatePathUI() {
@@ -4704,6 +4972,7 @@ function updatePathUI() {
 }
 
 function clearPathUI() {
+    window.keyTyping?.drop(false, 'game');   // a word being typed goes too
     currentPath = [];
     const preview = document.getElementById('word-preview');
     clearTimeout(preview._fadeTimer); wordFx?.stop(true); textFx?.stop(preview);
@@ -7644,6 +7913,7 @@ function showPanel(panel) {
     setFlag(DONE_KEY);
     // A fresh walkthrough means a fresh player → replay the in-game coach marks too.
     clearFlag(HINT_START); clearFlag(HINT_USAGE); clearFlag(HINT_FOUND); clearFlag(WRONG_KEY);
+    window.keyTyping?.drop();   // a word being typed on the game's board goes
     document.body.classList.add('tutorial-active');
     const loader = $('loader'); if (loader) loader.style.display = 'none';
     // Opened from the ☰ menu after scrolling down the game: go back to the top first, so
@@ -7661,6 +7931,7 @@ function showPanel(panel) {
   function finish() {
     if (!active) return;
     active = false;
+    window.keyTyping?.drop(false, 'tut');
     cancelRotate(); clearIdle(); stopDemo(); removeVsRing(); flClose(false); fbClose(false);
     if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
     setFlag(DONE_KEY);
@@ -7737,6 +8008,7 @@ function showPanel(panel) {
 
   function loadStep(i) {
     if (!active) return;   // never render a step after Skip/finish
+    window.keyTyping?.drop(false, 'tut');
     stepIndex = i; solved = false; demoActive = false; selecting = false; path = [];
     cancelRotate();
     const step = STEPS[i];
@@ -7856,7 +8128,7 @@ function showPanel(panel) {
   }
 
   // The game's tile effects (magnify while swiping, flash/shake/swell/shards on let go) on this board
-  const TUT_TILES = { cells: () => cellEls, path: () => path, live: () => selecting };
+  const TUT_TILES = { cells: () => cellEls, path: () => path, live: () => selecting || !!window.keyTyping?.on('tut') };
   // ...and the game's way of tracing a word (comet tail, lit tiles, letters flying up into the word)
   const TUT_TRACE = { ...TUT_TILES, letter: q => STEPS[stepIndex].cells[q.r][q.c], word: () => $('tut-word'),
     svg: () => $('tut-svg'), box: () => $('tut-board') };
@@ -7881,6 +8153,7 @@ function showPanel(panel) {
   function startSel(r, c) {
     window.traceFx?.flush();   // the last word's result first (it waits for its flying letters)
     if (solved || rot || fl.open || fl.hintOpen) return;
+    window.keyTyping?.drop();   // a word being typed goes
     selecting = true;
     path = [{ r, c }];
     $('tut-word').classList.remove('success', 'already');   // the Found page: the last word's colour goes
@@ -7901,12 +8174,19 @@ function showPanel(panel) {
   function endSel() {
     if (!selecting) return;
     selecting = false;
+    const picked = path;
+    path = [];
+    scoreSel(picked);
+  }
+
+  // A word entered on this board: a swipe let go, or Enter typed (keyTyping). lit = every tile
+  // that flashes (typing: every way still lit).
+  function scoreSel(picked, lit = picked) {
     const step = STEPS[stepIndex];
-    const picked = path, word = picked.map(({ r, c }) => step.cells[r][c]).join('');
+    const word = picked.map(({ r, c }) => step.cells[r][c]).join('');
     const ok = word === step.target;
     for (let r = 0; r < step.rows; r++) for (let c = 0; c < step.cols; c++) cellEls[r]?.[c]?.classList.remove('active');
     clearSvg();
-    path = [];
     window.tileFx?.kick();
     // the comet and lit tiles go; letters still flying land first, then the word's result shows (as in the game)
     const result = () => {
@@ -7922,9 +8202,35 @@ function showPanel(panel) {
     if (window.traceFx) traceFx.finish(TUT_TRACE, picked, result); else result();
     // the tiles go straight away (as in the game): the target word = a right word; any other
     // 4+ letters = a wrong word (strength from its length). The Found page: its own words.
-    if (step.words) flTiles(picked, word);
-    else if (ok || word.length >= 4) window.tileFx?.letGo(picked, word, ok ? 'good' : 'bad', false, cellEls);
+    if (step.words) flTiles(lit, word);
+    else if (ok || word.length >= 4) window.tileFx?.letGo(lit, word, ok ? 'good' : 'bad', false, cellEls);
   }
+
+  // Typing on a keyboard (keyTyping) works on this board too
+  window.keyTyping?.add({
+    id: 'tut',
+    rows: () => STEPS[stepIndex]?.rows, cols: () => STEPS[stepIndex]?.cols,
+    letter: (r, c) => STEPS[stepIndex]?.cells[r]?.[c],
+    cell: (r, c) => cellEls[r]?.[c],
+    grey: (r, c) => !!cellEls[r]?.[c]?.classList.contains('exhausted'),
+    ready: () => active && !solved && !rot && !fl.open && !fl.hintOpen && !selecting && !!$('tut-board')?.getClientRects().length,
+    begin: () => {   // as a swipe starts (startSel)
+      window.traceFx?.flush();
+      $('tut-word').classList.remove('success', 'already');
+      stopDemo(); clearIdle();
+      window.tileFx?.start(TUT_TILES);
+      window.traceFx?.start(TUT_TRACE);
+    },
+    path: p => { path = p; },
+    submit: (main, lit) => { path = []; scoreSel(main, lit); },
+    clear: () => {
+      path = [];
+      window.traceFx?.stop(TUT_TRACE);
+      $('tut-word').textContent = '';
+      window.tileFx?.kick();
+      if (STEPS[stepIndex]?.animate && active && !solved) { clearIdle(); idleTimer = setTimeout(triggerDemo, IDLE_MS); }   // the demo comes back after a wait
+    },
+  });
 
   function onSolved() {
     solved = true;
