@@ -183,6 +183,9 @@
         .popup-words { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 3px 0 6px; }
         .popup-words.column { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
         .popup-chip { color: var(--text); font-size: 0.875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+        /* Versus: in another player's word list, the words they got that I didn't (Tom 2026-12-27) */
+        .popup-chip.theirs { color: #f97316; font-weight: 800; }
+        body.dark .popup-chip.theirs { color: #fb923c; }
         .popup-remaining { font-size: 0.875rem; color: var(--text-muted); padding: 2px 0 0; font-style: italic; }
         .popup-views { display: flex; gap: 6px; margin-bottom: 10px; flex-shrink: 0; }
         /* Scrolls under the pinned view-toggle bar so the ordering buttons stay put. */
@@ -448,8 +451,6 @@
         .player-item.idle { opacity: 0.6; }
 
         /* ── Skip toggle (on the Players line) ── */
-        .skip-toggle { padding: 4px 11px; font-size: 0.78rem; }
-        .skip-toggle.active { background: var(--text-muted); color: #fff; border-color: var(--text-muted); }
 
         /* ── "Game in progress" banner for waiting players ── */
         #lobby-game-banner { background: var(--cell-active); gap: 6px; }
@@ -999,7 +1000,7 @@
                 <span style="font-weight:700">Game in progress</span>
                 <span class="lobby-game-time" id="lobby-game-time">--:--</span>
             </div>
-            <div class="hint">A game is underway — you'll be able to play when it ends.</div>
+            <div class="hint" id="lobby-game-hint">A game is underway — you'll be able to play when it ends.</div>
         </div>
 
         <div class="card" id="name-entry-card">
@@ -1012,10 +1013,7 @@
         </div>
 
         <div class="card">
-            <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-                <span>Players</span>
-                <button class="btn btn-outline btn-sm skip-toggle" id="skip-toggle-btn" onclick="toggleSkipping()" disabled>Skip</button>
-            </div>
+            <div class="card-title">Players</div>
             <div class="player-list" id="player-list">
                 <div class="hint">No players yet…</div>
             </div>
@@ -1238,6 +1236,14 @@ let roomFoundWords = new Set(), roomRef = null;
 let roomCurrentRound = 0, roomLastPlayedRound = -1, roomScoreSubmitted = false;
 let roomPlayingInitialized = false, scoreBoardShown = false;
 let roomGaveUpRound = -1;   // round I pressed Give Up in (this room only): no way back onto that board
+let roomRoundStartedAt = 0; // startedAt of the round on my board (ties saved words to this exact round)
+// Scoreboard: the rows wait for the round's points, so everyone's scores and totals show
+// together. If the points never arrive, they show anyway after ROOM_SB_REVEAL_MS.
+const ROOM_SB_REVEAL_MS = 8000;
+let roomSbRevealRound = -1, roomSbRevealTimer = null;
+let roomSbPointsRound = -1;   // round whose totals this phone has already shown
+const ROOM_LATE_JOIN_MIN_MS = 10000;   // join a game in play only with at least this much time left
+let roomLateJoinRound = -1;            // the round I added myself to (one write per round)
 // Round whose scoreboard THIS client has dismissed locally. The server flag
 // closedScoreboard can be transiently re-set to false by other players' writes
 // during the post-round storm (4-player races), so we keep a local, terminal
@@ -2135,26 +2141,14 @@ function getPlayerId() {
     return id;
 }
 
-// The daily puzzle switches at 5:00 AM US Eastern time. Eastern observes
-// daylight saving (EST = UTC-5 in winter, EDT = UTC-4 in summer), so we read
-// the wall-clock time in America/New_York directly — the browser applies the
-// correct DST offset for the given moment, no matter the viewer's own timezone.
-// Effect: the puzzle date only advances once it's 5 AM or later in New York.
+// The daily puzzle switches at 5:00 AM on the PHONE'S OWN clock (Tom, 2026-12-27; it
+// used to be 5 AM New York time everywhere). Before 5 AM the puzzle is still yesterday's.
+// The database lets players read a puzzle from 5 AM in the earliest time zone on Earth
+// (UTC+14), an hour early: see _edOpenAt in editor.html and puzzleOpenMs below.
 function getPuzzleDate() {
-    // Current wall-clock parts in New York (handles DST automatically).
-    const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/New_York',
-        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false
-    }).formatToParts(new Date());
-    const get = t => parts.find(p => p.type === t).value;
-    // en-CA formats the date as YYYY-MM-DD; build a Date at NY midnight for that day.
-    let y = +get('year'), m = +get('month'), d = +get('day');
-    let hour = +get('hour');
-    if (hour === 24) hour = 0; // some engines report midnight as 24
-    // Before 5 AM Eastern, the active puzzle is still the previous calendar day.
-    const nyMidnight = new Date(Date.UTC(y, m - 1, d));
-    if (hour < 5) nyMidnight.setUTCDate(nyMidnight.getUTCDate() - 1);
-    return nyMidnight.toISOString().slice(0, 10);
+    const d = new Date();
+    if (d.getHours() < 5) d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 // ── Dictionary ─────────────────────────────────────────────────────────────
@@ -4328,7 +4322,7 @@ function scoreWord(path, lit = path) {
                 kind = 'new';
                 myWords.add(word);
                 if (!roomMode) wordEvents.push({ word, t: timerSeconds });
-                roomMode ? updateRoomScoreUI() : (saveProgress(), updateScoreUI());
+                roomMode ? (saveRoomProgress(), updateRoomScoreUI()) : (saveProgress(), updateScoreUI());
                 if (roomMode) markRoomDoneIfComplete();
                 else window.gStats?.word(word);   // online stats + achievements
             } else kind = 'already';
@@ -4339,6 +4333,7 @@ function scoreWord(path, lit = path) {
             if (kind === 'bonus') {
                 foundBonusWords.add(word);
                 if (!roomMode) { saveProgress(); window.gStats?.bonus(word); }
+                else saveRoomProgress();
                 roomMode ? updateRoomScoreUI() : updateScoreUI();   // the Found button's "+#"
             }
         } else {
@@ -6184,6 +6179,7 @@ async function initRoomMode(rid) {
     answersRevealed = false;
     updateAnswerRevealSection();
     roomGaveUpRound = -1;   // round numbers restart in every room
+    roomSbRevealRound = -1; roomLateJoinRound = -1; roomSbPointsRound = -1;
 
     // Sync the shared clock BEFORE the room listener starts, so the very first
     // countdown/round-expiry comparison already uses server time, not this phone's.
@@ -6229,6 +6225,8 @@ async function initRoomMode(rid) {
     // including one whose record still reads online:true (e.g. a fast reload), so a
     // subsequent disconnect always flips them to away rather than leaving a ghost.
     if (returning) roomRef.child(`players/${playerId}/online`).onDisconnect().set(false);
+    // The Skip button is gone (Tom, 2026-12-27): anyone still marked as skipping is back in.
+    if (returning && existingPlayer.skipping) roomRef.child(`players/${playerId}`).update({ skipping: false });
 
     setupPresence();
     roomRef.on('value', snap => handleRoomUpdate(snap.val()));
@@ -6359,10 +6357,19 @@ function handleRoomUpdate(data) {
             renderLobby(data);
             return;
         }
-        // Not a participant in this round (stepped away, skipping, or joined after the
-        // countdown began) — wait it out in the lobby and watch the clock, don't get
-        // pulled onto the board. The host stamps playingRound on participants at start.
+        // Not a participant in this round (was away at the start, or joined after the
+        // countdown began). Anyone can join a game in play (Tom, 2026-12-27): with a name,
+        // here (not away) and enough time left, I add myself to the round and the next
+        // update (my own write, straight away) puts me on the board with the time left.
+        // Someone who gave up this round never gets back on (handled above).
         if (!roomPlayingInitialized && data.players[playerId]?.playingRound !== data.currentRound) {
+            const me = data.players[playerId];
+            const leftMs = (data.startedAt || 0) + (data.settings?.minutes || 5) * 60000 - serverNow();
+            if (iAmJoined(data) && me.online !== false && !document.hidden && leftMs >= ROOM_LATE_JOIN_MIN_MS
+                && roomLateJoinRound !== data.currentRound && data.currentRound > roomLastPlayedRound) {
+                roomLateJoinRound = data.currentRound;
+                roomRef.child(`players/${playerId}`).update({ playingRound: data.currentRound, skipping: false, ready: false, closedScoreboard: false });
+            }
             showPanel('lobby');
             renderLobby(data);
             return;
@@ -6404,17 +6411,12 @@ function checkAutoStart(data) {
     const frozen = countdownFrozen(data);
     const counted = (cd == null ? playable : playable.filter(([pid]) => !frozen || frozen.has(pid)))
         .sort((a,b) => (a[1].joined||0)-(b[1].joined||0));
-    // An AWAY player (in the room, not skipping, currently disconnected/backgrounded)
-    // HOLDS UP the start: a game may begin only when everyone present is ready — unless
-    // that player has chosen to Skip this round. So away blocks; skipping does not.
-    // Scoped to the same population as `counted`: before a countdown, every away player
-    // in the roster blocks; once one is running, only a frozen participant who then
-    // steps away blocks (a late joiner who goes away still can't affect the group, the
-    // same freeze rule that protects against not-ready late joiners).
-    const awayBlockers = Object.entries(players).filter(([pid,p]) =>
-        p.online === false && !p.skipping && !p.left && p.name && p.name !== 'undefined'
-        && (cd == null || !frozen || frozen.has(pid)));
-    const allReady = counted.length > 0 && awayBlockers.length === 0 && counted.every(([,p]) => p.ready);
+    // An AWAY player (phone closed / switched to another app) does NOT hold up the start
+    // (Tom, 2026-12-27): the round starts with everyone who is here and ready, and the
+    // away player waits in the lobby for the next one. Away players are already left out
+    // of `counted` (playable = online). Someone who steps away during the countdown is
+    // left out too, unless they are back (still ready) before it reaches zero.
+    const allReady = counted.length > 0 && counted.every(([,p]) => p.ready);
     const isHost   = counted.length > 0 && counted[0][0] === playerId;
 
     // The host owns the shared countdown clock: start it once everyone's ready,
@@ -6573,6 +6575,11 @@ function updateLobbyGameTimer(data) {
         return;
     }
     banner.style.display = '';
+    // Anyone can join a game in play: someone who hasn't joined the room yet is told how.
+    // Everyone else here (gave up, or too little time left) waits for the next one.
+    document.getElementById('lobby-game-hint').textContent = iAmJoined(data)
+        ? "A game is underway — you'll be able to play when it ends."
+        : 'A game is underway — type your name and press Join to jump in.';
     const el = document.getElementById('lobby-game-time');
     const tick = () => {
         const rem = Math.max(0, endAt - serverNow());
@@ -6613,13 +6620,6 @@ function renderLobby(data) {
     document.getElementById('name-entry-card').style.display = '';
     const joinBtn = document.getElementById('join-lobby-btn');
     if (joinBtn) joinBtn.textContent = iJoined ? 'Update' : 'Join';
-
-    const skipBtn = document.getElementById('skip-toggle-btn');
-    if (skipBtn) {
-        skipBtn.disabled = !iJoined;
-        skipBtn.classList.toggle('active', mySkipping);
-        skipBtn.textContent = mySkipping ? 'Skipping ✓' : 'Skip';
-    }
 
     const readyBtn = document.getElementById('ready-btn');
     readyBtn.disabled = !iJoined || mySkipping || myAway;
@@ -6692,18 +6692,6 @@ async function toggleReady() {
     const p = snap.val();
     if (!p) return;
     await roomRef.child(`players/${playerId}/ready`).set(!p.ready);
-}
-
-// Skip is a persistent, personal "sit out" toggle. While skipping you stay in the
-// room (and can watch the game clock) but never get pulled into a starting game.
-// Called with no argument from the header toggle (flips current state); the legacy
-// boolean form is still honored.
-async function toggleSkipping(skip) {
-    if (skip === undefined) {
-        const snap = await roomRef.child(`players/${playerId}`).once('value');
-        skip = !(snap.val()?.skipping);
-    }
-    await roomRef.child(`players/${playerId}`).update({ skipping: skip, ready: false });
 }
 
 // Two board choices only: 3×3 or 4×4. rows/cols/mode are still written so an
@@ -6911,6 +6899,10 @@ function renderRoomPlaying(data) {
     bonusWords.clear();
     if (preloadedWords) for (const word of preloadedWords) validWords.add(word);
     if (preloadedBonusWords) for (const word of preloadedBonusWords) bonusWords.add(word);
+    // Back on this round's board after the page reloaded (or the phone dropped it in the
+    // background): the words found before are still found.
+    roomRoundStartedAt = data.startedAt || 0;
+    loadRoomProgress();
 
     document.getElementById('room-score-display').textContent = 'Score: 0';
     document.getElementById('timer-display').textContent = '--:--';
@@ -6928,6 +6920,27 @@ function renderRoomPlaying(data) {
         updateRoomScoreUI();
         startRoomCountdown(data.startedAt + (data.settings?.minutes || 5) * 60000);
     }, 50);
+}
+
+// Words found so far in this round are kept on the phone as they're found, so a reload
+// (or the phone closing the page in the background) doesn't wipe them. One saved round
+// at a time, tied to this room, round number and start time.
+const ROOM_PROGRESS_KEY = 'gob_vs_progress';
+function saveRoomProgress() {
+    if (!roomMode || !roomPlayingInitialized || roomScoreSubmitted) return;
+    try {
+        localStorage.setItem(ROOM_PROGRESS_KEY, JSON.stringify({
+            room: roomId, round: roomCurrentRound, startedAt: roomRoundStartedAt,
+            words: [...roomFoundWords], bonus: [...foundBonusWords] }));
+    } catch {}
+}
+function loadRoomProgress() {
+    try {
+        const s = JSON.parse(localStorage.getItem(ROOM_PROGRESS_KEY) || 'null');
+        if (!s || s.room !== roomId || s.round !== roomCurrentRound || s.startedAt !== roomRoundStartedAt) return;
+        for (const w of roomWords(s.words)) if (validWords.has(w)) roomFoundWords.add(w);
+        for (const w of roomWords(s.bonus)) if (bonusWords.has(w)) foundBonusWords.add(w);
+    } catch {}
 }
 
 // Stop the Versus round clock. The solo game shows its clock in the same spot, so the
@@ -7006,7 +7019,10 @@ function waitForAllScores(round) {
         const bail = setTimeout(() => { ref.off('value', check); resolve(); }, 5000);
         function check(snap) {
             const players = snap.val() || {};
-            const online = Object.values(players).filter(p => p.online !== false && !p.skipping && p.bailedRound !== round);
+            // Only players in this round hand in a score: someone waiting in the lobby
+            // (joined late, or skipping) used to hold the points up for the full 5 s.
+            const online = Object.values(players).filter(p => p.online !== false && !p.skipping && !p.left
+                && p.playingRound === round && p.bailedRound !== round);
             if (online.length > 0 && online.every(p => p.rounds?.[round]?.score != null)) {
                 clearTimeout(bail);
                 ref.off('value', check);
@@ -7078,22 +7094,59 @@ function renderScoreboard(data) {
         foundBonusWords = new Set(roomWords(mine?.bonusWords));
     }
     const pointsDone = (data[`pointsRound${round}`] || '').toString().startsWith('done:');
+    // The totals were already on screen and this update doesn't have them: it's an
+    // out-of-date one (a shaky connection can deliver an old update late). Keep what's
+    // shown instead of going back to "Adding up the scores…".
+    if (pointsDone) roomSbPointsRound = round;
+    else if (roomSbPointsRound === round) return;
     const stillPlaying = data.state === 'playing';   // I gave up; the others' scores show "-" until the round ends
+    const gaveUp = roomGaveUpRound === round;
+    // Everyone's scores and the new totals appear together (Tom, 2026-12-27): no row shows
+    // until the round's points are handed out, which is right after every score is in.
+    // After Give Up the scoreboard shows at once, with only my own score; the others wait
+    // for the same moment. If the points never arrive (the phone handing them out dropped
+    // off), the rows show anyway after ROOM_SB_REVEAL_MS.
+    const reveal = pointsDone || roomSbRevealRound === round;
+    if (!reveal && !stillPlaying && !roomSbRevealTimer) {
+        roomSbRevealTimer = setTimeout(() => {
+            roomSbRevealTimer = null;
+            roomSbRevealRound = round;
+            const d = lastRoomData;
+            if (scoreBoardShown && d && d.state === 'finished' && (d.currentRound ?? 0) === round) renderScoreboard(d);
+        }, ROOM_SB_REVEAL_MS);
+    }
+    // Gave up and the round just ended: keep the rows as they are until the totals are in.
+    if (!reveal && !stillPlaying && gaveUp && document.querySelector('#scoreboard-body .score-row')) return;
     // Other players' records are untrusted: plain-text names, numbers, capital words.
-    const entries = Object.entries(players).filter(([, p]) => p && typeof p === 'object').map(([pid,p]) => ({
-        pid,
-        name:       roomName(p),
-        gamePoints: roomNum(p.gamePoints),
-        roundScore: typeof p.rounds?.[round]?.score === 'number' ? roomNum(p.rounds[round].score) : null,
-        roundWords: roomWords(p.rounds?.[round]?.words),
-        roundBonus: roomWords(p.rounds?.[round]?.bonusWords)
-    })).sort((a,b) =>
+    // Only players who were in this round get a row: someone away, skipping or joining
+    // late sat it out and has no score coming (they used to sit at the bottom as "…").
+    const inRound = (pid, p) => pid === playerId || p.playingRound === round || p.rounds?.[round] != null;
+    const entries = Object.entries(players).filter(([pid, p]) => p && typeof p === 'object' && inRound(pid, p)).map(([pid,p]) => {
+        let roundScore = typeof p.rounds?.[round]?.score === 'number' ? roomNum(p.rounds[round].score) : null;
+        if (!reveal && pid !== playerId) roundScore = null;   // the others wait for the totals
+        if (pid === playerId && roundScore === null && gaveUp) roundScore = totalScore(roomFoundWords);   // mine at once
+        return {
+            pid,
+            name:       roomName(p),
+            gamePoints: roomNum(p.gamePoints),
+            roundScore,
+            roundWords: roomWords(p.rounds?.[round]?.words),
+            roundBonus: roomWords(p.rounds?.[round]?.bonusWords)
+        };
+    }).sort((a,b) =>
         (a.roundScore===null)-(b.roundScore===null)   // players with no score yet ('…') sink to the bottom
         || (b.roundScore||0)-(a.roundScore||0)        // then THIS round's score, highest first
         || b.gamePoints-a.gamePoints                  // ties broken by total game points, then name,
         || a.name.localeCompare(b.name));             // so the order is stable across re-renders
 
-    document.getElementById('player-modal-overlay')?.remove();
+    // A player's word pop-up that's open stays open (Tom, 2026-12-27: it closed every time
+    // someone else closed their scoreboard); its words are brought up to date in place.
+    const pm = document.getElementById('player-modal-overlay');
+    if (pm && pm._pid != null) {
+        const e = entries.find(x => x.pid === pm._pid);
+        const body = pm.querySelector('.player-modal-body');
+        if (e && body) fillPlayerModal(pm, body, e.roundWords, e.roundBonus);
+    }
 
     const sb = document.getElementById('scoreboard-body');
     sb.innerHTML = '';
@@ -7105,8 +7158,17 @@ function renderScoreboard(data) {
     // are still arriving. topPoints can't come from entries[0] any more — the list
     // is now ordered by round score, so row 0 need not be the game leader.
     const topRound  = Math.max(0, ...entries.map(e => e.roundScore || 0));
-    const topPoints = Math.max(0, ...entries.map(e => e.gamePoints));
-    entries.forEach(e => {
+    // The crown is for the whole room, so someone who sat this round out still counts.
+    const topPoints = Math.max(0, ...Object.values(players).filter(p => p && typeof p === 'object' && !p.left).map(p => roomNum(p.gamePoints)));
+    if (!reveal && !stillPlaying) {
+        // Waiting for the totals (about a second): one line where the rows will go, the
+        // same height, so the word list below doesn't jump when they arrive.
+        const wait = document.createElement('div');
+        const n = Math.max(1, entries.length);
+        wait.style.cssText = `display:flex;align-items:center;justify-content:center;min-height:${n * 48 + (n - 1) * 8}px;color:var(--text-muted);font-size:0.95rem`;
+        wait.textContent = 'Adding up the scores…';
+        sb.appendChild(wait);
+    } else entries.forEach(e => {
         const wonRound   = pointsDone && topRound  > 0 && e.roundScore === topRound;
         const gameLeader = pointsDone && topPoints > 0 && e.gamePoints === topPoints;
         const row=document.createElement('div');
@@ -7114,7 +7176,7 @@ function renderScoreboard(data) {
         row.innerHTML=`<span class="score-name">${escHtml(e.name)}${gameLeader?' <span class="score-crown" title="Game leader">👑</span>':''}</span>
             <span class="score-gp">${e.gamePoints} pt${e.gamePoints!==1?'s':''}</span>
             <span class="score-rnd">${e.roundScore!==null?'+'+e.roundScore:(stillPlaying?'-':'…')}</span>`;
-        row.onclick = () => openPlayerModal(e.name, e.roundWords, e.roundBonus);
+        row.onclick = () => openPlayerModal(e.name, e.roundWords, e.roundBonus, e.pid);
         sb.appendChild(row);
     });
 
@@ -7126,7 +7188,9 @@ function renderScoreboard(data) {
     buildWordGroup(sb, roomFoundWords, validWords, 'Your Words', foundBonusWords);
 }
 
-function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet) {
+// mine (optional, Versus): my own words { words, bonus }. Words in foundSet that aren't
+// in mine are the ones this player got and I didn't: bold bright orange.
+function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet, mine) {
     if (label) {
         const title = document.createElement('div');
         title.style.cssText = 'font-size:0.82rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:4px 0 2px';
@@ -7156,7 +7220,8 @@ function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet) {
             const wl = document.createElement('div'); wl.className = 'popup-words';
             words.forEach(w => {
                 const chip = document.createElement('span'); chip.className = 'popup-chip'; chip.textContent = w;
-                if (foundSet.has(w)) { chip.style.fontWeight = '700'; chip.style.color = '#16a34a'; }
+                if (foundSet.has(w) && mine && !mine.words.has(w)) chip.classList.add('theirs');
+                else if (foundSet.has(w)) { chip.style.fontWeight = '700'; chip.style.color = '#16a34a'; }
                 wl.appendChild(chip);
             });
             sec.appendChild(wl);
@@ -7172,13 +7237,16 @@ function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet) {
         row.innerHTML = '<span class="popup-label">Linguist Bonuses</span>';
         sec.appendChild(row);
         const wl = document.createElement('div'); wl.className = 'popup-words';
-        foundBonus.forEach(w => { const chip = document.createElement('span'); chip.className = 'popup-chip'; chip.textContent = w; wl.appendChild(chip); });
+        foundBonus.forEach(w => { const chip = document.createElement('span'); chip.className = 'popup-chip' + (mine && !mine.bonus.has(w) ? ' theirs' : ''); chip.textContent = w; wl.appendChild(chip); });
         sec.appendChild(wl);
         container.appendChild(sec);
     }
 }
 
-function openPlayerModal(name, foundWordsArr, bonusWordsArr) {
+// pid (Versus scoreboard): whose words these are. For another player, the words they got
+// that I didn't are bold bright orange. The pop-up stays open while the scoreboard
+// updates underneath (other players closing their scoreboards used to close it).
+function openPlayerModal(name, foundWordsArr, bonusWordsArr, pid) {
     document.getElementById('player-modal-overlay')?.remove();
 
     const overlay = document.createElement('div');
@@ -7204,11 +7272,23 @@ function openPlayerModal(name, foundWordsArr, bonusWordsArr) {
 
     const body = document.createElement('div');
     body.className = 'player-modal-body';
-    buildWordGroup(body, new Set(foundWordsArr), validWords, null, new Set(bonusWordsArr || []));
+    overlay._pid = pid;
+    fillPlayerModal(overlay, body, foundWordsArr, bonusWordsArr);
     modal.appendChild(body);
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
+}
+function fillPlayerModal(overlay, body, foundWordsArr, bonusWordsArr) {
+    const key = JSON.stringify([foundWordsArr || [], bonusWordsArr || [], [...roomFoundWords], [...foundBonusWords]]);
+    if (overlay._key === key) return;   // nothing new: leave it (and where it's scrolled to) alone
+    overlay._key = key;
+    const top = body.scrollTop;
+    body.innerHTML = '';
+    const pid = overlay._pid;
+    const mine = pid != null && pid !== playerId ? { words: roomFoundWords, bonus: foundBonusWords } : null;
+    buildWordGroup(body, new Set(foundWordsArr || []), validWords, null, new Set(bonusWordsArr || []), mine);
+    body.scrollTop = top;
 }
 
 async function closeScoreboard() {
@@ -7316,6 +7396,7 @@ async function leaveRoom() {
     roomMode=false; roomId=null; roomFoundWords=new Set(); preloadedWords=null;
     roomPlayingInitialized=false; scoreBoardShown=false; roomScoreSubmitted=false;
     roomLastPlayedRound=-1; roomScoreboardClosedRound=-1; roomGaveUpRound=-1;
+    roomSbRevealRound=-1; roomLateJoinRound=-1; roomSbPointsRound=-1; if (roomSbRevealTimer) { clearTimeout(roomSbRevealTimer); roomSbRevealTimer=null; }
 
     // Leaving a room returns to whichever solo track was active, so say so in the URL.
     updateUrlParams({ room: null, ...modeUrlEdits(gameMode) });
@@ -7703,6 +7784,7 @@ function showPanel(panel) {
     const sb      = document.getElementById('scoreboard-panel');
 
     if (panel !== 'lobby') hideStartCountdown(); // only the lobby drives the start countdown
+    if (panel !== 'scoreboard') document.getElementById('player-modal-overlay')?.remove();   // a player's words belong to the scoreboard
     if (panel !== 'lobby' && lobbyGameTimerInterval) { clearInterval(lobbyGameTimerInterval); lobbyGameTimerInterval = null; }
 
     if (panel === 'game') {
@@ -9217,7 +9299,9 @@ var gStats = (() => {
         if (timerSeconds < FAST[t].s) got.push('under5');
         if (!(Number(localStorage.getItem(`G2_rot_${h}`)) > 0)) got.push('handsoff');
         if (!(Number(localStorage.getItem(`G2_miss_${h}`)) > 0)) got.push('clean');
-        if (currentBoardDate === getPuzzleDate() && new Date().getHours() < 7) got.push('early');
+        // Early bird = today's puzzle finished between 5 and 7 AM, phone time: the first two
+        // hours of its day. Finishing yesterday's puzzle at 1 AM doesn't count (Tom, 2026-12-27).
+        { const hr = new Date().getHours(); if (currentBoardDate === getPuzzleDate() && hr >= 5 && hr < 7) got.push('early'); }
         const fresh = earn(got);
         const items = [...pend, ...fresh];
         if (!wasDone && !frozen()) {
@@ -9303,16 +9387,13 @@ var gStats = (() => {
         const [y, m, d] = date.split('-').map(Number);
         return `${M[m - 1]} ${d}, ${y}`;
     }
-    // When a puzzle opened (5 AM New York on its date), less an hour of slack.
+    // When a puzzle first opened anywhere: 5 AM on its date in the earliest time zone
+    // (UTC+14 = 15:00 UTC the day before), less an hour of slack. Each phone switches at
+    // its own 5 AM, so players far east start a puzzle many hours before New York does.
     // A record started before then was made before anyone could play it.
     function puzzleOpenMs(date) {
         const [y, m, d] = date.split('-').map(Number);
-        let t = Date.UTC(y, m - 1, d, 10);   // 5 AM EST
-        try {
-            const hh = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(t)));
-            if (hh === 6) t -= 3600e3;        // daylight time: 5 AM EDT is an hour earlier
-        } catch {}
-        return t - 3600e3;
+        return Date.UTC(y, m - 1, d, 14) - 864e5;
     }
     // Minutes across: wide enough for nearly everyone and for you; fixed per puzzle.
     const XSTEPS = [[10, 2], [15, 3], [20, 5], [30, 5], [45, 15], [60, 10], [90, 15], [120, 20], [180, 30], [240, 40], [360, 60], [480, 80], [720, 120]];

@@ -1859,32 +1859,23 @@ if (auth) auth.onAuthStateChanged(u => edRoute(u));
 else { edShowAuth('signin'); edAuthMsg("Couldn't load sign-in. Check your connection and reload the page."); }
 
 // ── Scheduled boards calendar ──────────────────────────────────────────────
-// "Today" as the GAME defines it: America/New_York wall clock with a 5 AM
-// rollover (mirrors getPuzzleDate() in index.html). The editor must use the
-// SAME definition so it opens/saves the board that's actually live in the game,
-// regardless of the editor's own timezone. (UTC via toISOString rolls a day
-// early in the evening for users west of UTC, which silently breaks this.)
-// Returns YYYY-MM-DD.
+// "Today" as the GAME defines it on this device: the puzzle switches at 5 AM on the
+// phone's own clock (Tom, 2026-12-27; it used to be 5 AM New York time). Mirrors
+// getPuzzleDate() in index.html. Returns YYYY-MM-DD.
 function _puzzleToday() {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/New_York',
-        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false
-    }).formatToParts(new Date());
-    const get = t => parts.find(p => p.type === t).value;
-    let y = +get('year'), m = +get('month'), d = +get('day');
-    let hour = +get('hour');
-    if (hour === 24) hour = 0;
-    const nyMidnight = new Date(Date.UTC(y, m - 1, d));
-    if (hour < 5) nyMidnight.setUTCDate(nyMidnight.getUTCDate() - 1); // before 5 AM ET → previous day
-    return nyMidnight.toISOString().slice(0, 10);
+    const d = new Date();
+    if (d.getHours() < 5) d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 // When players may first read a date's puzzle (Tom 2026-12-20: future puzzles stay
 // hidden). The database rules refuse a puzzle before its openAt, so every save writes
-// it. 08:00 UTC = 3 AM New York time in winter, 4 AM in summer: an hour or two before
-// the 5 AM switch, so a phone whose clock runs a little fast still gets its puzzle.
+// it. Each phone switches at its own 5 AM, so the puzzle opens at 5 AM in the earliest
+// time zone on Earth (UTC+14 = 15:00 UTC the day before), less an hour for phones whose
+// clock runs a little fast: 14:00 UTC the day before = 9 AM New York time in winter,
+// 10 AM in summer (Tom chose this 2026-12-27 over keeping it hidden longer).
 function _edOpenAt(dateStr) {
     const [y, m, d] = dateStr.split('-').map(Number);
-    return Date.UTC(y, m - 1, d, 8);
+    return Date.UTC(y, m - 1, d, 14) - 864e5;
 }
 // Puzzles saved before openAt existed (or by an older copy of this page) get it
 // filled in, once per sign-in. Until a puzzle has one, players can still read it.
