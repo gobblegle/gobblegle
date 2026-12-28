@@ -6248,6 +6248,20 @@ function setupPresence() {
     });
 }
 
+// Marked "away" while I'm right here: the server can notice a dropped line late, after I'm
+// already back, and "away" then sticks (and greys out my I'm Ready button). Say I'm here.
+let roomOnlineFixAt = 0, roomOnlineTimer = null;
+function roomStayOnline(data) {
+    if (roomOnlineTimer || !iAmJoined(data) || data.players[playerId].online !== false || document.hidden) return;
+    roomOnlineTimer = setTimeout(() => {
+        roomOnlineTimer = null;
+        roomOnlineFixAt = Date.now();
+        if (!roomRef || document.hidden || !iAmJoined() || lastRoomData.players[playerId].online !== false) return;
+        roomRef.child(`players/${playerId}/online`).onDisconnect().set(false);
+        roomRef.child(`players/${playerId}`).update({ online: true });
+    }, Math.max(0, roomOnlineFixAt + 3000 - Date.now()));   // at most every 3 s, so never a write loop
+}
+
 function handleRoomUpdate(data) {
     // Gone (deleted after 15 empty minutes) or not a real room any more.
     if (!data || !data.state) {
@@ -6271,6 +6285,8 @@ function handleRoomUpdate(data) {
     // renderRoomPlaying → a phantom "second countdown" + a second, uncleared game
     // timer (two intervals flashing timer-display) + corrupted end-of-round state.
     if (roomPlayingInitialized && (data.currentRound ?? -1) < roomCurrentRound) return;
+    roomStayOnline(data);
+    if (data.state !== 'playing') checkNobodyPlaying(data);   // no round on: drop its timer
     if (data.state === 'lobby') {
         roomPlayingInitialized = false;
         scoreBoardShown = false;
@@ -6285,6 +6301,7 @@ function handleRoomUpdate(data) {
             scoreBoardShown = false;
             roomScoreboardClosedRound = -1;
         }
+        checkNobodyPlaying(data);
         // state:'playing' is only real (for me) once the start-winner's ONE publish —
         // board + fresh startedAt + new currentRound — has arrived and the round isn't
         // over. Two waiting cases share this branch:
@@ -6365,13 +6382,18 @@ function handleRoomUpdate(data) {
         if (!roomPlayingInitialized && data.players[playerId]?.playingRound !== data.currentRound) {
             const me = data.players[playerId];
             const leftMs = (data.startedAt || 0) + (data.settings?.minutes || 5) * 60000 - serverNow();
+            showPanel('lobby');
+            renderLobby(data);
+            // The write goes LAST: Firebase hands my own write straight back, inside the
+            // update() call, and that puts the board up. Anything done after it would cover
+            // the board again (the lobby did, 2026-12-27: back from "away", stuck in the
+            // lobby, yet counted as playing, so the round couldn't end either).
             if (iAmJoined(data) && me.online !== false && !document.hidden && leftMs >= ROOM_LATE_JOIN_MIN_MS
-                && roomLateJoinRound !== data.currentRound && data.currentRound > roomLastPlayedRound) {
+                && roomLateJoinRound !== data.currentRound && data.currentRound > roomLastPlayedRound
+                && roomStillPlaying(data, data.currentRound).some(p => p.online !== false)) {
                 roomLateJoinRound = data.currentRound;
                 roomRef.child(`players/${playerId}`).update({ playingRound: data.currentRound, skipping: false, ready: false, closedScoreboard: false });
             }
-            showPanel('lobby');
-            renderLobby(data);
             return;
         }
         if (!roomPlayingInitialized && data.currentRound > roomLastPlayedRound) renderRoomPlaying(data);
@@ -6450,6 +6472,7 @@ function checkAutoStart(data) {
         }
         if (!allReady && cd != null) {
             roomRef.update({ countdownStartAt: null, countdownPlayers: null });
+            return; // this write comes back in here by itself; `data` still has the old countdown
         }
     }
     syncStartCountdown(data);
@@ -6629,9 +6652,6 @@ function renderLobby(data) {
     // Everyone who is in the room (has a name and hasn't pressed Leave) is shown,
     // including players who stepped away — so the group can see who's around.
     const roster = Object.entries(players).filter(([,p]) => p.name && p.name !== 'undefined' && !p.left);
-    const hostId = roster
-        .filter(([,p]) => p.online !== false && !p.skipping)
-        .sort((a,b) => (a[1].joined||0)-(b[1].joined||0))[0]?.[0];
 
     // Sort: playable players first (by score), then away, then skipping; ties by join order.
     roster.sort((a,b) => {
@@ -6650,12 +6670,11 @@ function renderLobby(data) {
             const st = playerStatus(p);
             const el = document.createElement('div');
             el.className = 'player-item' + (pid===playerId?' me':'') + (st.idle?' idle':'');
-            const hostTag = pid===hostId ? ' <span style="font-size:.75rem;color:var(--text-muted);font-weight:400">(host)</span>' : '';
             const pts = roomNum(p.gamePoints);
             const scoreTag = `<span style="font-size:.78rem;color:var(--text-muted);margin-left:4px">${pts} pt${pts!==1?'s':''}</span>`;
             const dotColor = st.idle ? ' style="background:var(--text-muted)"' : '';
             // The name is plain text only (escHtml): it's typed by another player.
-            el.innerHTML = `<span class="player-dot"${dotColor}></span>${escHtml(roomName(p))}${hostTag}${scoreTag}<span class="ready-badge ${st.cls}">${st.label}</span>`;
+            el.innerHTML = `<span class="player-dot"${dotColor}></span>${escHtml(roomName(p))}${scoreTag}<span class="ready-badge ${st.cls}">${st.label}</span>`;
             pl.appendChild(el);
         });
     }
@@ -7000,22 +7019,80 @@ function checkRoomAllDone(data, graceOver = false) {
     }, ROOM_AWAY_GRACE_MS);
 }
 
-async function endRoomGame() {
-    if (roomScoreSubmitted) return;
-    roomScoreSubmitted = true;
+// ── Nobody left playing ─────────────────────────────────────────────────────
+// A round is ended by the phones playing it (their clock, or the last one giving up).
+// If those are gone, everyone who gave up or waits in the lobby used to sit there until
+// the clock ran out, or for good. So every phone in the room that ISN'T playing watches:
+//  • nobody is playing any more (all gave up, or the last one pressed Leave) → over now;
+//  • the only ones still playing have dropped off ("away") → over after ROOM_AWAY_GRACE_MS;
+//  • the clock ran out and nobody ended it → over ROOM_CLOCK_GRACE_MS later.
+const ROOM_CLOCK_GRACE_MS = 3000;
+let roomNobodyTimer = null, roomNobodySince = 0, roomNobodyAsking = false;
 
-    await roomRef.child(`players/${playerId}/rounds/${roomCurrentRound}`)
-        .set({ score: totalScore(roomFoundWords), words: [...roomFoundWords], bonusWords: [...foundBonusWords] });
-    await roomRef.child(`players/${playerId}`).update({ ready: false, closedScoreboard: false });
+// The players still playing round `round`: in it, and no score handed in yet.
+function roomStillPlaying(data, round) {
+    return Object.values(data?.players || {}).filter(p => p && p.playingRound === round && p.bailedRound !== round
+        && !p.left && p.doneRound !== round && p.rounds?.[round]?.score == null);
+}
 
-    roomRef.child('state').transaction(cur => cur==='playing' ? 'finished' : undefined,
-        (err, committed) => { if (committed) waitForAllScores(roomCurrentRound).then(awardGamePoints); },
+function checkNobodyPlaying(data, fresh = false) {
+    if (roomNobodyTimer) { clearTimeout(roomNobodyTimer); roomNobodyTimer = null; }
+    const round = data?.currentRound ?? 0;
+    const imPlaying = roomPlayingInitialized && !roomScoreSubmitted;   // my own clock and Give Up see to it
+    // A countdown stamp or points already handed out: this is the moment between two
+    // rounds (the next one is starting and its board isn't in yet), not a round in play.
+    if (!roomRef || !data || data.state !== 'playing' || !data.board || !data.startedAt || imPlaying
+        || data.countdownStartAt != null || data[`pointsRound${round}`] != null) { roomNobodySince = 0; return; }
+    const playing = roomStillPlaying(data, round);
+    const clockLeft = data.startedAt + (data.settings?.minutes || 5) * 60000 + ROOM_CLOCK_GRACE_MS - serverNow();
+    if (playing.some(p => p.online !== false)) roomNobodySince = 0;
+    else if (!roomNobodySince) roomNobodySince = Date.now();
+    const awayLeft = roomNobodySince ? roomNobodySince + ROOM_AWAY_GRACE_MS - Date.now() : Infinity;
+    const left = Math.min(clockLeft, awayLeft);
+    if (!playing.length || left <= 0) {
+        if (fresh) { finishRoomRound(round); return; }
+        // A phone that just woke up still has the old news, where this round is long over;
+        // the others may be playing the next one by now. So ask the server first (stamp the
+        // room): its answer always arrives after everything that happened before it.
+        if (roomNobodyAsking) return;
+        roomNobodyAsking = true;
+        const ref = roomRef;
+        ref.child('activeAt').set(firebase.database.ServerValue.TIMESTAMP).then(() => true, () => false).then(ok => {
+            roomNobodyAsking = false;
+            if (ok && roomRef === ref) checkNobodyPlaying(lastRoomData, true);
+        });
+        return;
+    }
+    roomNobodyTimer = setTimeout(() => { roomNobodyTimer = null; checkNobodyPlaying(lastRoomData); }, left + 50);
+}
+
+// End round `round` for everyone and hand out its points. One phone wins the flip, the
+// others' tries do nothing. Only ever ends the round it was asked to end: a phone that
+// slept through that one must not cut the next one short when it wakes up.
+function finishRoomRound(round) {
+    const ref = roomRef;
+    if (!ref) return;
+    ref.child('state').transaction(
+        cur => cur === 'playing' && (lastRoomData?.currentRound ?? 0) === round ? 'finished' : undefined,
+        (err, committed) => { if (committed) waitForAllScores(ref, round).then(() => awardGamePoints(ref, round)); },
         false); // applyLocally: never locally show 'finished' unless the server agrees
 }
 
-function waitForAllScores(round) {
+async function endRoomGame() {
+    if (roomScoreSubmitted) return;
+    roomScoreSubmitted = true;
+    const ref = roomRef, round = roomCurrentRound;
+
+    await ref.child(`players/${playerId}/rounds/${round}`)
+        .set({ score: totalScore(roomFoundWords), words: [...roomFoundWords], bonusWords: [...foundBonusWords] });
+    if (roomRef !== ref || (lastRoomData?.currentRound ?? 0) !== round) return;   // left, or a newer round is on
+    await ref.child(`players/${playerId}`).update({ ready: false, closedScoreboard: false });
+    finishRoomRound(round);
+}
+
+function waitForAllScores(roomAt, round) {
     return new Promise(resolve => {
-        const ref = roomRef.child('players');
+        const ref = roomAt.child('players');
         const bail = setTimeout(() => { ref.off('value', check); resolve(); }, 5000);
         function check(snap) {
             const players = snap.val() || {};
@@ -7033,12 +7110,11 @@ function waitForAllScores(round) {
     });
 }
 
-async function awardGamePoints() {
-    const round = roomCurrentRound;
-    roomRef.child(`pointsRound${round}`).transaction(v => v!==null ? undefined : 'processing',
+async function awardGamePoints(ref, round) {
+    ref.child(`pointsRound${round}`).transaction(v => v!==null ? undefined : 'processing',
         async (err, committed) => {
             if (!committed) return;
-            const snap = await roomRef.once('value');
+            const snap = await ref.once('value');
             const data = snap.val();
             if (!data) return;
             const players = data.players || {};
@@ -7052,8 +7128,8 @@ async function awardGamePoints() {
                 ? Object.keys(players).filter(pid => (players[pid].rounds?.[round]?.score ?? -1) === maxScore)
                 : [];
             for (const pid of winners)
-                await roomRef.child(`players/${pid}/gamePoints`).transaction(p=>(p||0)+1);
-            await roomRef.child(`pointsRound${round}`).set(`done:${winners.join(',')||'none'}`);
+                await ref.child(`players/${pid}/gamePoints`).transaction(p=>(p||0)+1);
+            await ref.child(`pointsRound${round}`).set(`done:${winners.join(',')||'none'}`);
         },
         false // applyLocally: the 'processing' lock value must never echo locally
     );
@@ -7368,10 +7444,7 @@ async function giveUp() {
         const stillActive = Object.entries(players).some(([pid, p]) => pid !== playerId &&
             p && p.online !== false && !p.left && p.playingRound === round && p.bailedRound !== round &&
             p.doneRound !== round && p.rounds?.[round]?.score == null);
-        if (!stillActive)
-            roomRef.child('state').transaction(cur => cur === 'playing' ? 'finished' : undefined,
-                (err, committed) => { if (committed) waitForAllScores(round).then(awardGamePoints); },
-                false);
+        if (!stillActive) finishRoomRound(round);
     } catch { /* listener reconciles on reconnect */ }
 }
 
@@ -7383,6 +7456,11 @@ async function leaveRoom() {
             // `left` distinguishes a deliberate exit from a transient "away" — a left
             // player drops out of the roster instead of lingering as "Away".
             // (Not into a room that's already gone: that would leave a scrap of it behind.)
+            // Stop listening first: my own "left" comes straight back in here otherwise, and
+            // would run the room's logic (even end the round) on a page that's on its way out.
+            // The phones still in the room end the round if I was the last one playing.
+            roomRef.off();
+            checkNobodyPlaying(null);
             if (lastRoomData) await roomRef.child(`players/${playerId}`).update({ online: false, ready: false, left: true });
         } catch {}
         roomRef.off(); roomRef=null;
