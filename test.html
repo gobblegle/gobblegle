@@ -72,7 +72,7 @@
         }
         .header-title { display: flex; flex-direction: column; align-items: center; gap: 4px; }
         .header-title img { height: 38px; width: auto; display: block; }
-        .header-subtitle { font-size: 0.95rem; font-weight: 700; color: var(--text); }
+        .header-subtitle { font-size: 0.95rem; font-weight: 700; color: var(--text); text-align: center; }
         .room-create-btn {
             position: absolute; right: 16px;
             background: var(--cell-active); color: var(--primary);
@@ -83,7 +83,7 @@
         }
         .room-create-btn:hover { background: var(--cell-border-active); color: #fff; }
         .theme-toggle {
-            position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+            position: absolute; left: 16px; align-self: flex-start;   /* level with the logo, clear of the line under it */
             background: var(--cell-active); color: var(--primary);
             border: 1px solid var(--cell-border-active);
             width: 38px; height: 38px; border-radius: 10px;

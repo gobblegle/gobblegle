@@ -74,7 +74,7 @@
         }
         .header-title { display: flex; flex-direction: column; align-items: center; gap: 4px; }
         .header-title img { height: 38px; width: auto; display: block; }
-        .header-subtitle { font-size: 0.95rem; font-weight: 700; color: var(--text); }
+        .header-subtitle { font-size: 0.95rem; font-weight: 700; color: var(--text); text-align: center; }
         /* Puzzle-piece (🧩) mode button + its Daily/Mini popup. */
         #mode-btn .puzzle-emoji { display: inline-block; filter: sepia(1) saturate(4) hue-rotate(-18deg) brightness(0.68); }
         .mode-popup {
@@ -100,7 +100,9 @@
         .mode-popup-item.active { color: var(--primary); }
         .mode-popup-item.active::after { content: '✓'; margin-left: auto; font-size: 0.9rem; }
         .room-create-btn {
-            position: absolute; right: 16px;
+            /* Level with the logo, so the line under it has the full width: centred in the
+               header, the buttons covered its first and last letter on phones under ~390px. */
+            position: absolute; right: 16px; align-self: flex-start;
             background: var(--cell-active); color: var(--primary);
             border: 1px solid var(--cell-border-active);
             width: 38px; height: 38px; border-radius: 10px;
@@ -183,7 +185,8 @@
         .popup-words { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 3px 0 6px; }
         .popup-words.column { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
         .popup-chip { color: var(--text); font-size: 0.875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
-        /* Versus: in another player's word list, the words they got that I didn't (Tom 2026-12-27) */
+        /* Versus: the words they got that I didn't, in another player's word list (Tom 2026-12-27)
+           and, for all opponents together, in the scoreboard's own list (Tom 2026-12-28) */
         .popup-chip.theirs { color: #f97316; font-weight: 800; }
         body.dark .popup-chip.theirs { color: #fb923c; }
         .popup-remaining { font-size: 0.875rem; color: var(--text-muted); padding: 2px 0 0; font-style: italic; }
@@ -582,18 +585,6 @@
         .stats-body.in-r { animation: stIn 0.2s ease-out; --st-from: 28px; }
         @keyframes stIn { from { transform: translateX(var(--st-from)); opacity: 0.3; } to { transform: none; opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .stats-body.in-l, .stats-body.in-r { animation: none; } }
-        /* Under the first chart's key on both tabs (Tom, 2026-12-20; not sticky) */
-        .stats-slider { margin: 10px 0 4px; padding: 0 4px; }
-        .stats-slider-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); }
-        .stats-slider-top b { color: var(--text); font-weight: 600; }
-        /* A big handle, easy to grab on a phone (Tom, 2026-12-22: "I struggle to grab it") */
-        .stats-slider input { width: 100%; margin: 4px 0 0; height: 40px; background: transparent; -webkit-appearance: none; appearance: none; touch-action: none; cursor: pointer; }
-        .stats-slider input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--primary) var(--p, 100%), var(--st-grid) var(--p, 100%)); }
-        .stats-slider input::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--primary) var(--p, 100%), var(--st-grid) var(--p, 100%)); }
-        .stats-slider input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 34px; height: 34px; margin-top: -13px; border-radius: 50%;
-            background: #fff; border: 3px solid var(--primary); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
-        .stats-slider input::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 3px solid var(--primary); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
-        .stats-slider-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); padding: 0 13px; }
         .stats-sub { text-align: center; color: var(--text-muted); font-size: 12px; }
         .stats-headline { text-align: center; font-size: 20px; font-weight: 700; margin: 4px 0 10px; }
         .stats-h { font-weight: 700; text-align: center; margin: 14px 0 4px; }
@@ -606,6 +597,12 @@
         .stats-leg.press { gap: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
         .stats-leg.press span { padding: var(--lp, 6px); border-radius: 8px; }
         .stats-leg.press span.on { background: var(--st-tile); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+        /* The runs chart's key is the hints control (Tom, 2026-12-28; was a slider under it): touch
+           a number of hints and it stays. The ones left out fade. Tall, so it's easy to touch. */
+        .stats-leg.hint-key { padding: 9px 0; margin-top: 0; outline-offset: -2px; }
+        .stats-leg.hint-key span:not([data-k]) { padding-left: 2px; padding-right: 7px; cursor: default; }
+        .stats-leg.hint-key span[data-k] { transition: opacity .15s; }
+        .stats-leg.hint-key span.off { opacity: .35; }
         .st-nums, .st-you { pointer-events: none; }
         .st-num { transition: transform .15s ease-out; }
         .stats-card svg, .stats-svg { width: 100%; height: auto; display: block; overflow: visible;
@@ -7261,12 +7258,17 @@ function renderScoreboard(data) {
     sep.style.cssText = 'border-top:3px solid var(--text-muted);margin:4px 0 2px';
     sb.appendChild(sep);
 
-    buildWordGroup(sb, roomFoundWords, validWords, 'Your Words', foundBonusWords);
+    // The words any opponent found and I didn't are the same orange as in their pop-up (Tom,
+    // 2026-12-28). They turn orange together with the scores, not one player at a time.
+    const theirs = reveal ? new Set(entries.filter(e => e.pid !== playerId).flatMap(e => e.roundWords)) : null;
+    buildWordGroup(sb, roomFoundWords, validWords, 'Your Words', foundBonusWords, null, theirs);
 }
 
 // mine (optional, Versus): my own words { words, bonus }. Words in foundSet that aren't
 // in mine are the ones this player got and I didn't: bold bright orange.
-function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet, mine) {
+// theirs (optional, my own list on the scoreboard): every word the opponents found. The
+// ones that aren't in foundSet get the same orange.
+function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet, mine, theirs) {
     if (label) {
         const title = document.createElement('div');
         title.style.cssText = 'font-size:0.82rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:4px 0 2px';
@@ -7298,6 +7300,7 @@ function buildWordGroup(container, foundSet, allWords, label, bonusFoundSet, min
                 const chip = document.createElement('span'); chip.className = 'popup-chip'; chip.textContent = w;
                 if (foundSet.has(w) && mine && !mine.words.has(w)) chip.classList.add('theirs');
                 else if (foundSet.has(w)) { chip.style.fontWeight = '700'; chip.style.color = '#16a34a'; }
+                else if (theirs?.has(w)) chip.classList.add('theirs');
                 wl.appendChild(chip);
             });
             sec.appendChild(wl);
@@ -9500,10 +9503,12 @@ var gStats = (() => {
     // segs[w]: pieces of row w (w words) with how many runs are there; ends: the squares.
     // q: times rounded to steps of q, only when there are so many runs that exact pieces
     // would be too many to draw.
+    // K: only the parts played with up to K hints used so far (Tom, 2026-12-28: "just remove
+    // the portion that uses that many hints", not the whole game). A run stops where it went over.
     // max (what full brightness stands for): the most runs together for at least 1/60 of
     // the chart (15 s on a 15-minute one, like the old squares), so a moment when three
     // runs cross doesn't make every other band look dim.
-    function heatBands(pl, N, XM, q = 0) {
+    function heatBands(pl, N, XM, q = 0, K = 4) {
         const r = t => q ? Math.round(t / q) * q : t;
         const rows = Array.from({ length: N + 1 }, () => []), ends = [];
         for (const p of pl) {
@@ -9512,11 +9517,12 @@ var gStats = (() => {
             const lvl = t => Math.min(4, base + hs.filter(h => h <= t).length);
             for (let k = 0; k <= p.ts.length && k <= N; k++) {
                 const a = k ? p.ts[k - 1] : 0, b = k < p.ts.length ? p.ts[k] : last;
+                const piece = (from, to) => { const l = lvl(from); if (l <= K && r(to) > r(from)) rows[k].push([r(from), r(to), l]); };
                 let x = a;
-                for (const h of hs) if (h > a && h < b) { if (r(h) > r(x)) rows[k].push([r(x), r(h), lvl(x)]); x = h; }
-                if (r(b) > r(x)) rows[k].push([r(x), r(b), lvl(x)]);
+                for (const h of hs) if (h > a && h < b) { piece(x, h); x = h; }
+                piece(x, b);
             }
-            if (p.ts.length <= N) ends.push({ w: p.ts.length, t: last, fin: p.fin, lv: lvl(last) });
+            if (p.ts.length <= N && lvl(last) <= K) ends.push({ w: p.ts.length, t: last, fin: p.fin, lv: lvl(last) });
         }
         let max = 0, maxAny = 1, count = ends.length;
         const segs = rows.map(iv => {
@@ -9542,9 +9548,9 @@ var gStats = (() => {
     }
     // Exact, unless that's more than about 6000 pieces (hundreds of players): then times
     // are rounded to a fraction of a pixel, doubling until it fits.
-    function heatBandsFit(pl, N, XM) {
-        let h = heatBands(pl, N, XM);
-        for (let q = XM / 600; h.count > 6000 && q < XM / 20; q *= 2) h = heatBands(pl, N, XM, q);
+    function heatBandsFit(pl, N, XM, K) {
+        let h = heatBands(pl, N, XM, 0, K);
+        for (let q = XM / 600; h.count > 6000 && q < XM / 20; q *= 2) h = heatBands(pl, N, XM, q, K);
         return h;
     }
     // Runs-chart colours. Light: on white, like the share graph. Dark (Tom, 2026-12-20): dark
@@ -9566,7 +9572,7 @@ var gStats = (() => {
         }
         // Rows are centred on their word count, the top one too: it pokes half a row above
         // the top line, so the lines end in its middle (Y() would hold it below the top).
-        const hb = heatBandsFit(pl, N, XM), rowY = w => T + H - (w + 0.5) / N * H, rowH = H / N + 0.3;
+        const hb = heatBandsFit(pl, N, XM, o.k), rowY = w => T + H - (w + 0.5) / N * H, rowH = H / N + 0.3;
         // One layer per number of hints used so far, orange (none) on top; each layer's
         // brightness is how many runs are in it. The pop-up says how many had used hints.
         const HC = [P.heat, ...blues()];
@@ -9596,7 +9602,7 @@ var gStats = (() => {
         // Everyone's progress (o.avgFin; Tom, 2026-12-21, "Option A"): the players who
         // finished, averaged word by word, so it always sits between the finished runs and
         // ends at their average finish time. Until someone finishes, it's the average number
-        // of words found at each moment, everyone counted.
+        // of words found at each moment, everyone counted. o.avgFin: whole runs, never cut at a hint.
         // Your runs (o.avgRuns; Tom, 2026-12-24: "the graph and the number should match"):
         // the same finished games as the Average number at the top (today's too), and it ends
         // exactly at that Average, with the gold arrow. Your puzzles have different numbers of
@@ -9607,7 +9613,7 @@ var gStats = (() => {
         // short of the Average.)
         let avgD = null, avgEnd = null, avgTop = null;
         if (o.avgFin) {
-            const F = pl.filter(p => p.fin && p.ts.length);
+            const F = o.avgFin.filter(p => p.fin && p.ts.length);
             if (F.length) {
                 // A finisher has every word by their finish time (a word added to the puzzle
                 // after they played has no find time of its own).
@@ -9618,10 +9624,10 @@ var gStats = (() => {
                 }
                 avgEnd = Math.max(prev, F.reduce((a, p) => a + p.last, 0) / F.length);
                 avgD = step(avg, avgEnd);
-            } else if (pl.length) {
-                const all = pl.flatMap(p => p.ts).sort((a, b) => a - b);
+            } else if (o.avgFin.length) {
+                const all = o.avgFin.flatMap(p => p.ts).sort((a, b) => a - b);
                 let d = `M${X(0)},${Y(0)}`, w = 0;
-                for (const t of all) { d += `L${X(t)},${Y(w)}`; w += 1 / pl.length; d += `L${X(t)},${Y(w)}`; }
+                for (const t of all) { d += `L${X(t)},${Y(w)}`; w += 1 / o.avgFin.length; d += `L${X(t)},${Y(w)}`; }
                 avgD = d;
             }
         } else if (o.avgRuns && o.avgEnd != null) {
@@ -9889,8 +9895,9 @@ var gStats = (() => {
 
     const sw = (c, w, h, round) => `<i style="width:${w}px;height:${h}px;background:${c};${round ? 'border-radius:50%;' : ''}"></i>`;
     // The runs key: you, the average, then the hint colours (Tom, 2026-12-23: was one orange "Everyone")
-    const raceLegend = (a, b) => { const P = racePal(); return `<div class="stats-leg"><span>${sw(P.key, 14, 3)}${a}</span><span>${sw(P.avg, 14, 2)}${b}</span>`
-        + [P.heat, ...blues()].map((c, h) => `<span>${sw(c, 10, 10)}${h === 4 ? '4 hints' : h}</span>`).join('') + '</div>'; };
+    // and touching a number of hints picks how much of the runs shows (wireHints)
+    const raceLegend = (a, b, aria) => { const P = racePal(); return `<div class="stats-leg press hint-key" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="4" aria-label="${aria}"><span>${sw(P.key, 14, 3)}${a}</span><span>${sw(P.avg, 14, 2)}${b}</span>`
+        + [P.heat, ...blues()].map((c, h) => `<span data-k="${h}">${sw(c, 10, 10)}${h === 4 ? '4 hints' : h}</span>`).join('') + '</div>'; };
     const slabLegend = who => `<div class="stats-leg press">${ROWN.map((n, i) => `<span data-r="${i}">${sw(rowc()[i], 9, 12)}${n}</span>`).join('')}<span data-r="you">${sw(GREEN, 9, 12)}${who}</span></div>`;
     const dotLegend = () => `<div class="stats-leg">${['0', '1', '2', '3', '4'].map((n, i) => `<span>${sw(rowc()[i], 9, 9, true)}${n}</span>`).join('')}<span>hints</span><span>${sw(GREEN, 11, 11, true)}You</span></div>`;
     const svgTag = (cls, h, label) => `<svg class="${cls}" viewBox="0 0 300 ${h}" role="img" aria-label="${label}"></svg>`;
@@ -10011,14 +10018,14 @@ var gStats = (() => {
         b.classList.add(tab === 'you' ? 'in-r' : 'in-l');
     }
     // Tom, 2026-12-19: swipe left for You, right for Global. Only a clearly sideways,
-    // quick swipe counts, so scrolling up and down never switches; the hints slider and the
+    // quick swipe counts, so scrolling up and down never switches; the runs key and the
     // finish-times key are left alone, since sliding along them is sideways too, and so is
     // a finger held on a chart and slid around it to read its numbers (u.scrub, wireTips).
     function wireSwipe(u, el) {
         let s = null;
         el.addEventListener('touchstart', e => {
             u.scrub = false;
-            s = e.touches.length === 1 && !e.target.closest('.stats-slider, .stats-leg.press')
+            s = e.touches.length === 1 && !e.target.closest('.stats-leg.press')
                 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
         }, { passive: true });
         el.addEventListener('touchmove', e => { if (e.touches.length > 1) s = null; }, { passive: true });
@@ -10168,6 +10175,7 @@ var gStats = (() => {
         ui.achTip.style.display = 'none';
         ui.share = null;   // set again once the tab has drawn
         ui.pic = null;
+        ui.setHints = null;
         ui.body.style.opacity = '';
         if (!p) ui.body.scrollTop = 0;
         if (ui.tab === 'you') { renderYou(); if (p) goSpot(p); } else renderGlobal(p);
@@ -10182,8 +10190,9 @@ var gStats = (() => {
             const over = () => l.scrollWidth > l.clientWidth + 0.5;
             // the tappable keys lose some of their padding first, then the words get smaller
             for (let pd = 5; over() && l.classList.contains('press') && pd >= 2; pd--) l.style.setProperty('--lp', pd + 'px ' + Math.max(1, pd - 2) + 'px');
-            let f = 11, g = 12;
-            while (over() && f > 6) { f -= 0.5; g = Math.max(3, g - 1); l.style.fontSize = f + 'px'; l.style.columnGap = g + 'px'; }
+            const g0 = l.classList.contains('press') ? 2 : 3;
+            let f = 11, g = l.classList.contains('press') ? 2 : 12;
+            while (over() && f > 6) { f -= 0.5; g = Math.max(g0, g - 1); l.style.fontSize = f + 'px'; l.style.columnGap = g + 'px'; }
         });
     }
     // Once the tab has drawn (Global waits for the players' data): fit the keys, then get the
@@ -10207,20 +10216,44 @@ var gStats = (() => {
     }
     addEventListener('resize', () => { if (ui) fitLegs(ui.body); });
 
-    // The hints slider (Global and You): k = include games with up to k hints. One value
-    // for both tabs, starting at 4 = all players, all hints (Tom, 2026-12-21: "User can
-    // slide to see the others"). Was: the hints you used on today's puzzle.
-    const sliderHtml = aria => `<div class="stats-slider">
-                <div class="stats-slider-top"><span>Hints used</span><b class="hint-lbl"></b></div>
-                <input type="range" min="0" max="4" step="1" aria-label="${aria}">
-                <div class="stats-slider-ticks"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span></div>
-            </div>`;
-    function wireSlider(body, label, draw) {
-        const input = body.querySelector('.stats-slider input'), lbl = body.querySelector('.hint-lbl');
-        input.value = ui.hints;
-        const go = () => { const k = ui.hints = Number(input.value); input.style.setProperty('--p', k / 4 * 100 + '%'); lbl.textContent = label(k); draw(k); };
-        input.addEventListener('input', go);
-        go();
+    // The hints control (Global and You): touch a number of hints in the runs key, or slide
+    // along it, like the finish-times key, but it stays when you let go (Tom, 2026-12-28; it
+    // was a slider under the key). k = up to k hints. One value for both tabs, starting at 4 =
+    // everything (Tom, 2026-12-21). The number nearest your finger is picked, so you don't have
+    // to hit it exactly. Arrow keys work too.
+    function wireHints(body, draw) {
+        const key = body.querySelector('.hint-key'), its = [...key.querySelectorAll('[data-k]')];
+        const set = k => {
+            ui.hints = k;
+            its.forEach((s, i) => { s.classList.toggle('on', i === k); s.classList.toggle('off', i > k); });
+            key.setAttribute('aria-valuenow', k);
+            draw(k);
+        };
+        const off = (s, x) => { const r = s.getBoundingClientRect(); return Math.max(r.left - x, x - r.right, 0); };
+        const pick = e => {
+            const d = its.map(s => off(s, e.clientX)), k = d.indexOf(Math.min(...d));
+            if (k !== ui.hints) set(k);
+        };
+        let down = false;
+        key.addEventListener('pointerdown', e => {
+            if (e.clientX < its[0].getBoundingClientRect().left - 3) return;   // on Today or the average
+            e.preventDefault();
+            down = true;
+            try { key.setPointerCapture(e.pointerId); } catch {}
+            pick(e);
+        });
+        key.addEventListener('pointermove', e => { if (down) pick(e); });
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) key.addEventListener(t, () => { down = false; });
+        key.addEventListener('contextmenu', e => e.preventDefault());
+        key.addEventListener('keydown', e => {
+            const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+            if (!d) return;
+            e.preventDefault();
+            const k = Math.max(0, Math.min(4, ui.hints + d));
+            if (k !== ui.hints) set(k);
+        });
+        ui.setHints = set;
+        set(ui.hints);
     }
 
     function renderGlobal(p) {
@@ -10251,8 +10284,7 @@ var gStats = (() => {
             <div class="stats-headline"></div>
             <div class="stats-h">Everyone's progress</div>
             <div class="stats-card">${svgTag('g-race', 232, "Heat map of players' words found over time, the average run as a solid line, your run in green")}</div>
-            ${raceLegend('You', 'Average run')}
-            ${sliderHtml('Include players who used up to this many hints')}
+            ${raceLegend('You', 'Average run', 'Show play with up to this many hints')}
             <div class="stats-h">Finish times</div>
             <div class="stats-sub g-fin"></div>
             ${svgTag('stats-svg g-slabs', 220, 'Finish times in ten groups, five slabs each: no hints at the front through all players at the back; your slab is green')}
@@ -10269,7 +10301,7 @@ var gStats = (() => {
         const every = me ? [...all, me] : all;
         const N = Math.max(you?.N || 0, ...all.map(p => p.N || p.ts.length));
         const xs = xScale(all.map(p => p.last), you);
-        const fullMax = heatBandsFit(every, N, xs.max).max;   // scale stays put as the slider moves
+        const fullMax = heatBandsFit(every, N, xs.max).max;   // scale stays put as the hints change
         const fins = every.filter(p => p.fin);
         body.querySelector('.g-fin').textContent = fins.length
             ? `${fmtM(fins.reduce((a, p) => a + p.last, 0) / fins.length)} average · ${Math.round(fins.length / every.length * 100)}% of all players finished`
@@ -10287,10 +10319,12 @@ var gStats = (() => {
             return 'Play this puzzle to see where you stand';
         };
         ui.share = { text: shareTextGlobal(t, headFor(4)) };   // shares with all hints (Tom, 2026-12-23)
-        wireSlider(body, k => k === 0 ? 'Players with no hints' : k === 4 ? 'All players' : `Players with 0–${k} hints`, k => {
+        // The runs lose only the parts with more than k hints; the headline, the average run
+        // and the dots go by whole players with up to k hints
+        wireHints(body, k => {
             const pl = all.filter(p => p.h <= k);
             body.querySelector('.stats-headline').textContent = headFor(k);
-            race(body.querySelector('.g-race'), every.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'You', avgFin: true, who: n => plural(n, 'player', 'players') });
+            race(body.querySelector('.g-race'), every, { N, xs, k, max: fullMax, you, youName: 'You', avgFin: every.filter(p => p.h <= k), who: n => plural(n, 'player', 'players') });
             dots(body.querySelector('.g-dots'), pl, you, N, xs);
         });
     }
@@ -10302,7 +10336,7 @@ var gStats = (() => {
         if (ui.hints == null) ui.hints = 4;
         const played = entries.length;
         const finished = entries.filter(([, e]) => e.f != null);
-        // The numbers at the top follow the hints slider (Tom, 2026-12-22); no Best time
+        // The numbers at the top follow the hints picked in the runs key (Tom, 2026-12-22); no Best time
         // (it's in Fastest game, with the hints breakdown when you hold it).
         // The Average (seconds) and the gold average line in Your runs come from the same
         // finished games, so the line ends on the number (Tom, 2026-12-24)
@@ -10366,8 +10400,7 @@ var gStats = (() => {
         body.innerHTML = `<div class="stats-kpi"></div>
             <div class="stats-h">Your runs</div>
             <div class="stats-card">${svgTag('y-race', 232, "Heat map of your past runs, your average run as a solid line, today's run in green")}</div>
-            ${raceLegend('Today', 'Your average')}
-            ${sliderHtml('Include your games with up to this many hints')}
+            ${raceLegend('Today', 'Your average', 'Show play with up to this many hints')}
             <div class="stats-h">Your finish times</div>
             ${svgTag('stats-svg y-slabs', 220, "Your finish times in ten groups by hints used; today's slab is green")}
             ${slabLegend('Today')}
@@ -10383,17 +10416,17 @@ var gStats = (() => {
         const lens = past.map(p => p.ts.length).sort((a, b) => a - b);
         const N = Math.max(you?.N || 0, you?.ts.length || 0, lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.95))] : 0, 1);
         const xs = xScale(past.map(p => p.last), you);
-        const fullMax = heatBandsFit(past, N, xs.max).max;   // scales stay put as the slider moves
-        wireSlider(body, k => (k === 0 ? 'Your games with no hints' : k === 4 ? 'All your games' : `Your games with 0–${k} hints`)
-                + (past.some(p => p.h <= k) ? '' : ' (none yet)'),
-            k => {
-                body.querySelector('.stats-kpi').innerHTML = kpiFor(k).map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
-                const av = avgSecFor(k);
-                const avgRuns = finFor(k).filter(([, e]) => e.r?.length).map(([, e]) => ({
-                    ts: e.r.filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b), last: e.f / 60 }));
-                race(body.querySelector('.y-race'), past.filter(p => p.h <= k), { N, xs, max: fullMax, you, youName: 'Today',
-                    avgRuns, avgEnd: av != null ? av / 60 : null, who: n => `${n} of your games` });
-            });
+        const fullMax = heatBandsFit(past, N, xs.max).max;   // scales stay put as the hints change
+        // The runs lose only the parts with more than k hints; the numbers at the top and the
+        // average line go by whole games with up to k hints
+        wireHints(body, k => {
+            body.querySelector('.stats-kpi').innerHTML = kpiFor(k).map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+            const av = avgSecFor(k);
+            const avgRuns = finFor(k).filter(([, e]) => e.r?.length).map(([, e]) => ({
+                ts: e.r.filter(Number.isFinite).map(s => s / 60).sort((a, b) => a - b), last: e.f / 60 }));
+            race(body.querySelector('.y-race'), past, { N, xs, k, max: fullMax, you, youName: 'Today',
+                avgRuns, avgEnd: av != null ? av / 60 : null, who: n => `${n} of your games` });
+        });
         const pastFin = entries.filter(([d, e]) => d !== date && e.f != null).map(([, e]) => ({ h: e.h || 0, fin: true, last: e.f / 60 }));
         const ys = body.querySelector('.y-slabs');
         wireKey(ys.nextElementSibling, slabs(ys, pastFin, you, 'your games', 'Today'));
@@ -10404,8 +10437,8 @@ var gStats = (() => {
     // Text and one picture, straight into the phone's share sheet: no pop-up first
     // (Tom, 2026-12-23). Only where the browser can't share a picture (some computers)
     // does the share pop-up come up instead, to copy the text or save the picture.
-    // Shares the tab and puzzle on screen, always with all hints (the slider is set to 4
-    // just for the picture, then put back). Nothing is stored or read for it.
+    // Shares the tab and puzzle on screen, always with all hints (set to 4 just for
+    // the picture, then put back). Nothing is stored or read for it.
     const shareLink = t => t === 'mini' ? 'gobblegle.com/?wattle' : 'gobblegle.com';
     const shareTextGlobal = (t, head) => `Check out my gobblegle ${t === 'mini' ? 'wattle ' : ''}ranking!\n\n${head}\n🦃 ${shareLink(t)} 🦃\n`;
     const pictureFile = cv => { try { return new File([dataURLToBlob(cv.toDataURL('image/jpeg', 0.88))], 'gobblegle-stats.jpg', { type: 'image/jpeg' }); } catch { return 'none'; } };
@@ -10454,11 +10487,11 @@ var gStats = (() => {
         return { url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy)), vb, x, y, w, h };
     }
     async function statsPicture(u) {
-        const body = u.body, input = body.querySelector('.stats-slider input'), was = input?.value;
+        const body = u.body, was = u.hints;
         const S = 2.15, W = 680, PAD = (W - 300 * S) / 2, dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const setK = v => { if (input && input.value !== v) { input.value = v; input.dispatchEvent(new Event('input')); } };
+        const setK = v => { if (u.setHints && u.hints !== v) u.setHints(v); };
         let parts;
-        setK('4');
+        setK(4);
         try {
             parts = [...body.querySelectorAll('svg')].filter(s => /\b[gy]-(race|slabs|dots)\b/.test(s.getAttribute('class') || '')).map(svg => {
                 const block = svg.closest('.stats-card') || svg, above = [];
