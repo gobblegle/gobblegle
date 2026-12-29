@@ -10308,19 +10308,35 @@ var gStats = (() => {
             : 'No one has finished yet';
         const gs = body.querySelector('.g-slabs');
         wireKey(gs.nextElementSibling, slabs(gs, all, you, 'players', 'You'));
+        // The headline judges the other runs exactly as the chart shows them with up to k hints:
+        // each one stops where the player used one hint more (cut).
+        const shownRuns = k => all.map(p => {
+            const hs = p.hs || [], base = Math.max(0, p.h - hs.length);   // hints with no known time count from the start
+            const cut = base > k ? 0 : hs[k - base] ?? Infinity;
+            return { ts: p.ts, cut, end: Math.min(p.last, cut), fin: p.fin && cut > p.last };
+        }).filter(r => r.cut > 0);
         const headFor = k => {
-            const pl = all.filter(p => p.h <= k);
-            if (!pl.length) return 'No players with these hints yet';
-            if (you?.fin) return `Faster than ${Math.round(pl.filter(p => !p.fin || p.last > you.T).length / pl.length * 100)}% of players`;
+            const runs = shownRuns(k);
+            if (!runs.length) return 'No players with these hints yet';
+            if (you?.fin) {
+                // Only players whose result against you is certain (Tom, 2026-12-28): they
+                // finished, or they're already past your finish time and still not done, so they
+                // can't catch up. Someone who isn't there yet could still beat you: left out.
+                const known = runs.filter(r => r.fin || r.end > you.T);
+                if (!known.length) return all.some(p => p.fin) ? 'No finishers with these hints yet' : 'No one else has finished yet';
+                return `Faster than ${Math.round(known.filter(r => r.end > you.T).length / known.length * 100)}% of players`;
+            }
             if (you && you.ts.length) {
+                // Still playing: words found by this moment. Whoever finished before it beat you.
                 const at = you.T, mine = you.ts.length;
-                return `Ahead of ${Math.round(pl.filter(p => p.ts.filter(x => x <= at).length < mine).length / pl.length * 100)}% of players`;
+                const ahead = runs.filter(r => !(r.fin && r.end <= at) && r.ts.filter(x => x <= at && x <= r.cut).length < mine);
+                return `Ahead of ${Math.round(ahead.length / runs.length * 100)}% of players`;
             }
             return 'Play this puzzle to see where you stand';
         };
         ui.share = { text: shareTextGlobal(t, headFor(4)) };   // shares with all hints (Tom, 2026-12-23)
-        // The runs lose only the parts with more than k hints; the headline, the average run
-        // and the dots go by whole players with up to k hints
+        // The runs lose only the parts with more than k hints; the headline judges what's left;
+        // the average run and the dots go by whole players with up to k hints
         wireHints(body, k => {
             const pl = all.filter(p => p.h <= k);
             body.querySelector('.stats-headline').textContent = headFor(k);
