@@ -1209,6 +1209,7 @@ let bonusWords = new Set(), foundBonusWords = new Set();
 let wordCanonicalPaths = new Map(); // word -> { startKey, keys: number[] }
 let preloadedWords = null;    // pre-computed word list from Firebase (avoids full dict download)
 let preloadedBonusWords = null; // pre-computed Linguist Bonus list from Firebase
+let preloadedFlames = null;     // the difficulty rating saved with the puzzle (null: none, the page works one out)
 let gameWordSelections = new Set(); // excluded words loaded from Firebase
 let gameWordApprovals = new Set();  // ✓ words from Firebase (count even if not in the dictionary)
 // The editor's Review dictionary (Firebase dictionaryEdits): WORD → 'added' | 'deleted'.
@@ -2206,6 +2207,7 @@ function processDictText(text) {
 async function loadBoardConfig(wantDate) {
     preloadedWords = null;
     preloadedBonusWords = null;
+    preloadedFlames = null;
     currentBoardDate = null;
     const today = getPuzzleDate();
     try {
@@ -2219,6 +2221,7 @@ async function loadBoardConfig(wantDate) {
                 boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
                 if (cfg.words?.length) preloadedWords = new Set(cfg.words);
                 if (cfg.bonusWords?.length) preloadedBonusWords = new Set(cfg.bonusWords);
+                preloadedFlames = cfg.flames ?? null;
                 currentBoardDate = wantDate;
                 cacheDailyConfig(wantDate, cfg);
                 return;
@@ -2232,6 +2235,7 @@ async function loadBoardConfig(wantDate) {
                 boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
                 if (cfg.words?.length) preloadedWords = new Set(cfg.words);
                 if (cfg.bonusWords?.length) preloadedBonusWords = new Set(cfg.bonusWords);
+                preloadedFlames = cfg.flames ?? null;
                 currentBoardDate = today;
                 cacheDailyConfig(today, cfg);
                 return;
@@ -2244,6 +2248,7 @@ async function loadBoardConfig(wantDate) {
                     boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
                     if (cfg.words?.length) preloadedWords = new Set(cfg.words);
                     if (cfg.bonusWords?.length) preloadedBonusWords = new Set(cfg.bonusWords);
+                    preloadedFlames = cfg.flames ?? null;
                     return;
                 }
             }
@@ -2261,6 +2266,7 @@ async function loadBoardConfig(wantDate) {
             boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
             if (cfg.words?.length) preloadedWords = new Set(cfg.words);
             if (cfg.bonusWords?.length) preloadedBonusWords = new Set(cfg.bonusWords);
+            preloadedFlames = cfg.flames ?? null;
             return;
         } catch {}
     }
@@ -2282,10 +2288,16 @@ async function refreshBoardConfigInBackground() {
         if (!snap || !snap.exists()) return;
         const cfg = snap.val();
         cacheDailyConfig(today, cfg);
-        if (JSON.stringify(cfg.cells) === renderedCells) return; // unchanged — leave the game alone
+        if (JSON.stringify(cfg.cells) === renderedCells) {   // unchanged — leave the game alone…
+            // …but take the rating saved with it if that is new (an older saved copy of the puzzle has none)
+            const saved = cfg.flames ?? null;
+            if (!roomMode && currentBoardDate === today && saved !== preloadedFlames) { preloadedFlames = _wordsFlames = saved; paintDifficulty(); }
+            return;
+        }
         boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
         preloadedWords = cfg.words?.length ? new Set(cfg.words) : null;
         preloadedBonusWords = cfg.bonusWords?.length ? new Set(cfg.bonusWords) : null;
+        preloadedFlames = cfg.flames ?? null;
         currentBoardDate = today;
         loadProgress();
         calculateValidWords();
@@ -2318,7 +2330,7 @@ function cacheDailyConfig(date, cfg) {
     try {
         localStorage.setItem(CFG_CACHE_KEY(), JSON.stringify({
             date, rows: cfg.rows, cols: cfg.cols, cells: cfg.cells,
-            words: cfg.words || null, bonusWords: cfg.bonusWords || null
+            words: cfg.words || null, bonusWords: cfg.bonusWords || null, flames: cfg.flames ?? null
         }));
     } catch {}
 }
@@ -2332,6 +2344,7 @@ function loadCachedDailyConfig(date) {
         boardRows = c.rows; boardCols = c.cols; boardCells = c.cells;
         preloadedWords = c.words?.length ? new Set(c.words) : null;
         preloadedBonusWords = c.bonusWords?.length ? new Set(c.bonusWords) : null;
+        preloadedFlames = c.flames ?? null;
         currentBoardDate = date;
         return true;
     } catch { return false; }
@@ -2675,6 +2688,7 @@ async function loadDailyBoard(date) {
         boardRows = cfg.rows; boardCols = cfg.cols; boardCells = cfg.cells;
         preloadedWords = cfg.words?.length ? new Set(cfg.words) : null;
         preloadedBonusWords = cfg.bonusWords?.length ? new Set(cfg.bonusWords) : null;
+        preloadedFlames = cfg.flames ?? null;
         currentBoardDate = date;
         cacheDailyConfig(date, cfg);
 
@@ -2931,7 +2945,7 @@ window.addEventListener('DOMContentLoaded', async () => {
                 }
             } catch {}
             // Reset in-memory state the failed run may have half-populated.
-            preloadedWords = null; preloadedBonusWords = null; currentBoardDate = null;
+            preloadedWords = null; preloadedBonusWords = null; preloadedFlames = null; currentBoardDate = null;
             try {
                 await loadBoardConfig();
                 if (!preloadedWords) await loadDictionary();
@@ -5366,19 +5380,26 @@ function foundLabel(n) {
     return `Found: ${n} / ${validWords.size}${b ? ` <span class="fb-plus">+${b}</span>` : ''}`;   // the +N grey and not bold, like Linguist Bonus words (Tom 2026-12-22)
 }
 // ── Difficulty: 0–5 flames, filled to the decimal ───────────────────────────
-// Same sums as the editor's flames (DIFFICULTY FLAMES in editor.html): change both together,
-// then run difficulty/parity.mjs. The likely time to find every word. Daily and Mini each have
-// their own formula and their own scale: [minutes for 1 flame, for 5].
+// The likely time to find every word. A daily puzzle (Daily or Mini) CARRIES its rating: the
+// editor works it out and saves it with the puzzle ("flames"), and this page shows that number
+// as it is. So a puzzle's rating never changes once its day has come, whatever is later done to
+// the formula (Tom, 2026-12-31).
+// A board with no saved rating is worked out here, with the SAME sums as the editor's
+// (DIFFICULTY FLAMES in editor.html): change both together, then run difficulty/parity.mjs.
+// That is every Versus board (a 3×3 is rated like a Mini, a bigger one like a Daily), and a
+// puzzle the editor hasn't saved a rating with yet.
 //   Daily: the number of words, less when many are another word plus an ending.
-//   Mini (Tom, 2026-12-31): the number of different words (the ones that are another word plus an
-//   ending left out), more when many are long and uncommon, less when many have a "sibling" one
-//   letter apart (MILK / SILK).
+//   Mini: the number of different words (the ones that are another word plus an ending left
+//   out), more when many are long and uncommon, less when many have a "sibling" one letter apart
+//   (MILK / SILK). "Uncommon" needs a word list, which is fetched only when a Mini-type board
+//   has to be worked out here (Tom: Versus must show the same rating; "they can download the list").
+// Each has its own scale: [minutes for 1 flame, for 5].
 const DIFF_SCALE = { daily: [12, 48], mini: [4, 16.5] };
 const DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
 // The 6+ letter words among the 20,000 most used in English books (common_long_words.txt): a
-// Mini's long words that are NOT in it count as uncommon. null until the list has arrived.
+// Mini's long words that are NOT in it count as uncommon. null until the list has been fetched.
 let diffCommon = null;
-function difficultyFlames(words, track) {   // null = a Mini that can't be rated yet (list not in)
+function difficultyFlames(words, track) {   // null = a Mini-type board that can't be rated yet (list not in)
     const n = words.size;
     if (!n) return 0;
     const isEnding = w => DIFF_ENDINGS.some(e => w.endsWith(e) && (words.has(w.slice(0, -e.length)) || words.has(w.slice(0, -e.length) + 'E')));
@@ -5401,18 +5422,24 @@ function difficultyFlames(words, track) {   // null = a Mini that can't be rated
     const [lo, hi] = DIFF_SCALE[track];
     return Math.max(0.2, Math.min(5, 1 + 4 * Math.log(sec / 60 / lo) / Math.log(hi / lo)));
 }
+// The rating to show: the one saved with the puzzle when it has one (no word list needed),
+// else worked out from its words (null while a Mini-type board waits for the list).
+function puzzleFlames(saved, words, track) {
+    return typeof saved === 'number' && saved >= 0.2 && saved <= 5 ? saved : difficultyFlames(words, track);
+}
 let _wordsTrack = 'daily';   // which track validWords belongs to: while a switch is still loading, gameMode is already the new one
+let _wordsFlames = null;     // …and the rating saved with that puzzle, if it has one
 function paintDifficulty() {
     const box = document.getElementById('difficulty');
     box.style.display = validWords.size ? '' : 'none';
     // Versus boards are neither Daily nor Mini: a 3×3 is rated like a Mini, a bigger one like a Daily
-    if (validWords.size) paintFlames(box, validWords, roomMode ? (boardRows * boardCols <= 9 ? 'mini' : 'daily') : _wordsTrack);
+    if (validWords.size) paintFlames(box, validWords, roomMode ? (boardRows * boardCols <= 9 ? 'mini' : 'daily') : _wordsTrack, roomMode ? null : _wordsFlames);
 }
-function paintFlames(box, words, track) {   // box: a .diff with its .diff-flames (the game's Found row, and the tutorial's)
-    const n = difficultyFlames(words, track), full = Math.floor(n);
-    // A Mini before the common-words list is in: keep the space, show nothing, draw it when the list arrives
+function paintFlames(box, words, track, saved) {   // box: a .diff with its .diff-flames (the game's Found row, and the tutorial's)
+    const n = puzzleFlames(saved, words, track), full = Math.floor(n);
+    // No saved rating and the common-words list isn't in: keep the space, show nothing, fetch the list, draw when it arrives
     box.querySelector('.diff-flames').style.visibility = n === null ? 'hidden' : '';
-    if (n === null) { _diffWaiting.set(box, [words, track]); box.title = 'Difficulty'; box.setAttribute('aria-label', box.title); return; }
+    if (n === null) { _diffWaiting.set(box, [words, track, saved]); box.title = 'Difficulty'; box.setAttribute('aria-label', box.title); loadCommonLong(); return; }
     _diffWaiting.delete(box);
     const cut = 100 - (full * 18 + (n - full) * 13.6) / 86 * 100;   // flames are 13.6 wide, 4.4 apart
     const svg = (cls, css) => `<svg class="${cls}" style="${css}" viewBox="0 0 86 20" aria-hidden="true">` + [0, 18, 36, 54, 72].map(x =>
@@ -5421,25 +5448,29 @@ function paintFlames(box, words, track) {   // box: a .diff with its .diff-flame
     box.title = `Difficulty: ${n.toFixed(1)} of 5 flames`;
     box.setAttribute('aria-label', box.title);
 }
-// The common-words list for the Mini rating: from this device if it has it, else fetched once and kept.
+// The common-words list for working a Mini-type rating out here. NOT fetched when the page loads:
+// only when a board with no saved rating needs it (paintFlames), or a Versus room is entered.
+// From this device if it has it, else fetched once and kept.
 const COMMON_CACHE_KEY = 'G2_common_v1', COMMON_FILE = './common_long_words.txt';
-const _diffWaiting = new Map();   // flame boxes asked for before the list was in: box → [words, track]
-async function loadCommonLong() {
-    const looksRight = t => !!t && /^[A-Z]{6,}\s/.test(t);
-    let text = null;
-    try { text = localStorage.getItem(COMMON_CACHE_KEY); } catch {}
-    if (!looksRight(text)) {
-        text = null;
-        try { const res = await fetch(COMMON_FILE); if (res.ok) text = await res.text(); } catch {}
-        if (!looksRight(text)) return;   // no list this visit: Minis stay without flames
-        try { localStorage.setItem(COMMON_CACHE_KEY, text); } catch {}
-    }
-    diffCommon = new Set(text.split(/\s+/).filter(Boolean));
-    const waiting = [..._diffWaiting];
-    _diffWaiting.clear();
-    for (const [box, [words, track]] of waiting) paintFlames(box, words, track);
+const _diffWaiting = new Map();   // flame boxes waiting for the list: box → [words, track, saved]
+let _commonLoading = null;
+function loadCommonLong() {
+    return _commonLoading || (_commonLoading = (async () => {
+        const looksRight = t => !!t && /^[A-Z]{6,}\s/.test(t);
+        let text = null;
+        try { text = localStorage.getItem(COMMON_CACHE_KEY); } catch {}
+        if (!looksRight(text)) {
+            text = null;
+            try { const res = await fetch(COMMON_FILE); if (res.ok) text = await res.text(); } catch {}
+            if (!looksRight(text)) { setTimeout(() => { _commonLoading = null; }, 30000); return; }   // no list now: asked for again in half a minute at the soonest
+            try { localStorage.setItem(COMMON_CACHE_KEY, text); } catch {}
+        }
+        diffCommon = new Set(text.split(/\s+/).filter(Boolean));
+        const waiting = [..._diffWaiting];
+        _diffWaiting.clear();
+        for (const [box, [words, track, saved]] of waiting) paintFlames(box, words, track, saved);
+    })());
 }
-loadCommonLong();
 function updateScoreUI() {
     if (roomMode) return;
     document.getElementById('info-bar').classList.remove('vs');
@@ -6130,6 +6161,7 @@ function canSpellOnBoard(word) {
 }
 function calculateValidWords() {
     _wordsTrack = gameMode === 'mini' ? 'mini' : 'daily';
+    _wordsFlames = preloadedFlames;
     validWords.clear();
     bonusWords.clear();
     if (preloadedWords) {
@@ -6309,6 +6341,7 @@ async function initRoomMode(rid) {
     closeBurgerMenu();
 
     roomMode  = true;
+    loadCommonLong();   // a 3×3 Versus board is rated here, with the common-words list: have it in before the round
     roomId    = rid;
     playerId  = getPlayerId();
     roomRef   = db.ref(`rooms/${rid}`);
@@ -7047,6 +7080,7 @@ function renderRoomPlaying(data) {
     // This room board carries its own Linguist Bonus list — don't let the daily
     // puzzle's bonus words leak in. Reset found bonuses for the new round too.
     preloadedBonusWords = data.board.bonusWords?.length ? new Set(data.board.bonusWords) : null;
+    preloadedFlames = null;   // a Versus board has no saved rating: it is worked out
     foundBonusWords  = new Set();
     roomFoundWords   = new Set();
     roomScoreSubmitted = false;
@@ -8058,6 +8092,9 @@ function showPanel(panel) {
   const CYCLE_MS = 5000;   // one full demo loop
   const SWEEP_MS = 3800;   // time the "finger" takes to trace the path (then holds)
 
+  // The practice puzzle's difficulty, fixed (what the Mini sum gives its 36 words; checked by
+  // difficulty/parity.mjs), so a first-time player needs no word list for it.
+  const TUT_FLAMES = 5;
   const STEPS = [
     {
       text: 'Gobblegle is a path finding word game. Touch a letter and swipe through more letters to create words. Spell <b>GOBBLEGLE</b> below.',
@@ -8578,7 +8615,7 @@ function showPanel(panel) {
     $('tut-found-bar').style.display = on ? '' : 'none';
     $('tut-found-btn').textContent = flLabel();
     $('tut-found-btn').classList.toggle('calm', !!step.bulb);   // on the bulb page the bulb pulses instead
-    if (on) paintFlames($('tut-diff'), new Set(step.words), 'mini');
+    if (on) paintFlames($('tut-diff'), new Set(step.words), 'mini', TUT_FLAMES);
     $('tut-bottom-row').style.display = on ? '' : 'none';
     $('tut-bottom-row').style.visibility = step.bulb ? '' : 'hidden';
   }

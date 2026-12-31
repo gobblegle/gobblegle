@@ -1889,9 +1889,10 @@ function _edOpenAt(dateStr) {
 // filled in, once per sign-in. Until a puzzle has one, players can still read it.
 async function _edFixOpenAt() {
     if (!db) return;
-    for (const boards of ['dailyBoards', 'dailyMiniBoards']) {
+    for (const [boards, track] of [['dailyBoards', 'daily'], ['dailyMiniBoards', 'mini']]) {
+        let all = null;
         try {
-            const all = (await db.ref(boards).once('value')).val() || {};
+            all = (await db.ref(boards).once('value')).val() || {};
             const upd = {};
             for (const [date, b] of Object.entries(all)) {
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !b || typeof b !== 'object' || !b.rows) continue;
@@ -1901,6 +1902,16 @@ async function _edFixOpenAt() {
             const n = Object.keys(upd).length;
             if (n) { await db.ref().update(upd); console.log(`Puzzle lock: openAt set on ${n} ${boards}`); }
         } catch (e) { console.warn('Puzzle lock: openAt not set', e?.code || e); }
+        // The rating saved with each puzzle (see _diffFixups): filled in where a puzzle has none,
+        // and brought up to today's formula for the puzzles still to come. Past ones that have
+        // a rating are never touched.
+        if (all) try {
+            await _diffCommonReady;
+            const upd = {}, fix = _diffFixups(all, track, date => _edOpenAt(date) <= Date.now());
+            for (const [date, v] of Object.entries(fix)) upd[`${boards}/${date}/flames`] = v;
+            const n = Object.keys(upd).length;
+            if (n) { await db.ref().update(upd); console.log(`Difficulty: rating saved with ${n} ${boards}`); }
+        } catch (e) { console.warn('Difficulty: ratings not saved', e?.code || e); }
     }
 }
 let edSelectedDate  = _puzzleToday();
@@ -2205,6 +2216,7 @@ async function _loadDailyBoardIntoEditor(dateStr) {
         editorRows = cfg.rows; editorCols = cfg.cols;
         _edAddedWords = [];
         _edDelOk = cfg.delOk || null;
+        _edSavedRecs.set(`${edMini ? 'mini' : 'daily'}|${dateStr}`, { words: cfg.words || [], flames: cfg.flames });
         _resetPuzzleCustomizations(cfg);
         buildEditorTable(false, _edGapsAsBlocked(cfg.cells, cfg.rows, cfg.cols));
         _bbSetSeed(typeof cfg.seedWord === 'string' ? cfg.seedWord : null);
@@ -2249,8 +2261,14 @@ async function saveBoard() {
         // Deleted words tagged OK, kept only while it's still this board they were OK'd on.
         if (_delOkSet(_edDelOk, cells).size) payload.delOk = _edDelOk;
         payload.openAt = _edOpenAt(edSelectedDate);   // players can't read it before its day
+        // The rating is saved with the puzzle. One whose day has come keeps the rating it has (see _diffToSave).
+        await _diffCommonReady;
+        const prevRec = (await db.ref(`${EBOARDS()}/${edSelectedDate}`).once('value')).val();
+        const flames = _diffToSave(activeWords, edMini ? 'mini' : 'daily', payload.openAt <= Date.now(), prevRec);
+        if (flames !== null) payload.flames = flames;
         _vwOutdated();   // Validate All's copy of this board is about to be out of date
         await db.ref(`${EBOARDS()}/${edSelectedDate}`).set(payload);
+        _edSavedRecs.set(`${edMini ? 'mini' : 'daily'}|${edSelectedDate}`, { words: activeWords, flames: payload.flames });
         _vwOutdated();   // …and again, in case it was read while this was saving
         await db.ref(`${EDATES()}/${edSelectedDate}`).set(true);
         if (edAvailDates) edAvailDates[edSelectedDate] = true; // update local cache
@@ -3298,6 +3316,7 @@ async function _vwFlush() {
     if (!vw || vw.flushing || vw.stale) return;
     if (!vw.dirty.size) { if (!vw.updated.size && !vw.errors) _vwSaveNote('All these puzzles are up to date.', 'ok'); return; }
     vw.flushing = true;
+    await _diffCommonReady;   // the ratings below need the common-words list (a moment at most)
     const boards = [...vw.dirty]; vw.dirty.clear();
     const upd = {}, lists = new Map();
     for (const b of boards) {
@@ -3305,6 +3324,9 @@ async function _vwFlush() {
         const w = l.words.length ? l.words : null, bo = l.bonus.length ? l.bonus : null;
         upd[`${b.t.boards}/${b.date}/words`] = w;
         upd[`${b.t.boards}/${b.date}/bonusWords`] = bo;
+        // the rating saved with the puzzle follows its new word list (null takes it away with the last word)
+        l.flames = _diffToSave(l.words, b.t.track, _edOpenAt(b.date) <= Date.now(), b.cfg);
+        upd[`${b.t.boards}/${b.date}/flames`] = l.flames;
     }
     _vwSaveNote('Saving…');
     try {
@@ -3313,6 +3335,7 @@ async function _vwFlush() {
             const l = lists.get(b);
             b.cfg.words = l.words.length ? l.words : undefined;
             b.cfg.bonusWords = l.bonus.length ? l.bonus : undefined;
+            b.cfg.flames = l.flames === null ? undefined : l.flames;
             vw.updated.add(b);
         }
         vw.errors = 0;
@@ -4116,7 +4139,9 @@ function edOpenDeleted() {
 // ── DIFFICULTY FLAMES: 0–5, filled to the decimal, above every board ─────────
 // The likely time to find every word, from 211 puzzles Tom finished without hints
 // (Jul–Dec 2026). It's typically off by about 1.5×, so it's a guide, not a measurement.
-// Same sums as the game's flames (difficultyFlames in index.html): change both together,
+// THIS page is where a puzzle gets its rating: it is saved with the puzzle ("flames", see
+// _diffToSave below) and the game shows that saved number. For boards with no saved rating
+// (Versus) the game has the same sums (difficultyFlames in index.html): change both together,
 // then run difficulty/parity.mjs.
 //   Regular: how many words there are, and what share of them is another word of the
 //   puzzle plus an ending (TEST → TESTS), which makes it quicker.
@@ -4154,20 +4179,65 @@ function _diffFlames(words, track) {
     const min = _diffMinutes(words, track), [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
     return min === null ? null : min ? Math.max(0.2, Math.min(5, 1 + 4 * Math.log(min / lo) / Math.log(hi / lo))) : 0;
 }
+// ── The rating is SAVED WITH THE PUZZLE (Tom, 2026-12-31) ──
+// This page works the rating out and saves it with the puzzle (field "flames", two decimals);
+// the game shows that saved number and never needs the common-words list. Once a puzzle's day
+// has come, its saved rating is never changed again, so a later change to the formula leaves
+// past puzzles alone. Puzzles still to come always follow the formula as it is now.
+const _diffSavedOk = v => typeof v === 'number' && v >= 0.2 && v <= 5;
+// The rating to save with a puzzle (null = nothing to save). released: its day has come.
+// prev: the saved record this one replaces, if any.
+function _diffToSave(words, track, released, prev) {
+    if (!words.length) return null;
+    const had = prev && _diffSavedOk(prev.flames) ? prev.flames : null;
+    if (had !== null && released) {   // keeps its rating, unless its word list is being changed
+        const was = new Set(prev.words || []), now = new Set(words);
+        if (was.size === now.size && [...now].every(w => was.has(w))) return had;
+    }
+    const n = _diffFlames(words, track);
+    return n === null ? had : n ? Math.round(n * 100) / 100 : null;   // list not in yet: leave what it had
+}
+// At sign-in: the saved puzzles of one track that need a rating written, as { date: rating }.
+// Past ones only when they have none; coming ones whenever theirs isn't today's formula's.
+function _diffFixups(all, track, isReleased) {
+    const out = {};
+    for (const [date, b] of Object.entries(all || {})) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !b || typeof b !== 'object' || !Array.isArray(b.words) || !b.words.length) continue;
+        if (isReleased(date) && _diffSavedOk(b.flames)) continue;
+        const n = _diffFlames(b.words, track);
+        if (n === null) continue;
+        const want = Math.round(n * 100) / 100;
+        if (b.flames !== want) out[date] = want;
+    }
+    return out;
+}
 const _DIFF_SVG = '<svg viewBox="0 0 86 20" aria-hidden="true">' + [0, 18, 36, 54, 72].map(x =>
     `<g transform="translate(${x - 3.2})"><path d="M10.6 .5C11.2 4 16.8 6.8 16.8 12.6C16.8 16.7 13.8 19.5 10 19.5C6.2 19.5 3.2 16.7 3.2 12.7C3.2 9.9 4.6 7.9 6 6.3C6.2 8 6.8 9 7.9 9.6C7.6 6 8.4 2.6 10.6 .5z"/><path class="in" d="M10.2 10.2C10.6 12 13.2 12.9 13.2 15.4C13.2 17.3 11.8 18.5 10 18.5C8.2 18.5 6.8 17.3 6.8 15.5C6.8 13.4 9.6 12.6 10.2 10.2z"/></g>`).join('') + '</svg>';
 const _diffWaiting = new Map();   // flame boxes asked for before the common-words list was in: box → [words, track]
-function _diffPaint(box, words, track) {
+// saved: a rating to show as it is (the one saved with a puzzle whose day has come) in place of the formula's.
+function _diffPaint(box, words, track, saved) {
     if (!box) return;
     if (!box.firstChild) box.innerHTML = _DIFF_SVG + `<div class="diff-flames-on">${_DIFF_SVG}</div>`;
-    const n = _diffFlames(words, track), full = Math.floor(n);
+    const kept = _diffSavedOk(saved), n = kept ? saved : _diffFlames(words, track), full = Math.floor(n);
     if (n === null) _diffWaiting.set(box, [words, track]); else _diffWaiting.delete(box);   // a Mini before the list is in: empty flames now, drawn when it arrives
     box.lastChild.style.width = (full * 18 + (n - full) * 13.6) * 1.1 + 'px';   // flames are 13.6 wide, 4.4 apart, drawn at 1.1×
-    box.title = n === null ? 'Difficulty: one moment…' : n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 flames (about ${Math.max(1, Math.round(_diffMinutes(words, track)))} min)` : 'Difficulty: no words yet';
+    const [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
+    const min = kept ? lo * (hi / lo) ** ((n - 1) / 4) : n ? _diffMinutes(words, track) : 0;
+    box.title = n === null ? 'Difficulty: one moment…' : n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 flames (about ${Math.max(1, Math.round(min))} min)` : 'Difficulty: no words yet';
     box.setAttribute('aria-label', box.title);
 }
-// The common-words list for the Mini rating: same file and same saved copy as the game.
-(async () => {
+// One board: the saved record (word list + rating) of each puzzle it has opened or saved, by "track|date".
+// A puzzle whose day has come shows the rating saved with it, as players see it, until its word list changes.
+const _edSavedRecs = new Map();
+function _edKeptRating(words) {
+    const track = edMini ? 'mini' : 'daily', rec = _edSavedRecs.get(`${track}|${edSelectedDate}`);
+    if (!rec || !_diffSavedOk(rec.flames) || !words.length || _edOpenAt(edSelectedDate) > Date.now()) return null;
+    return _diffToSave(words, track, true, rec) === rec.flames ? rec.flames : null;
+}
+// The common-words list for the Mini rating: same file and same saved copy as the game (which
+// fetches it only for boards with no saved rating). Settles when the list is in, or can't be had,
+// or after 8 seconds at most, so a save that waits on it is never held up for long.
+const _diffCommonReady = Promise.race([new Promise(r => setTimeout(r, 8000)), (async () => {
     const looksRight = t => !!t && /^[A-Z]{6,}\s/.test(t);
     let text = null;
     try { text = localStorage.getItem('G2_common_v1'); } catch {}
@@ -4181,12 +4251,13 @@ function _diffPaint(box, words, track) {
     const waiting = [..._diffWaiting];
     _diffWaiting.clear();
     for (const [box, [words, track]] of waiting) if (box.isConnected) _diffPaint(box, words, track);
-})();
+})()]);
 
 // This puzzle's words, always listed (last on the One-board page).
 function renderWordList() {
     _edPaintDeleted();
-    _diffPaint(document.querySelector('#ob-table-wrap .diff-flames'), _edCurrentWords.length ? _edActivePuzzleWords() : [], edMini ? 'mini' : 'daily');
+    const obWords = _edCurrentWords.length ? _edActivePuzzleWords() : [];
+    _diffPaint(document.querySelector('#ob-table-wrap .diff-flames'), obWords, edMini ? 'mini' : 'daily', _edKeptRating(obWords));
     const container = document.getElementById('word-list-container');
     if (!_edCurrentWords.length) {
         container.innerHTML = '<div style="font-size:0.82rem;color:var(--text-muted)">No valid words yet</div>';
@@ -6344,10 +6415,13 @@ async function btPush() {
             lines.push('', `${_btFmtDate(aside.date)} has a board in One board you haven't saved. Pushing replaces it. To keep it, press Cancel and save it first.`);
         if (!confirm(lines.join('\n'))) { say(''); btRenderPush(); return; }
 
+        await _diffCommonReady;   // the ratings below need the common-words list (a moment at most)
         const paths = _btPaths(bt.track), updates = {};
         okItems.forEach((it, i) => {
             const p = _btPayload(it), d = targets[i];
             p.openAt = _edOpenAt(d);   // players can't read it before its day
+            const flames = _diffToSave(p.words || [], bt.track, p.openAt <= Date.now(), null);   // a new board on a free day: rated now
+            if (flames !== null) p.flames = flames;
             updates[`${paths.boards}/${d}`] = p;
             updates[`${paths.dates}/${d}`] = true;
             if (d === today) updates[paths.config] = p;   // today's board is mirrored live
@@ -7026,10 +7100,13 @@ async function fpSave() {
         }
         if (!confirm(lines.join('\n'))) { say(''); return; }
 
+        await _diffCommonReady;   // the ratings below need the common-words list (a moment at most)
         const upd = {}, payloads = new Map();
         for (const it of okItems) {
             const p = _fpPayload(it), paths = _btPaths(it.track);
             p.openAt = _edOpenAt(it.date);   // players can't read it before its day
+            const flames = _diffToSave(p.words || [], it.track, p.openAt <= Date.now(), it.cfg);   // the rating saved with the puzzle
+            if (flames !== null) p.flames = flames;
             payloads.set(it, p);
             upd[`${paths.boards}/${it.date}`] = p;
             upd[`${paths.dates}/${it.date}`] = true;
