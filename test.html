@@ -1181,6 +1181,25 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ── Responsive cell sizing ─────────────────────────────────────────────────
+// The screen height the board is sized from. On a phone the browser's own bars slide in and out when a
+// swipe scrolls the page, which changes innerHeight; sizing from that made the board shrink and grow.
+// So on touch screens it's the height with the bars showing (100svh), which stays the same. A few browsers
+// change that too: a small rise at the same width is ignored, so the board can't go back and forth.
+let _playH = null, _svhProbe = null;
+function playHeight() {
+    if (!matchMedia('(pointer: coarse)').matches) return window.innerHeight;
+    if (!_svhProbe) {
+        _svhProbe = document.createElement('div');
+        _svhProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100svh;visibility:hidden;pointer-events:none';
+        document.body.appendChild(_svhProbe);
+    }
+    const w = window.innerWidth;
+    let h = Math.min(_svhProbe.offsetHeight || Infinity, window.innerHeight);
+    if (_playH && _playH.w === w && h > _playH.h && h - _playH.h < 160) h = _playH.h;
+    _playH = { w, h };
+    return h;
+}
+
 function updateCellSize() {
     if (!boardRows || !boardCols) return;
     const gc = document.getElementById('game-container');
@@ -1198,7 +1217,7 @@ function updateCellSize() {
     const gapsV    = 30;
     const safetyV  = 8;
 
-    const availH = Math.max(60, window.innerHeight - headerH - roomBarH - infoBarH - previewH - timerH - rotateBtnH - paddingV - gapsV - safetyV);
+    const availH = Math.max(60, playHeight() - headerH - roomBarH - infoBarH - previewH - timerH - rotateBtnH - paddingV - gapsV - safetyV);
     const availW = Math.min(window.innerWidth - 32, 508);
 
     const gap = 8;

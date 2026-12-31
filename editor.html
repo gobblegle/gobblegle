@@ -112,7 +112,12 @@
         .table-wrap { overflow-x: auto; text-align: center; }
         /* Frame hugs the table; the + (insert) and × (delete) buttons sit in the
            margin around it, positioned by % so they line up with the row/column gaps. */
-        .grid-frame { position: relative; display: inline-block; margin: 28px 30px; text-align: left; vertical-align: top; }
+        .grid-frame { position: relative; display: inline-block; margin: 56px 30px 28px; text-align: left; vertical-align: top; }
+        /* Difficulty stars, centred above the + buttons that add columns (see DIFFICULTY STARS) */
+        .diff-stars { position: absolute; left: 50%; top: -53px; width: 116px; height: 20px; margin-left: -58px; color: #a3917f; }   /* the unfilled part: always shaded, so all five show */
+        body.dark .diff-stars { color: #6b584a; }
+        .diff-stars svg { position: absolute; left: 0; top: 0; width: 116px; height: 20px; fill: currentColor; }
+        .diff-stars-on { position: absolute; left: 0; top: 0; width: 0; height: 20px; overflow: hidden; color: #fbb01e; }
         .grid-ctrls { position: absolute; inset: 0; pointer-events: none; }
         .grid-btn {
             position: absolute; width: 20px; height: 20px; padding: 0; pointer-events: auto;
@@ -750,7 +755,7 @@
                (Wider grids scroll sideways inside their own card; the page stays put.)
                Grid margin must stay ≥ 27px: the +/× buttons sit 27px outside the grid. */
             .bt-card { padding: 10px 8px; }
-            .bt-card .grid-frame { margin: 28px; }
+            .bt-card .grid-frame { margin: 56px 28px 28px; }
 
             /* Push list: date + word count on top, the big word on its own line underneath. */
             .bt-date-row { flex-wrap: wrap; row-gap: 2px; padding: 7px 10px; }
@@ -926,6 +931,7 @@
     <div class="card ob-card" id="ob-board-card">
         <div class="table-wrap" id="ob-table-wrap">
             <div class="grid-frame">
+                <div class="diff-stars" role="img"></div>
                 <table class="editor-table" id="editor-table"></table>
                 <div class="grid-ctrls" id="grid-ctrls"></div>
             </div>
@@ -4105,9 +4111,42 @@ function edOpenDeleted() {
     });
 }
 
+// ── DIFFICULTY STARS: 0–5, filled to the decimal, above every board ─────────
+// The likely time to find every word, from 211 puzzles Tom finished without hints
+// (Jul–Dec 2026). Two things predicted it: how many words there are, and what share of
+// them is another word of the puzzle plus an ending (TEST → TESTS), which makes it
+// quicker. It's typically off by about 1.6×, so it's a guide, not a measurement.
+// Regular and Mini each have their own scale (Tom: a 5-star Mini is hard for a Mini).
+// [minutes for 1 star, minutes for 5]: about the easiest and hardest 5% of that side's
+// puzzles up to Dec 30, 2026.
+const _DIFF_SCALE = { daily: [12, 48], mini: [5, 13] };
+const _DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
+function _diffMinutes(words) {
+    const all = new Set(words);
+    if (!all.size) return 0;
+    let ends = 0;
+    for (const w of all) if (_DIFF_ENDINGS.some(e => w.endsWith(e) && (all.has(w.slice(0, -e.length)) || all.has(w.slice(0, -e.length) + 'E')))) ends++;
+    return Math.exp(1.143 + 1.598 * Math.log(all.size) - 1.691 * ends / all.size) / 60;
+}
+function _diffStars(words, track) {
+    const min = _diffMinutes(words), [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
+    return min ? Math.max(0.2, Math.min(5, 1 + 4 * Math.log(min / lo) / Math.log(hi / lo))) : 0;
+}
+const _DIFF_SVG = '<svg viewBox="0 0 116 20" aria-hidden="true">' + [0, 24, 48, 72, 96].map(x =>
+    `<path transform="translate(${x})" d="M10 0.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L10 15.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/>`).join('') + '</svg>';
+function _diffPaint(box, words, track) {
+    if (!box) return;
+    if (!box.firstChild) box.innerHTML = _DIFF_SVG + `<div class="diff-stars-on">${_DIFF_SVG}</div>`;
+    const n = _diffStars(words, track), full = Math.floor(n);
+    box.lastChild.style.width = (full * 24 + (n - full) * 20) + 'px';   // stars are 20 wide, 4 apart
+    box.title = n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 stars (about ${Math.max(1, Math.round(_diffMinutes(words)))} min)` : 'Difficulty: no words yet';
+    box.setAttribute('aria-label', box.title);
+}
+
 // This puzzle's words, always listed (last on the One-board page).
 function renderWordList() {
     _edPaintDeleted();
+    _diffPaint(document.querySelector('#ob-table-wrap .diff-stars'), _edCurrentWords.length ? _edActivePuzzleWords() : [], edMini ? 'mini' : 'daily');
     const container = document.getElementById('word-list-container');
     if (!_edCurrentWords.length) {
         container.innerHTML = '<div style="font-size:0.82rem;color:var(--text-muted)">No valid words yet</div>';
@@ -5928,7 +5967,8 @@ function _btGridFrame(it) {
     const frame = document.createElement('div'); frame.className = 'grid-frame';
     const table = document.createElement('table'); table.className = 'editor-table';
     const ctrls = document.createElement('div'); ctrls.className = 'grid-ctrls';
-    frame.append(table, ctrls);
+    const stars = document.createElement('div'); stars.className = 'diff-stars'; stars.setAttribute('role', 'img');
+    frame.append(stars, table, ctrls);
     _btBuildGrid(it, table, ctrls);
     return frame;
 }
@@ -6090,6 +6130,7 @@ function _btUpdateCardInfo(it, el) {
         const s = document.createElement('span'); if (isErr) s.className = 'err'; s.textContent = t;
         note.appendChild(s);
     });
+    _diffPaint(el.querySelector('.diff-stars'), ev && ev.connected ? (ev.active || ev.words) : [], bt.track);
     const grey = new Set(ev ? ev.grey : []);
     el.querySelectorAll('.editor-table input').forEach(inp => {
         inp.classList.toggle('exhausted', grey.has(+inp.dataset.r * it.cols + +inp.dataset.c));
@@ -6548,7 +6589,8 @@ function _fpGridFrame(it) {
     const frame = document.createElement('div'); frame.className = 'grid-frame';
     const table = document.createElement('table'); table.className = 'editor-table';
     const ctrls = document.createElement('div'); ctrls.className = 'grid-ctrls';
-    frame.append(table, ctrls);
+    const stars = document.createElement('div'); stars.className = 'diff-stars'; stars.setAttribute('role', 'img');
+    frame.append(stars, table, ctrls);
     _btBuildGrid(it, table, ctrls, { setTile: _fpSetTile, resize: _fpResize, label: _fpName(it) });
     return frame;
 }
@@ -6658,6 +6700,7 @@ function _fpUpdateCardInfo(it, el) {
         const s = document.createElement('span'); if (isErr) s.className = 'err'; s.textContent = t;
         note.appendChild(s);
     });
+    _diffPaint(el.querySelector('.diff-stars'), ev && ev.connected ? (ev.active || ev.words) : [], it.track);
     const grey = new Set(ev ? ev.grey : []);
     el.querySelectorAll('.editor-table input').forEach(inp => {
         inp.classList.toggle('exhausted', grey.has(+inp.dataset.r * it.cols + +inp.dataset.c));
