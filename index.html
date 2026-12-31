@@ -2850,7 +2850,7 @@ async function setGameMode(newMode) {
             const panel = document.getElementById('burger-panel');
             if (panel && panel.style.display !== 'none') renderCalendar();
         } finally {
-            if (myToken === modeSwitchToken) modeSwitchInFlight = false;
+            if (myToken === modeSwitchToken) { modeSwitchInFlight = false; startTimerOnLoad(); }
         }
     })();
     return modeSwitchChain;
@@ -5103,15 +5103,28 @@ function startTimer() {
     // recovery listeners below for how a live game ends up holding a paused clock.
     if (timerStarted) { resumeTimer(); return; }
     timerStarted = true;
-    if (popupPause?.on) {   // started from inside a pop-up (a hint): it runs once the pop-up closes
-        timerPaused = true; popupPause.resumeLater = true;
-        updateTimerDisplay(); saveProgress(); timerLog('start (paused for a pop-up)');
+    // Not on screen yet (a background tab, the tutorial or a pop-up over the board, the phone
+    // sideways): started, but standing still until the board can be seen.
+    if (document.hidden || popupPause?.on || sidewaysCover?.on) {
+        timerPaused = true;
+        if (popupPause?.on) popupPause.resumeLater = true;
+        if (sidewaysCover?.on) sidewaysCover.resumeLater = true;
+        updateTimerDisplay(); saveProgress(); timerLog('start (paused: board not on screen)');
         return;
     }
     timerPaused = false;
     timerRunSince = Date.now();
     startTimerInterval();
     timerLog('start');
+}
+// The solo clock starts as soon as a puzzle is on screen (Tom, 2026-12-31; it used to wait
+// for the first swipe). Called whenever a solo board has been loaded, and after a Reset.
+// While switching Daily/Mini it waits for the switch to finish: that loads the saved clock a
+// second time, which would make a new one jump back to 0.
+function startTimerOnLoad() {
+    if (roomMode || timerStarted || modeSwitchInFlight || answersRevealed) return;
+    if (!validWords.size || foundWords.size >= validWords.size) return;
+    startTimer();
 }
 function pauseTimer() {
     if (!timerStarted || timerPaused) return;
@@ -6079,6 +6092,7 @@ function calculateValidWords() {
         if (preloadedBonusWords) for (const word of preloadedBonusWords) bonusWords.add(word);
         _buildCanonicalPaths();
         updateScoreUI();
+        startTimerOnLoad();
         return;
     }
     const ls=new Set();
@@ -6093,6 +6107,7 @@ function calculateValidWords() {
     }
     _buildCanonicalPaths();
     updateScoreUI();
+    startTimerOnLoad();
 }
 
 // ── Solo reset ─────────────────────────────────────────────────────────────
@@ -6127,6 +6142,7 @@ function resetProgress() {
     updateAnswerRevealSection();
     closeWordPopup();
     updateTileHints();
+    startTimerOnLoad();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -9178,7 +9194,7 @@ document.addEventListener('keydown', e => {
         window.popupPause?.set([...document.querySelectorAll(PAUSE)].some(shown));
     };
     // Tom, 2026-12-19: these pop-ups stop the solo clock while they're open (popupPause).
-    const PAUSE = '#word-popup, .share-modal-overlay, .stats-overlay, #hint-overlay, #burger-panel';   // + the hint page (Tom 2026-12-23)
+    const PAUSE = '#word-popup, .share-modal-overlay, .stats-overlay, #hint-overlay, #burger-panel, #tutorial-overlay';   // + the hint page (Tom 2026-12-23), + the tutorial (it covers the board; the clock starts on load since 2026-12-31)
     // Tom, 2026-12-19: the Found, Share, Stats and ☰ pop-ups are never smaller than the
     // board, even with nothing in them, so with the clock stopped nobody can study the letters.
     // (Only changes a style that differs: #word-popup is watched, so an equal write must not
