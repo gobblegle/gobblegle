@@ -28,6 +28,9 @@ A word counts in Gobblegle when it is in both of these lists.
    Unported License: https://creativecommons.org/licenses/by/3.0/
    Changes: Gobblegle uses only the words of
    top_english_words_lower_500000.txt that are also in 2of12inf.
+   The difficulty flames also use a second cut of that file: the words
+   of six or more letters among its first 20,000
+   (common_long_words.txt).
 
 
 WORD FAMILIES (BOARD EDITOR)

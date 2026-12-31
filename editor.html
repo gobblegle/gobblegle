@@ -4115,35 +4115,73 @@ function edOpenDeleted() {
 
 // ── DIFFICULTY FLAMES: 0–5, filled to the decimal, above every board ─────────
 // The likely time to find every word, from 211 puzzles Tom finished without hints
-// (Jul–Dec 2026). Two things predicted it: how many words there are, and what share of
-// them is another word of the puzzle plus an ending (TEST → TESTS), which makes it
-// quicker. It's typically off by about 1.6×, so it's a guide, not a measurement.
+// (Jul–Dec 2026). It's typically off by about 1.5×, so it's a guide, not a measurement.
+// Same sums as the game's flames (difficultyFlames in index.html): change both together,
+// then run difficulty/parity.mjs.
+//   Regular: how many words there are, and what share of them is another word of the
+//   puzzle plus an ending (TEST → TESTS), which makes it quicker.
+//   Mini (Tom, 2026-12-31): how many different words there are (the ones that are another
+//   word plus an ending left out); slower when many are long and uncommon, quicker when
+//   many have a "sibling" one letter apart (MILK / SILK).
 // Regular and Mini each have their own scale (Tom: a 5-flame Mini is hard for a Mini).
 // [minutes for 1 flame, minutes for 5]: about the easiest and hardest 5% of that side's
 // puzzles up to Dec 30, 2026.
-const _DIFF_SCALE = { daily: [12, 48], mini: [5, 13] };
+const _DIFF_SCALE = { daily: [12, 48], mini: [4, 16.5] };
 const _DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
-function _diffMinutes(words) {
+// The 6+ letter words among the 20,000 most used in English books (common_long_words.txt): a
+// Mini's long words that are NOT in it count as uncommon. null until the list has arrived.
+let _diffCommon = null;
+function _diffMinutes(words, track) {   // null = a Mini that can't be rated yet (list not in)
     const all = new Set(words);
     if (!all.size) return 0;
+    const isEnding = w => _DIFF_ENDINGS.some(e => w.endsWith(e) && (all.has(w.slice(0, -e.length)) || all.has(w.slice(0, -e.length) + 'E')));
+    if (track === 'mini') {
+        if (!_diffCommon) return null;
+        const list = [...all], roots = list.filter(w => !isEnding(w));
+        const apart = (a, b) => { let d = 0; for (let i = 0; i < a.length && d < 2; i++) if (a[i] !== b[i]) d++; return d; };
+        let rare = 0, sib = 0;
+        for (const w of roots) {
+            if (w.length >= 6 && !_diffCommon.has(w)) rare++;
+            if (list.some(v => v.length === w.length && apart(v, w) === 1)) sib++;
+        }
+        return Math.exp(1.33965 + 1.57877 * Math.log(roots.length) + 0.24153 * Math.log(1 + rare) - 0.67793 * sib / roots.length) / 60;
+    }
     let ends = 0;
-    for (const w of all) if (_DIFF_ENDINGS.some(e => w.endsWith(e) && (all.has(w.slice(0, -e.length)) || all.has(w.slice(0, -e.length) + 'E')))) ends++;
+    for (const w of all) if (isEnding(w)) ends++;
     return Math.exp(1.143 + 1.598 * Math.log(all.size) - 1.691 * ends / all.size) / 60;
 }
 function _diffFlames(words, track) {
-    const min = _diffMinutes(words), [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
-    return min ? Math.max(0.2, Math.min(5, 1 + 4 * Math.log(min / lo) / Math.log(hi / lo))) : 0;
+    const min = _diffMinutes(words, track), [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
+    return min === null ? null : min ? Math.max(0.2, Math.min(5, 1 + 4 * Math.log(min / lo) / Math.log(hi / lo))) : 0;
 }
 const _DIFF_SVG = '<svg viewBox="0 0 86 20" aria-hidden="true">' + [0, 18, 36, 54, 72].map(x =>
     `<g transform="translate(${x - 3.2})"><path d="M10.6 .5C11.2 4 16.8 6.8 16.8 12.6C16.8 16.7 13.8 19.5 10 19.5C6.2 19.5 3.2 16.7 3.2 12.7C3.2 9.9 4.6 7.9 6 6.3C6.2 8 6.8 9 7.9 9.6C7.6 6 8.4 2.6 10.6 .5z"/><path class="in" d="M10.2 10.2C10.6 12 13.2 12.9 13.2 15.4C13.2 17.3 11.8 18.5 10 18.5C8.2 18.5 6.8 17.3 6.8 15.5C6.8 13.4 9.6 12.6 10.2 10.2z"/></g>`).join('') + '</svg>';
+const _diffWaiting = new Map();   // flame boxes asked for before the common-words list was in: box → [words, track]
 function _diffPaint(box, words, track) {
     if (!box) return;
     if (!box.firstChild) box.innerHTML = _DIFF_SVG + `<div class="diff-flames-on">${_DIFF_SVG}</div>`;
     const n = _diffFlames(words, track), full = Math.floor(n);
+    if (n === null) _diffWaiting.set(box, [words, track]); else _diffWaiting.delete(box);   // a Mini before the list is in: empty flames now, drawn when it arrives
     box.lastChild.style.width = (full * 18 + (n - full) * 13.6) * 1.1 + 'px';   // flames are 13.6 wide, 4.4 apart, drawn at 1.1×
-    box.title = n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 flames (about ${Math.max(1, Math.round(_diffMinutes(words)))} min)` : 'Difficulty: no words yet';
+    box.title = n === null ? 'Difficulty: one moment…' : n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 flames (about ${Math.max(1, Math.round(_diffMinutes(words, track)))} min)` : 'Difficulty: no words yet';
     box.setAttribute('aria-label', box.title);
 }
+// The common-words list for the Mini rating: same file and same saved copy as the game.
+(async () => {
+    const looksRight = t => !!t && /^[A-Z]{6,}\s/.test(t);
+    let text = null;
+    try { text = localStorage.getItem('G2_common_v1'); } catch {}
+    if (!looksRight(text)) {
+        text = null;
+        try { const res = await fetch('./common_long_words.txt'); if (res.ok) text = await res.text(); } catch {}
+        if (!looksRight(text)) return;   // no list this visit: Minis stay without flames
+        try { localStorage.setItem('G2_common_v1', text); } catch {}
+    }
+    _diffCommon = new Set(text.split(/\s+/).filter(Boolean));
+    const waiting = [..._diffWaiting];
+    _diffWaiting.clear();
+    for (const [box, [words, track]] of waiting) if (box.isConnected) _diffPaint(box, words, track);
+})();
 
 // This puzzle's words, always listed (last on the One-board page).
 function renderWordList() {
