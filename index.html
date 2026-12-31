@@ -138,18 +138,19 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.05);
         }
         .score-wrap { position: relative; flex: none; }
-        /* 🔥 and five stars at the right end of the Found row: always one line; the stars get smaller when space is short */
-        .diff { flex: 0 1 134px; min-width: 0; margin-left: 10px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-        /* Versus has the score in this row as well: everything a little tighter, so the stars keep a good size */
+        /* Five flames at the right end of the Found row: always one line; they get smaller when space is short */
+        .diff { flex: 0 1 104px; min-width: 0; margin-left: 10px; display: flex; align-items: center; }
+        /* Versus has the score in this row as well: everything a little tighter, so the flames keep a good size */
         .info-bar.vs { padding: 10px; }
         .info-bar.vs .score-btn { padding: 5px 9px; font-size: 0.88rem; }
         .info-bar.vs #room-score-display { flex: none; margin-left: 8px; white-space: nowrap; font-size: 0.88rem !important; }
-        .info-bar.vs .diff { gap: 4px; margin-left: 8px; }
-        .diff-flame { flex: none; font-size: 1.05rem; line-height: 1; }
-        .diff-stars { position: relative; flex: 1 1 0; min-width: 0; aspect-ratio: 116 / 20; color: #a3917f; }   /* the unfilled part: always shaded, so all five show */
-        body.dark .diff-stars { color: #6b584a; }
-        .diff-stars svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: currentColor; }
-        .diff-stars .on { color: #fbb01e; }
+        .info-bar.vs .diff { margin-left: 8px; }
+        .diff-flames { position: relative; flex: 1 1 0; min-width: 0; aspect-ratio: 86 / 20; color: #a3917f; }   /* the unfilled part: always shaded, so all five show */
+        body.dark .diff-flames { color: #6b584a; }
+        .diff-flames svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: currentColor; }
+        .diff-flames .on { color: #f4631e; }
+        .diff-flames .in { fill: none; }
+        .diff-flames .on .in { fill: #ffc93c; }
         .score-btn {
             background: var(--cell-active); color: var(--primary);
             border: 1px solid var(--cell-border-active);
@@ -968,7 +969,7 @@
         </div>
         <span id="room-score-display" style="display:none;font-size:0.95rem;font-weight:700;color:var(--text)">Score: 0</span>
         <!-- How hard this puzzle is, next to other puzzles of its kind (Daily or Mini); filled in by paintDifficulty() -->
-        <div class="diff" id="difficulty" role="img" style="display:none"><span class="diff-flame">🔥</span><span class="diff-stars"></span></div>
+        <div class="diff" id="difficulty" role="img" style="display:none"><span class="diff-flames"></span></div>
     </div>
     <div class="current-word" id="word-preview"></div>
     <div id="board-wrapper" style="position:relative;margin:0 auto;">
@@ -1093,7 +1094,7 @@
         <!-- The Found page only: a copy of the game's Found button; it opens a practice Found list. -->
         <div class="tut-found-bar" id="tut-found-bar" style="display:none">
             <button type="button" class="score-btn tut-found-btn" id="tut-found-btn" onclick="tutFoundToggle(event)">Found: 0 / 0</button>
-            <div class="diff" id="tut-diff" role="img"><span class="diff-flame">🔥</span><span class="diff-stars"></span></div>
+            <div class="diff" id="tut-diff" role="img"><span class="diff-flames"></span></div>
         </div>
         <div class="tut-word" id="tut-word"></div>
         <!-- The board's own buttons (share, rotate, puzzle) sit around it in their game spots on the "buttons" step only. -->
@@ -5351,13 +5352,13 @@ function foundLabel(n) {
     for (const w of foundBonusWords) if (bonusWords.has(w)) b++;
     return `Found: ${n} / ${validWords.size}${b ? ` <span class="fb-plus">+${b}</span>` : ''}`;   // the +N grey and not bold, like Linguist Bonus words (Tom 2026-12-22)
 }
-// ── Difficulty: 🔥 and 0–5 stars, filled to the decimal ─────────────────────
-// Same sums as the editor's stars (DIFFICULTY STARS in editor.html): change both together.
+// ── Difficulty: 0–5 flames, filled to the decimal ───────────────────────────
+// Same sums as the editor's flames (DIFFICULTY FLAMES in editor.html): change both together.
 // The likely time to find every word, from the number of words and the share of them that are
-// another word plus an ending. Daily and Mini each have their own scale: [minutes for 1 star, for 5].
+// another word plus an ending. Daily and Mini each have their own scale: [minutes for 1 flame, for 5].
 const DIFF_SCALE = { daily: [12, 48], mini: [5, 13] };
 const DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
-function difficultyStars(words, track) {
+function difficultyFlames(words, track) {
     const n = words.size;
     if (!n) return 0;
     let ends = 0;
@@ -5370,15 +5371,15 @@ function paintDifficulty() {
     const box = document.getElementById('difficulty');
     box.style.display = validWords.size ? '' : 'none';
     // Versus boards are neither Daily nor Mini: a 3×3 is rated like a Mini, a bigger one like a Daily
-    if (validWords.size) paintStars(box, validWords, roomMode ? (boardRows * boardCols <= 9 ? 'mini' : 'daily') : _wordsTrack);
+    if (validWords.size) paintFlames(box, validWords, roomMode ? (boardRows * boardCols <= 9 ? 'mini' : 'daily') : _wordsTrack);
 }
-function paintStars(box, words, track) {   // box: a .diff with its .diff-stars (the game's Found row, and the tutorial's)
-    const stars = difficultyStars(words, track), full = Math.floor(stars);
-    const cut = 100 - (full * 24 + (stars - full) * 20) / 116 * 100;   // stars are 20 wide, 4 apart
-    const svg = (cls, css) => `<svg class="${cls}" style="${css}" viewBox="0 0 116 20" aria-hidden="true">` + [0, 24, 48, 72, 96].map(x =>
-        `<path transform="translate(${x})" d="M10 0.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L10 15.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/>`).join('') + '</svg>';
-    box.querySelector('.diff-stars').innerHTML = svg('', '') + svg('on', `clip-path:inset(0 ${Math.max(0, cut).toFixed(2)}% 0 0)`);
-    box.title = `Difficulty: ${stars.toFixed(1)} of 5 stars`;
+function paintFlames(box, words, track) {   // box: a .diff with its .diff-flames (the game's Found row, and the tutorial's)
+    const n = difficultyFlames(words, track), full = Math.floor(n);
+    const cut = 100 - (full * 18 + (n - full) * 13.6) / 86 * 100;   // flames are 13.6 wide, 4.4 apart
+    const svg = (cls, css) => `<svg class="${cls}" style="${css}" viewBox="0 0 86 20" aria-hidden="true">` + [0, 18, 36, 54, 72].map(x =>
+        `<g transform="translate(${x - 3.2})"><path d="M10.6 .5C11.2 4 16.8 6.8 16.8 12.6C16.8 16.7 13.8 19.5 10 19.5C6.2 19.5 3.2 16.7 3.2 12.7C3.2 9.9 4.6 7.9 6 6.3C6.2 8 6.8 9 7.9 9.6C7.6 6 8.4 2.6 10.6 .5z"/><path class="in" d="M10.2 10.2C10.6 12 13.2 12.9 13.2 15.4C13.2 17.3 11.8 18.5 10 18.5C8.2 18.5 6.8 17.3 6.8 15.5C6.8 13.4 9.6 12.6 10.2 10.2z"/></g>`).join('') + '</svg>';
+    box.querySelector('.diff-flames').innerHTML = svg('', '') + svg('on', `clip-path:inset(0 ${Math.max(0, cut).toFixed(2)}% 0 0)`);
+    box.title = `Difficulty: ${n.toFixed(1)} of 5 flames`;
     box.setAttribute('aria-label', box.title);
 }
 function updateScoreUI() {
@@ -5386,7 +5387,7 @@ function updateScoreUI() {
     document.getElementById('info-bar').classList.remove('vs');
     paintDifficulty();
     document.getElementById('score-btn').innerHTML = foundLabel(foundWords.size);
-    // Daily and Mini show no score — only Versus does. They get the difficulty stars there instead.
+    // Daily and Mini show no score — only Versus does. They get the difficulty flames there instead.
     document.getElementById('room-score-display').style.display = 'none';
     document.getElementById('stats-btn').style.display = '';
     // Hints: nothing left to hint once every word is found (no hints in Versus)
@@ -8060,7 +8061,7 @@ function showPanel(panel) {
     {
       // Tom (2026-12-16): the Found button page. Tapping Found opens a practice Found list;
       // closing it moves on. Any of the board's words counts when swiped, like the game.
-      text: found => `Amazing! Tap the <b>${found}</b> button for information on remaining words and sort what you've found.<br>The 🔥 stars show how hard the puzzle is.`,
+      text: found => `Amazing! Tap the <b>${found}</b> button for information on remaining words and sort what you've found.<br>The flames show how hard the puzzle is.`,
       rows: 3, cols: 3,
       cells: [
         ['R','F','U'],
@@ -8516,7 +8517,7 @@ function showPanel(panel) {
     $('tut-found-bar').style.display = on ? '' : 'none';
     $('tut-found-btn').textContent = flLabel();
     $('tut-found-btn').classList.toggle('calm', !!step.bulb);   // on the bulb page the bulb pulses instead
-    if (on) paintStars($('tut-diff'), new Set(step.words), 'mini');
+    if (on) paintFlames($('tut-diff'), new Set(step.words), 'mini');
     $('tut-bottom-row').style.display = on ? '' : 'none';
     $('tut-bottom-row').style.visibility = step.bulb ? '' : 'hidden';
   }
