@@ -4278,33 +4278,38 @@ function edOpenDeleted() {
 }
 
 // ── DIFFICULTY FLAMES: 0–5, filled to the decimal, above every board ─────────
-// The likely time to find every word, from 211 puzzles Tom finished without hints
-// (Jul–Dec 2026). It's typically off by about 1.5×, so it's a guide, not a measurement.
+// The likely time to find every word, from puzzles Tom finished without hints (Jul–Dec
+// 2026). It's typically off by about 1.5×, so it's a guide, not a measurement.
 // THIS page is where a puzzle gets its rating: it is saved with the puzzle ("flames", see
 // _diffToSave below) and the game shows that saved number. For boards with no saved rating
 // (Versus) the game has the same sums (difficultyFlames in index.html): change both together,
 // then run difficulty/parity.mjs.
-//   Regular: how many words there are, and what share of them is another word of the
-//   puzzle plus an ending (TEST → TESTS), which makes it quicker.
+//   Regular with 45–55 words (Tom, 2027-01-01): how many STANDALONE words there are, the
+//   ones no other word of the puzzle leads to: not another word plus an ending (TEST →
+//   TESTS), not inside a longer word, not an anagram of one, not one letter off one (MILK /
+//   SILK). Each adds about 5% to the time. At that size the number of words says nothing.
+//   Regular of any other size: how many words there are, and what share of them is another
+//   word plus an ending, which makes it quicker. (The standalone count doesn't work there.)
 //   Mini (Tom, 2026-12-31): how many different words there are (the ones that are another
 //   word plus an ending left out); slower when many are long and uncommon, quicker when
 //   many have a "sibling" one letter apart (MILK / SILK).
-// Regular and Mini each have their own scale (Tom: a 5-flame Mini is hard for a Mini).
-// [minutes for 1 flame, minutes for 5]: about the easiest and hardest 5% of that side's
-// puzzles up to Dec 30, 2026.
-const _DIFF_SCALE = { daily: [12, 48], mini: [4, 16.5] };
+// Regular and Mini each have their own scale (Tom: a 5-flame Mini is hard for a Mini), and so
+// do the 45–55 word Regulars. [minutes for 1 flame, minutes for 5]: about the easiest and
+// hardest 5% of those puzzles up to Dec 30, 2026.
+const _DIFF_SCALE = { daily: [12, 48], daily45to55: [10.5, 27], mini: [4, 16.5] };
+const _diffKind = (n, track) => track === 'mini' ? 'mini' : n >= 45 && n <= 55 ? 'daily45to55' : 'daily';   // n: how many words
 const _DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
 // The 6+ letter words among the 20,000 most used in English books (common_long_words.txt): a
 // Mini's long words that are NOT in it count as uncommon. null until the list has arrived.
 let _diffCommon = null;
 function _diffMinutes(words, track) {   // null = a Mini that can't be rated yet (list not in)
-    const all = new Set(words);
+    const all = new Set(words), kind = _diffKind(all.size, track);
     if (!all.size) return 0;
     const isEnding = w => _DIFF_ENDINGS.some(e => w.endsWith(e) && (all.has(w.slice(0, -e.length)) || all.has(w.slice(0, -e.length) + 'E')));
-    if (track === 'mini') {
+    const apart = (a, b) => { let d = 0; for (let i = 0; i < a.length && d < 2; i++) if (a[i] !== b[i]) d++; return d; };   // letters that differ (2 = two or more)
+    if (kind === 'mini') {
         if (!_diffCommon) return null;
         const list = [...all], roots = list.filter(w => !isEnding(w));
-        const apart = (a, b) => { let d = 0; for (let i = 0; i < a.length && d < 2; i++) if (a[i] !== b[i]) d++; return d; };
         let rare = 0, sib = 0;
         for (const w of roots) {
             if (w.length >= 6 && !_diffCommon.has(w)) rare++;
@@ -4312,12 +4317,18 @@ function _diffMinutes(words, track) {   // null = a Mini that can't be rated yet
         }
         return Math.exp(1.33965 + 1.57877 * Math.log(roots.length) + 0.24153 * Math.log(1 + rare) - 0.67793 * sib / roots.length) / 60;
     }
+    if (kind === 'daily45to55') {
+        const list = [...all].map(w => ({ w, abc: [...w].sort().join('') }));
+        const leadsTo = (v, w) => v.w !== w.w && (v.w.includes(w.w) || (v.w.length === w.w.length && (v.abc === w.abc || apart(v.w, w.w) === 1)));
+        const standalone = list.filter(w => !isEnding(w.w) && !list.some(v => leadsTo(v, w))).length;
+        return Math.exp(6.405 + 0.0447 * standalone) / 60;
+    }
     let ends = 0;
     for (const w of all) if (isEnding(w)) ends++;
     return Math.exp(1.143 + 1.598 * Math.log(all.size) - 1.691 * ends / all.size) / 60;
 }
 function _diffFlames(words, track) {
-    const min = _diffMinutes(words, track), [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
+    const min = _diffMinutes(words, track), [lo, hi] = _DIFF_SCALE[_diffKind(new Set(words).size, track)];
     return min === null ? null : min ? Math.max(0.2, Math.min(5, 1 + 4 * Math.log(min / lo) / Math.log(hi / lo))) : 0;
 }
 // ── The rating is SAVED WITH THE PUZZLE (Tom, 2026-12-31) ──
@@ -4362,9 +4373,9 @@ function _diffPaint(box, words, track, saved) {
     const kept = _diffSavedOk(saved), n = kept ? saved : _diffFlames(words, track), full = Math.floor(n);
     if (n === null) _diffWaiting.set(box, [words, track]); else _diffWaiting.delete(box);   // a Mini before the list is in: empty flames now, drawn when it arrives
     box.lastChild.style.width = (full * 18 + (n - full) * 13.6) * 1.1 + 'px';   // flames are 13.6 wide, 4.4 apart, drawn at 1.1×
-    const [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
-    const min = kept ? lo * (hi / lo) ** ((n - 1) / 4) : n ? _diffMinutes(words, track) : 0;
-    box.title = n === null ? 'Difficulty: one moment…' : n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 flames (about ${Math.max(1, Math.round(min))} min)` : 'Difficulty: no words yet';
+    // Minutes go with the formula as it is now: a rating saved under an older one is shown without them
+    const now = _diffFlames(words, track), min = n && now !== null && (!kept || Math.abs(now - n) < 0.006) ? _diffMinutes(words, track) : null;
+    box.title = n === null ? 'Difficulty: one moment…' : n ? `${track === 'mini' ? 'Mini' : 'Regular'} difficulty: ${n.toFixed(1)} of 5 flames${min === null ? '' : ` (about ${Math.max(1, Math.round(min))} min)`}` : 'Difficulty: no words yet';
     box.setAttribute('aria-label', box.title);
 }
 // One board: the saved record (word list + rating) of each puzzle it has opened or saved, by "track|date".
