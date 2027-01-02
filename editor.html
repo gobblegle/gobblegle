@@ -535,6 +535,43 @@
         }
         .cal-arrow:hover { border-color: var(--cell-border-active); color: var(--primary); }
 
+        /* Future puzzles' calendar: each day shows its Regular and Mini flames; a day opens as two boards */
+        #fc-modal { align-items: flex-start; padding-top: 5vh; }   /* pinned to the top, so ‹ › stay put whatever the boards' size */
+        .ws-panel.fc-panel { max-width: 440px; max-height: 90vh; }
+        .cal-nav #fc-label { font-weight: 700; font-size: 1rem; }
+        .fc-key { display: flex; justify-content: center; gap: 16px; font-size: 0.8rem; font-weight: 700; margin-bottom: 8px; }
+        .fc-key span:nth-child(2), .fc-cell .m { color: var(--primary); }
+        .fc-key span:last-child { color: var(--text-muted); font-weight: 600; }
+        .fc-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+        .fc-dow { text-align: center; font-size: 0.7rem; font-weight: 700; color: var(--text-muted); }
+        .fc-cell {
+            display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0 5px; border-radius: 8px;
+            border: 2px solid transparent; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; line-height: 1.2;
+        }
+        .fc-cell i { font-style: normal; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
+        .fc-cell b { font-size: 0.86rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .fc-cell b.no { color: var(--error); }
+        .fc-cell.past { opacity: 0.55; }
+        .fc-cell.past b.no { color: var(--text-muted); }
+        .fc-cell.today { border-color: var(--text-muted); }
+        .fc-cell.seen { border-color: var(--primary); }
+        .fc-cell:hover { border-color: var(--cell-border-active); }
+        .fc-day { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        .fc-col { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-align: center; }
+        .fc-col .diff-flames { position: relative; left: auto; top: auto; margin: 0; }
+        .fc-rate { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 0.86rem; }
+        .fc-word { font-weight: 800; font-size: 0.84rem; color: var(--primary); overflow-wrap: anywhere; line-height: 1.25; }
+        .fc-note { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
+        .fc-board { display: grid; gap: 4px; width: 100%; }
+        .fc-board span {
+            aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 7px;
+            border: 2px solid var(--border); font-weight: 800; font-size: 1.05rem;
+        }
+        .fc-board span.grey { color: var(--exhausted-text); border-color: var(--exhausted-border); }
+        .fc-board span.gap { border-style: dashed; }
+        .fc-none { padding: 30px 0; font-size: 0.84rem; font-weight: 600; color: var(--text-muted); }
+        .fc-back { width: 100%; margin-top: 14px; }
+
         /* ── Batch page ── */
         .bt-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
         .bt-field { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
@@ -545,6 +582,15 @@
             font-weight: 600; font-size: 0.86rem; color: var(--text-muted); cursor: pointer;
         }
         .bt-seg button.active { background: var(--primary); color: #fff; }
+        /* Push: which days of the week get a board */
+        .bt-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; max-width: 420px; }
+        .bt-days button {
+            font: inherit; font-weight: 700; font-size: 0.8rem; padding: 9px 0; border-radius: 9px; cursor: pointer;
+            border: 2px solid var(--border); background: transparent; color: var(--text-muted);
+        }
+        .bt-days button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+        #bt-replace { align-self: flex-start; }
+        #bt-replace button[data-r="1"].active { background: #dc2626; }   /* red: it overwrites puzzles */
         .bt-section-note { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
 
         .bt-words-wrap { overflow-x: auto; }
@@ -742,11 +788,19 @@
             .ws-sort-hint { flex-basis: 100%; text-align: left; }   /* three list choices fill the row: the hint gets its own line */
             #editor-table td { padding: 2px; }
             #editor-table input { width: 44px; height: 44px; }
+            /* Length, Words and Flames share one line: the boxes take what the labels leave. */
+            .ob-nums { flex-wrap: nowrap; gap: 8px; }
+            .ob-nums .ob-lbl { flex: 1 1 0; min-width: 0; gap: 5px; }
+            .ob-nums .ob-num { flex: 1 1 0; width: 0; min-width: 0; padding: 7px 6px; }
             .ob-words-btns { flex: 1 1 100%; }
             .ob-words-btns .btn { flex: 1 1 0; min-width: 0; }
             .ob-bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
 
             #batch-view .card, #future-view .card { padding: 16px 14px; }
+            /* Future puzzles' settings: Regular / Mini on its own line, its three boxes side by side under it. */
+            .fp-set-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 8px; }
+            .fp-set-row .fp-set-name { grid-column: 1 / -1; }
+            .fp-set-row .field-input { width: 100%; }
             /* Three tabs on one line: each as wide as its words, "(many boards)" dropped. */
             .view-tab { flex: 1 1 auto; padding: 8px 4px; }
             .vt-long { display: none; }
@@ -943,12 +997,15 @@
             <button class="btn btn-sec" id="bb-mix-btn" onclick="bbMixup()" title="Same big word, new layout on the current grid size">Mixup</button>
             <button class="btn btn-sec" id="ed-back-btn" onclick="edBack()" disabled title="Undo the last New Word, Mixup, Generate Random, Fill Random or Clear">← Back</button>
         </div>
-        <div class="ob-row">
+        <div class="ob-row ob-nums">
             <label class="ob-lbl" title="Big word length, e.g. 9+ or 10-14">Length
                 <input type="text" id="bb-len" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="9+" oninput="bbSaveSettings()" onchange="bbSaveSettings()">
             </label>
             <label class="ob-lbl" title="Word count range, e.g. 35-60">Words
                 <input type="text" id="bb-count" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="35-60" oninput="bbSaveSettings()" onchange="bbSaveSettings()">
+            </label>
+            <label class="ob-lbl" title="Target difficulty in flames, e.g. 4+, 1-2 or 3. Empty = any">Flames
+                <input type="text" id="bb-flames" class="field-input ob-num" autocomplete="off" spellcheck="false" placeholder="any" oninput="bbSaveSettings()" onchange="bbSaveSettings()">
             </label>
         </div>
         <div class="ob-btns-fit">
@@ -1019,10 +1076,13 @@
                 <label class="bt-field">Word count
                     <input type="text" id="bt-range" class="field-input" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="btSetField('range', this.value)">
                 </label>
+                <label class="bt-field">Flames
+                    <input type="text" id="bt-aim" class="field-input" autocomplete="off" spellcheck="false" placeholder="any" title="Target difficulty, e.g. 4+, 1-2 or 3. Empty = any" onchange="btSetField('aim', this.value)">
+                </label>
                 <button class="btn bt-act" id="bt-pick-btn" onclick="btPickWords()">Pick words</button>
                 <button class="btn btn-sec bt-act" id="bt-reset-btn" onclick="btStartOver()">Start over</button>
             </div>
-            <div class="hint">Regular boards start at 4×4 and Mini boards at 3×3. Your work here is kept in this browser until you push it, so a reload won't lose it.</div>
+            <div class="hint"><b>Flames</b> is the difficulty to aim for: <b>1-2</b>, <b>4+</b> or <b>3</b>. Leave it empty for any. Regular boards start at 4×4 and Mini boards at 3×3. Your work here is kept in this browser until you push it, so a reload won't lose it.</div>
             <div class="status" id="bt-setup-status"></div>
         </div>
 
@@ -1032,6 +1092,7 @@
             <div class="bt-words-wrap"><table class="bt-words" id="bt-words"></table></div>
             <div class="bt-row">
                 <button class="btn bt-act" id="bt-build-btn" onclick="btBuildAll()">Build boards</button>
+                <button class="btn btn-sec bt-act" id="bt-missed-btn" style="display:none" onclick="btNewWordsForMissed()"></button>
                 <span class="bt-section-note" id="bt-build-note"></span>
             </div>
             <div class="status" id="bt-words-status"></div>
@@ -1077,16 +1138,33 @@
         <div class="card" id="bt-push-card">
             <div class="card-title">5 · Push to calendar</div>
             <div class="bt-row">
-                <label class="bt-field">Fill starting from
+                <label class="bt-field">Start day
                     <input type="date" id="bt-from" class="field-input" style="width:170px" onchange="btSetField('fillFrom', this.value)">
                 </label>
                 <button class="btn btn-sec btn-sm bt-act" onclick="btSetField('fillFrom', '')">Today</button>
             </div>
-            <div class="hint">OK boards fill the empty days from that date on (holes first, then after the last scheduled day), in the order shown. Days that already have a board are skipped.</div>
+            <div class="bt-field">Days of the week
+                <div class="bt-days" id="bt-days" role="group" aria-label="Days of the week">
+                    <button type="button" data-d="0" onclick="btToggleDay(0)">Sun</button>
+                    <button type="button" data-d="1" onclick="btToggleDay(1)">Mon</button>
+                    <button type="button" data-d="2" onclick="btToggleDay(2)">Tue</button>
+                    <button type="button" data-d="3" onclick="btToggleDay(3)">Wed</button>
+                    <button type="button" data-d="4" onclick="btToggleDay(4)">Thu</button>
+                    <button type="button" data-d="5" onclick="btToggleDay(5)">Fri</button>
+                    <button type="button" data-d="6" onclick="btToggleDay(6)">Sat</button>
+                </div>
+            </div>
+            <div class="bt-field">Days that already have a puzzle
+                <div class="bt-seg" id="bt-replace" role="group" aria-label="Days that already have a puzzle">
+                    <button type="button" data-r="0" onclick="btSetReplace(false)">Skip them</button>
+                    <button type="button" data-r="1" onclick="btSetReplace(true)">Replace them</button>
+                </div>
+            </div>
+            <div class="hint" id="bt-push-hint"></div>
             <div class="bt-section-note" id="bt-push-summary"></div>
             <div class="bt-dates" id="bt-dates"></div>
             <div class="bt-row">
-                <button class="btn bt-act" id="bt-push-btn" onclick="btPush()">Push to the next available days</button>
+                <button class="btn bt-act" id="bt-push-btn" onclick="btPush()">Push</button>
             </div>
             <div class="status" id="bt-push-status"></div>
         </div>
@@ -1096,9 +1174,10 @@
     <div id="future-view">
         <div class="card">
             <div class="card-title">Future puzzles with grey tiles or deleted words <span class="bt-section-note" id="fp-total"></span></div>
+            <button type="button" class="btn btn-sec" id="fp-cal-btn" onclick="fcOpen()">📅 Calendar of all puzzles</button>
             <div class="hint">Every saved puzzle from tomorrow on that has a grey tile (a letter no word uses) or a deleted word players can trace (red alarm), Regular and Mini together, in date order. Tap a red alarm to see the words and tag them OK; it turns orange, and that puzzle shows when <b>Approved</b> is on. If the board changes after that, the OK is undone. To OK or hide a word on every puzzle, use <b>Alarms</b> in ☰ Review dictionary.</div>
             <div class="hint">Fix a board, tick <b>OK</b>, then press <b>Save</b> at the bottom of the screen. Only OK puzzles are saved. A board you fix stays here until you save it. <b style="color:#16a34a">✓</b> and <b style="color:#dc2626">✕</b> update every future puzzle's word list straight away, like Validate all future puzzles; if a ✕ leaves another puzzle with a grey tile, it's added here. Changes you haven't saved yet are kept in this browser, so a reload won't lose them.</div>
-            <div class="bt-row">
+            <div class="bt-row fp-set-row">
                 <span class="fp-set-name">Regular</span>
                 <label class="bt-field">Big word length
                     <input type="text" id="fp-len-daily" class="field-input" autocomplete="off" spellcheck="false" placeholder="9+" onchange="fpSetSetting('daily', 'len', this.value)">
@@ -1106,8 +1185,11 @@
                 <label class="bt-field">Word count
                     <input type="text" id="fp-count-daily" class="field-input" autocomplete="off" spellcheck="false" placeholder="35-60" onchange="fpSetSetting('daily', 'count', this.value)">
                 </label>
+                <label class="bt-field">Flames
+                    <input type="text" id="fp-flames-daily" class="field-input" autocomplete="off" spellcheck="false" placeholder="any" title="Target difficulty, e.g. 4+, 1-2 or 3. Empty = any" onchange="fpSetSetting('daily', 'flames', this.value)">
+                </label>
             </div>
-            <div class="bt-row">
+            <div class="bt-row fp-set-row">
                 <span class="fp-set-name">🧩 Mini</span>
                 <label class="bt-field">Big word length
                     <input type="text" id="fp-len-mini" class="field-input" autocomplete="off" spellcheck="false" placeholder="9+" onchange="fpSetSetting('mini', 'len', this.value)">
@@ -1115,8 +1197,11 @@
                 <label class="bt-field">Word count
                     <input type="text" id="fp-count-mini" class="field-input" autocomplete="off" spellcheck="false" placeholder="20-40" onchange="fpSetSetting('mini', 'count', this.value)">
                 </label>
+                <label class="bt-field">Flames
+                    <input type="text" id="fp-flames-mini" class="field-input" autocomplete="off" spellcheck="false" placeholder="any" title="Target difficulty, e.g. 4+, 1-2 or 3. Empty = any" onchange="fpSetSetting('mini', 'flames', this.value)">
+                </label>
             </div>
-            <div class="hint">Mixup aims for the Word count. New Word also uses the Big word length. These are the same settings as One board's.</div>
+            <div class="hint">Mixup aims for the Word count and the Flames (empty = any). New Word also uses the Big word length. These are the same settings as One board's.</div>
             <div class="bt-row">
                 <button class="btn btn-sec btn-sm bt-act" onclick="fpRefresh()">Read the puzzles again</button>
             </div>
@@ -1377,6 +1462,24 @@
         <div class="ws-footer">
             <span class="ws-footer-note">People you add create their own account on this page with that email.</span>
             <button class="btn" onclick="closeEditors()">Done</button>
+        </div>
+    </div>
+</div>
+
+<!-- Future puzzles' calendar: Regular and Mini together. Tap a day to see its two boards, ‹ › to go through the days -->
+<div id="fc-modal" class="ws-modal-shell" onclick="if (event.target === this) fcClose()">
+    <div class="ws-panel fc-panel" role="dialog" aria-labelledby="fc-title">
+        <div class="ws-header">
+            <span id="fc-title">All puzzles</span>
+            <button class="btn btn-sec btn-sm" onclick="fcClose()" aria-label="Close">✕</button>
+        </div>
+        <div class="cal-body">
+            <div class="cal-nav">
+                <button class="cal-arrow" id="fc-prev" onclick="fcStep(-1)">‹</button>
+                <span id="fc-label"></span>
+                <button class="cal-arrow" id="fc-next" onclick="fcStep(1)">›</button>
+            </div>
+            <div id="fc-view"></div>
         </div>
     </div>
 </div>
@@ -2215,6 +2318,7 @@ document.addEventListener('keydown', e => {
     if (document.getElementById('del-modal').classList.contains('open')) closeDeletedWords();
     else if (document.getElementById('ed-menu').classList.contains('open')) closeEdMenu();
     else if (document.getElementById('cal-modal').classList.contains('open')) closeCalendar();
+    else if (document.getElementById('fc-modal').classList.contains('open')) fcClose();
 });
 
 // "?" under the grid: the long how-to. "More ▾" in Build: the older fill tools.
@@ -4795,6 +4899,21 @@ function _bbParseRange(str) {
     if ((m = s.match(/^(\d+)$/)))         return { lo: +m[1], hi: +m[1] };
     return null;
 }
+// Target difficulty (Tom, 2027-01-01), in flames. Empty = any → null. "4+" = 4 to 5,
+// "1-2.5" = that range, "3" = within half a flame of 3. false = can't be read.
+function _bbParseAim(str, track) {
+    const s = String(str || '').replace(/[–—]/g, '-').replace(/\s+/g, '');
+    if (!s || /^any$/i.test(s)) return null;
+    const m = s.match(/^(\d*\.?\d+)(?:(\+)|-(\d*\.?\d+))?$/);
+    if (!m) return false;
+    const a = +m[1], b = m[3] === undefined ? a : +m[3], lo = Math.min(a, b), hi = Math.max(a, b);
+    if (hi > 5) return false;
+    if (m[2]) return { track, lo: a, hi: 5, text: `${a}+` };
+    return m[3] === undefined ? { track, lo: a - 0.5, hi: a + 0.5, text: `${a}` } : { track, lo, hi, text: `${lo}–${hi}` };
+}
+const BB_AIM_HELP = 'Flames should look like 4+, 1-2 or 3, or be left empty for any.';
+// How many flames a rating is off the target (0 = on it), going by the one decimal that's shown.
+function _bbAimMiss(n, aim) { const v = +n.toFixed(1); return v < aim.lo ? aim.lo - v : v > aim.hi ? v - aim.hi : 0; }
 function _bbRangeText(r) {
     return r.hi === Infinity ? `${r.lo}+` : (r.lo === r.hi ? `${r.lo}` : `${r.lo}–${r.hi}`);
 }
@@ -4959,29 +5078,33 @@ function _bbRandLetter() { return _BB_POOL[Math.random() * _BB_POOL.length | 0];
 // How far a board is from what was asked for: 0 = in the word-count range with
 // no grey tiles. Grey tiles count far more than word-count misses; a miss is the
 // distance to the range (too many words → fewer is closer; too few → more is).
-function _bbCost(ev, lo, hi) {
+// aim = target difficulty (null = any). It only counts once the board is otherwise
+// right, so it never costs a grey tile or a word-count miss.
+function _bbCost(ev, lo, hi, aim = null) {
     const gap = ev.count < lo ? lo - ev.count : ev.count > hi ? ev.count - hi : 0;
-    return ev.unused.length * 1000 + gap;
+    if (!aim) return ev.unused.length * 1000 + gap;
+    const off = ev.unused.length * 1000 + gap * 10;
+    return off ? off + 10 : 2 * _bbAimMiss(_diffFlames(ev.words, aim.track), aim);
 }
 
 // Fill every empty tile of `seedGrid` so all tiles are used and the count is in
 // [lo, hi]. Hill-climbs with random restarts until `deadline` (ms timestamp).
 // Returns the best { grid, ev, cost } found.
 // `blocked` tiles stay empty (null) — they're gaps, never filled.
-function _bbFill(seedGrid, R, C, trie, excluded, lo, hi, deadline, blocked) {
+function _bbFill(seedGrid, R, C, trie, excluded, lo, hi, deadline, blocked, aim = null) {
     const N = R * C, nb = _bbNeighbors(R, C);
     const fillCells = [];
     for (let k = 0; k < N; k++) if (!seedGrid[k] && !(blocked && blocked[k])) fillCells.push(k);
     if (!fillCells.length) {
         const g = seedGrid.slice(), ev = _bbEvaluate(g, nb, trie, excluded);
-        return { grid: g, ev, cost: _bbCost(ev, lo, hi) };
+        return { grid: g, ev, cost: _bbCost(ev, lo, hi, aim) };
     }
     const fillSet = new Set(fillCells);
     let best = null;
     do {
         const g = seedGrid.slice();
         for (const k of fillCells) g[k] = _bbRandLetter();
-        let ev = _bbEvaluate(g, nb, trie, excluded), cost = _bbCost(ev, lo, hi);
+        let ev = _bbEvaluate(g, nb, trie, excluded), cost = _bbCost(ev, lo, hi, aim);
         for (let step = 0; step < 400 && cost > 0 && Date.now() < deadline; step++) {
             // Pick a fill tile to change: if some tile is grey, work on it (or a
             // fill neighbor of it); otherwise any fill tile.
@@ -4994,7 +5117,7 @@ function _bbFill(seedGrid, R, C, trie, excluded, lo, hi, deadline, blocked) {
             const old = g[k];
             let ch = _bbRandLetter(); for (let t = 0; t < 5 && ch === old; t++) ch = _bbRandLetter();
             g[k] = ch;
-            const ev2 = _bbEvaluate(g, nb, trie, excluded), cost2 = _bbCost(ev2, lo, hi);
+            const ev2 = _bbEvaluate(g, nb, trie, excluded), cost2 = _bbCost(ev2, lo, hi, aim);
             if (cost2 <= cost) { ev = ev2; cost = cost2; } else g[k] = old;
         }
         if (!best || cost < best.cost) best = { grid: g.slice(), ev, cost };
@@ -5005,10 +5128,10 @@ function _bbFill(seedGrid, R, C, trie, excluded, lo, hi, deadline, blocked) {
 
 // One try for one word: a fresh (randomised) fewest-tiles placement, then up to
 // `sliceMs` of filling. Returns { nofit: true } or { grid, ev, cost, tiles }.
-function _bbAttempt(word, R, C, trie, excluded, lo, hi, sliceMs, blocked = null) {
+function _bbAttempt(word, R, C, trie, excluded, lo, hi, sliceMs, blocked = null, aim = null) {
     const pl = _bbPlaceCompact(word, R, C, { blocked });
     if (!pl) return { nofit: true };
-    const res = _bbFill(pl.grid, R, C, trie, excluded, lo, hi, Date.now() + sliceMs, blocked);
+    const res = _bbFill(pl.grid, R, C, trie, excluded, lo, hi, Date.now() + sliceMs, blocked, aim);
     return { ...res, tiles: pl.tiles };
 }
 
@@ -5023,7 +5146,7 @@ let _bbTrie = null, _bbTrieKey = '';
 // big word, kept current by a Firebase listener so other editors' saves count too.
 const _bbUsed = {};
 const BB_SETTINGS_KEY = 'G2_bb_settings';
-const BB_DEFAULTS = { daily: { len: '9+', count: '35-60' }, mini: { len: '9+', count: '20-40' } };
+const BB_DEFAULTS = { daily: { len: '9+', count: '35-60', flames: '' }, mini: { len: '9+', count: '20-40', flames: '' } };   // flames '' = any
 const _bbTrack = () => edMini ? 'mini' : 'daily';
 
 function _bbReadSettings() {
@@ -5034,12 +5157,14 @@ function bbLoadSettings() {
     const t = _bbTrack(), v = { ...BB_DEFAULTS[t], ...(_bbReadSettings()[t] || {}) };
     document.getElementById('bb-len').value = v.len;
     document.getElementById('bb-count').value = v.count;
+    document.getElementById('bb-flames').value = v.flames;
 }
 function bbSaveSettings() {
     const s = _bbReadSettings();
     s[_bbTrack()] = {
         len:   document.getElementById('bb-len').value.trim()   || BB_DEFAULTS[_bbTrack()].len,
         count: document.getElementById('bb-count').value.trim() || BB_DEFAULTS[_bbTrack()].count,
+        flames: document.getElementById('bb-flames').value.trim(),
     };
     try { localStorage.setItem(BB_SETTINGS_KEY, JSON.stringify(s)); } catch {}
 }
@@ -5187,8 +5312,8 @@ function _bbWatchUsed(track) {
     if (!db) return Promise.resolve();
     if (_bbUsed[track]) return _bbUsed[track].ready;
     // dates: every date that has a saved board (the batch page skips these).
-    // byWord: big word → the dates it's on.
-    const entry = { map: new Map(), byWord: new Map(), dates: new Set(), ready: null };
+    // byWord: big word → the dates it's on. all: date → the saved puzzle (Future puzzles' calendar).
+    const entry = { map: new Map(), byWord: new Map(), dates: new Set(), all: {}, ready: null };
     const ref = db.ref(track === 'mini' ? 'dailyMiniBoards' : 'dailyBoards');
     entry.ready = new Promise((resolve, reject) => {
         ref.on('value', snap => {
@@ -5203,6 +5328,7 @@ function _bbWatchUsed(track) {
             }
             entry.map = m; entry.byWord = byWord;
             entry.dates = new Set(Object.keys(val));
+            entry.all = val;
             resolve();
             _usedChanged(track);
         }, err => { delete _bbUsed[track]; reject(err); });
@@ -5233,8 +5359,10 @@ function _bbReadRanges() {
     if (!lenR || lenR.lo < 4) { showStatus('Big word length should look like 9+, 10-14 or 11.', 'err'); return null; }
     const cntR = _bbParseRange(document.getElementById('bb-count').value);
     if (!cntR || cntR.hi === Infinity) { showStatus('Word count should be a range like 35-60.', 'err'); return null; }
+    const aim = _bbParseAim(document.getElementById('bb-flames').value, _bbTrack());
+    if (aim === false) { showStatus(BB_AIM_HELP, 'err'); return null; }
     bbSaveSettings();
-    return { lenR, cntR };
+    return { lenR, cntR, aim };
 }
 
 async function bbNewWord() {
@@ -5269,14 +5397,14 @@ async function bbNewWord() {
         if (!pool.length) { showStatus(`No unused ${_bbRangeText(ranges.lenR)}-letter words left.`, 'err'); return; }
         const shape = _bbShapeCheck(); if (!shape) return;
         showStatus(`Looking for a big word that fits ${shape.where}…`, 'info');
-        const { best, tries, words, checked } = await _bbSearch('new', null, pool, ranges.cntR, shape);
+        const { best, tries, words, checked } = await _bbSearch('new', null, pool, ranges.cntR, shape, showStatus, ranges.aim);
         if (!best) {
             showStatus(`None of the ${checked.toLocaleString()} unused ${_bbRangeText(ranges.lenR)}-letter words I checked fit ${shape.where}. Open up more tiles, or try a shorter big word length.`, 'err');
             return;
         }
         _edPushHistory();
         _bbSetSeed(best.word);
-        _bbApply(best, shape, ranges.cntR, tries, words);
+        _bbApply(best, shape, ranges.cntR, tries, words, ranges.aim);
     } finally { _bbBusy = false; _bbButtons(true); }
 }
 
@@ -5289,20 +5417,22 @@ async function bbMixup() {
     _bbBusy = true; _bbButtons(false);
     try {
         showStatus(`Trying layouts of ${_bbSeed} in ${shape.where}…`, 'info');
-        const { best, tries } = await _bbSearch('mixup', _bbSeed, null, ranges.cntR, shape);
+        const { best, tries } = await _bbSearch('mixup', _bbSeed, null, ranges.cntR, shape, showStatus, ranges.aim);
         if (!best) {
             _bbRenderSeed();
             showStatus(`${_bbSeed} won't fit in ${shape.where}. Open up more tiles and press Mixup, or press New Word for a different word.`, 'err');
             return;
         }
         _edPushHistory();
-        _bbApply(best, shape, ranges.cntR, tries, 0);
+        _bbApply(best, shape, ranges.cntR, tries, 0, ranges.aim);
     } finally { _bbBusy = false; _bbButtons(true); }
 }
 
 // ── Search: try many boards, keep the first in range (or the closest miss) ──
 const BB_MIXUP_MS      = 4000;  // Mixup keeps trying layouts for up to this long
 const BB_NEWWORD_MS    = 6000;  // New Word keeps trying words + layouts this long
+const BB_AIM_MIXUP_MS  = 8000;  // …with a target difficulty both look longer
+const BB_AIM_NEWWORD_MS = 12000;
 const BB_SLICE_MS      = 300;   // one placement + fill try
 const BB_TRIES_PER_WORD = 2;    // New Word: layouts per word before the next word
 
@@ -5326,9 +5456,12 @@ function _bbShapeCheck() {
 // tiles; otherwise, when time runs out, returns the closest miss.
 // `report(text, 'info')` shows progress (the single-board status line by default;
 // the batch page passes its own so it lands on that board's card).
-async function _bbSearch(kind, fixedWord, pool, cntR, shape, report = showStatus) {
+// aim: target difficulty (null = any: the search is then exactly what it always was).
+async function _bbSearch(kind, fixedWord, pool, cntR, shape, report = showStatus, aim = null) {
+    if (aim) await _diffCommonReady;                            // Mini ratings need the common-words list
+    if (aim && aim.track === 'mini' && !_diffCommon) aim = null;   // no list: can't be rated (the board says so)
     const { R, C, mask, open } = shape, trie = _bbGetTrie();
-    const deadline = Date.now() + (kind === 'new' ? BB_NEWWORD_MS : BB_MIXUP_MS);
+    const deadline = Date.now() + (aim ? (kind === 'new' ? BB_AIM_NEWWORD_MS : BB_AIM_MIXUP_MS) : (kind === 'new' ? BB_NEWWORD_MS : BB_MIXUP_MS));
     const queue = kind === 'new' ? _bbShuffle(pool.slice()) : null;
     const fits = [];                              // New Word: words that did fit, for more tries
     let best = null, tries = 0, words = 0, checked = 0, left = 0;
@@ -5346,7 +5479,7 @@ async function _bbSearch(kind, fixedWord, pool, cntR, shape, report = showStatus
             if (!word) break;
             left = BB_TRIES_PER_WORD;
         }
-        const res = _bbAttempt(word, R, C, trie, edWordSelections, cntR.lo, cntR.hi, BB_SLICE_MS, mask);
+        const res = _bbAttempt(word, R, C, trie, edWordSelections, cntR.lo, cntR.hi, BB_SLICE_MS, mask, aim);
         left--;
         if (res.nofit) { if (kind === 'mixup') break; left = 0; continue; }
         if (kind === 'new' && !fits.includes(word)) fits.push(word);
@@ -5354,7 +5487,7 @@ async function _bbSearch(kind, fixedWord, pool, cntR, shape, report = showStatus
         if (!best || res.cost < best.cost) best = { ...res, word };
         if (best.cost === 0) break;
         const g = best.ev.unused.length;
-        report(`Searching… ${_bbTriedText(tries, words)}. Closest so far: ${best.word}, ${best.ev.count} words${g ? `, ${g} grey` : ''}.`, 'info');
+        report(`Searching… ${_bbTriedText(tries, words)}. Closest so far: ${best.word}, ${best.ev.count} words${g ? `, ${g} grey` : aim ? `, ${_diffFlames(best.ev.words, aim.track).toFixed(1)} flames` : ''}.`, 'info');
         await new Promise(r => setTimeout(r, 0)); // keep the page responsive
     }
     return { best, tries, words, checked };
@@ -5365,7 +5498,15 @@ function _bbTriedText(tries, words) {
     return `${tries} ${tries === 1 ? 'try' : 'tries'}${words > 1 ? ` across ${words} words` : ''}`;
 }
 
-function _bbApply(best, shape, cntR, tries, words) {
+// A board's rating next to the target, for the notes line: [text, off target?], or null without a target.
+function _bbAimNote(words, aim) {
+    if (!aim || !words.length) return null;
+    const n = _diffFlames(words, aim.track);
+    return n === null ? ["Flames target not used: the list a Mini's flames need didn't load. Reload the page to try again.", true]
+                      : [`${n.toFixed(1)} flames (target ${aim.text}).`, _bbAimMiss(n, aim) > 0];
+}
+
+function _bbApply(best, shape, cntR, tries, words, aim = null) {
     const { R, C, blocked } = shape;
     editorRows = R; editorCols = C;            // in case the grid was resized mid-search
     // Blocked tiles go back in as "-" so the shape is kept for the next Mixup.
@@ -5376,10 +5517,14 @@ function _bbApply(best, shape, cntR, tries, words) {
     updateWordCount();
     const n = best.ev.count, grey = best.ev.unused.length;
     const tried = _bbTriedText(tries, words);
+    const note = _bbAimNote(best.ev.words, aim), flames = note ? ' ' + note[0] : '';   // off target, or why it couldn't be used
+    const hit = note && !note[1] ? `, ${note[0].slice(0, -1)}` : '';
     if (best.cost === 0)
-        showStatus(`${best.word}: ${n} words, every tile used (found after ${tried}). Mixup for another layout, or Save Board.`, 'ok');
+        showStatus(`${best.word}: ${n} words${hit}, every tile used (found after ${tried}). Mixup for another layout, or Save Board.${hit ? '' : flames}`, 'ok');
     else if (grey)
         showStatus(`Closest after ${tried}: ${best.word} with ${n} words, but ${grey} grey tile${grey > 1 ? 's' : ''}. Press again to keep looking, or change the grid.`, 'err');
+    else if (n >= cntR.lo && n <= cntR.hi)   // right in every other way: only the flames are off
+        showStatus(`Closest after ${tried}: ${best.word}, ${n} words.${flames} Press again to keep looking, or New Word for a different big word.`, 'err');
     else
         showStatus(`Nothing hit ${_bbRangeText(cntR)} words after ${tried}. Closest: ${best.word} with ${n} words. Press again to keep looking, or change the grid.`, 'err');
 }
@@ -5434,7 +5579,7 @@ _edPaintTrack();
 // ══ Batch: build many boards in one go ═════════════════════════════════════
 // One long page, top to bottom: 1 setup → 2 big words (fit checks) → 3 boards
 // (Mixup / New Word / resize / blanks, each ticked OK) → 4 one combined word
-// review list → 5 push the OK boards onto the next free calendar days.
+// review list → 5 push the OK boards onto the calendar (start day, ticked weekdays, skip or replace).
 // The words table and the boards are the same list (bt.items), so they always
 // agree. The draft lives in localStorage, so a reload loses nothing.
 const BT_DRAFT_KEY = 'G2_batch_draft_v1';
@@ -5449,7 +5594,7 @@ const _btPaths = t => t === 'mini'
 const _btTrackName = t => t === 'mini' ? 'Mini' : 'Regular';
 const _btS = n => n === 1 ? '' : 's';
 
-let bt = null;                  // the batch: { track, count, len, range, fillFrom, items[] }
+let bt = null;                  // the batch: { track, count, len, range, aim, fillFrom, days[] (0 = Sunday), replace, items[] }
 let _btBusy = false;            // a build / search / push is running (one at a time)
 let _btNextId = 1;
 let _btDateTree = null;         // Set of dates in this track's dates tree (fetched)
@@ -5467,7 +5612,7 @@ const $bt = id => document.getElementById(id);
 function _btSettingsFor(track) { return { ...BB_DEFAULTS[track], ...(_bbReadSettings()[track] || {}) }; }
 function _btFresh(track, count = 10) {
     const s = _btSettingsFor(track);
-    return { track, count, len: s.len, range: s.count, fillFrom: '', items: [] };
+    return { track, count, len: s.len, range: s.count, aim: s.flames, fillFrom: '', days: [0, 1, 2, 3, 4, 5, 6], replace: false, items: [] };
 }
 // state: 'none' (not built yet) | 'built' | 'nofit' (big word didn't fit the start size)
 function _btNewItem(word) {
@@ -5497,7 +5642,7 @@ function _btClearStatuses() {
 // ── Draft (survives a reload / accidental Back) ─────────────────────────────
 function _btSave() { clearTimeout(_btSaveTimer); _btSaveTimer = setTimeout(_btSaveNow, 250); }
 function _btDraft(b) {
-    return { v: 1, track: b.track, count: b.count, len: b.len, range: b.range, fillFrom: b.fillFrom,
+    return { v: 1, track: b.track, count: b.count, len: b.len, range: b.range, aim: b.aim, fillFrom: b.fillFrom, days: b.days, replace: b.replace,
         items: b.items.map(it => ({ word: it.word, rows: it.rows, cols: it.cols, cells: it.cells, state: it.state, ok: it.ok, delOk: it.delOk || null })) };
 }
 function _btSaveNow() {
@@ -5527,7 +5672,10 @@ function _btParse(d) {
     const b = _btFresh(d.track, Math.min(BT_MAX_COUNT, Math.max(1, +d.count || 10)));
     if (typeof d.len === 'string' && d.len) b.len = d.len;
     if (typeof d.range === 'string' && d.range) b.range = d.range;
+    if (typeof d.aim === 'string') b.aim = d.aim;   // '' = any
     if (typeof d.fillFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.fillFrom)) b.fillFrom = d.fillFrom;
+    if (Array.isArray(d.days)) b.days = b.days.filter(n => d.days.includes(n));
+    b.replace = d.replace === true;
     for (const x of d.items) {
         if (!x || typeof x.word !== 'string' || !/^[A-Z]+$/.test(x.word)) continue;
         const it = _btNewItem(x.word);
@@ -5659,7 +5807,9 @@ function _btRanges() {
     if (!lenR || lenR.lo < 4) return { err: 'Big word length should look like 9+, 10-14 or 11.' };
     const cntR = _bbParseRange(bt.range);
     if (!cntR || cntR.hi === Infinity) return { err: 'Word count should be a range like 35-60.' };
-    return { lenR, cntR };
+    const aim = _bbParseAim(bt.aim, bt.track);
+    if (aim === false) return { err: BB_AIM_HELP };
+    return { lenR, cntR, aim };
 }
 
 // ── 1 · Setup ───────────────────────────────────────────────────────────────
@@ -5668,6 +5818,7 @@ function btRenderSetup() {
     $bt('bt-count').value = bt.count;
     $bt('bt-len').value = bt.len;
     $bt('bt-range').value = bt.range;
+    $bt('bt-aim').value = bt.aim;
     $bt('bt-reset-btn').style.display = bt.items.length ? '' : 'none';
     // Each press REPLACES the whole list with this many fresh words.
     $bt('bt-pick-btn').textContent = bt.items.length ? `Pick ${bt.count} new word${_btS(bt.count)}` : `Pick ${bt.count} word${_btS(bt.count)}`;
@@ -5679,7 +5830,12 @@ function btSetField(name, value) {
     else if (name === 'range') {
         bt.range = String(value).trim() || _btSettingsFor(bt.track).count;
         for (const it of bt.items) _btUpdateCardInfo(it);
-    } else if (name === 'fillFrom') {
+    } else if (name === 'aim') {
+        bt.aim = String(value).trim();
+        for (const it of bt.items) _btUpdateCardInfo(it);
+        _btOkCount();
+        _btStatus('bt-setup-status', _bbParseAim(bt.aim, bt.track) === false ? BB_AIM_HELP : '', 'err');
+    } else if (name === 'fillFrom') {   // the start day
         bt.fillFrom = /^\d{4}-\d{2}-\d{2}$/.test(value) && value !== _puzzleToday() ? value : '';
         btRenderPush();
     }
@@ -5692,6 +5848,7 @@ function btSetTrack(t) {
     // Boxes still being typed in (a phone tap on the switch doesn't "finish" them).
     bt.len = $bt('bt-len').value.trim() || bt.len;
     bt.range = $bt('bt-range').value.trim() || bt.range;
+    bt.aim = $bt('bt-aim').value.trim();
     bt.count = Math.min(BT_MAX_COUNT, Math.max(1, parseInt($bt('bt-count').value, 10) || bt.count));
     const from = bt;
     _btParked[from.track] = from; _btWriteParked(from.track, _btDraft(from));
@@ -6029,7 +6186,7 @@ function _btShape(it) {
 // kind 'fresh': it.word on an empty start-size grid; 'mixup': it.word on the
 // board's current size/shape; 'new': a different unused word on that shape.
 // Returns true if the board changed.
-async function _btBuildOne(it, kind, cntR, report) {
+async function _btBuildOne(it, kind, { cntR, aim }, report) {
     let shape;
     if (kind === 'fresh') {
         const [R, C] = BT_START[bt.track];
@@ -6047,14 +6204,14 @@ async function _btBuildOne(it, kind, cntR, report) {
             await _wfReady();   // so forms of used / batch words are skipped
             const pool = _btPool(r.lenR);
             if (!pool.length) { _btSetMsg(it, `No unused ${_bbRangeText(r.lenR)}-letter words are left.`, true); return false; }
-            res = await _bbSearch('new', null, pool, cntR, shape, report);
+            res = await _bbSearch('new', null, pool, cntR, shape, report, aim);
             if (!res.best) {
                 _btSetMsg(it, `None of the ${res.checked.toLocaleString()} unused words I checked fit ${shape.where}. Add a row or column, or change the big word length.`, true);
                 return false;
             }
             word = res.best.word;
         } else {
-            res = await _bbSearch('mixup', word, null, cntR, shape, report);
+            res = await _bbSearch('mixup', word, null, cntR, shape, report, aim);
             if (!res.best) {
                 if (kind === 'fresh') {
                     it.rows = shape.R; it.cols = shape.C; it.cells = _btEmptyCells(shape.R, shape.C);
@@ -6076,6 +6233,7 @@ async function _btBuildOne(it, kind, cntR, report) {
         const tried = _bbTriedText(res.tries, res.words);
         if (b.cost === 0) { it.msg = ''; it.msgErr = false; }
         else if (b.ev.unused.length) { it.msg = `Closest after ${tried} still has grey tiles. Mixup to keep looking, or change the grid.`; it.msgErr = true; }
+        else if (b.ev.count >= cntR.lo && b.ev.count <= cntR.hi) { it.msg = `Closest after ${tried}. Mixup to keep looking, or New Word for a different big word.`; it.msgErr = true; }   // only the flames are off
         else { it.msg = `Nothing hit ${_bbRangeText(cntR)} words after ${tried}, so this is the closest. Mixup to keep looking, or change the grid.`; it.msgErr = true; }
         _btEval(it);
         return true;
@@ -6105,7 +6263,7 @@ async function btBuildAll() {
             const head = `${rebuild ? 'Rebuilding' : 'Building'} board ${i + 1} of ${todo.length} (${it.word})`;
             say(`${head}…`, 'info');
             const snap = rebuild ? _btSnap(it) : null;
-            const changed = await _btBuildOne(it, rebuild ? 'mixup' : 'fresh', r.cntR, m => say(`${head}: ${m}`, 'info'));
+            const changed = await _btBuildOne(it, rebuild ? 'mixup' : 'fresh', r, m => say(`${head}: ${m}`, 'info'));
             if (rebuild) { if (changed) _btPushHist(it, snap); else missed++; }
             if (it.state === 'nofit') nofit++;
             btRenderCard(it); _btOkCount(); _btSave();
@@ -6113,11 +6271,12 @@ async function btBuildAll() {
     } finally { _btSetBusy(false); }
     _btUpdateBuildBtn();
     const size = BT_START[bt.track].join('×'), n = todo.length;
+    const off = _btMissed().length, offText = off ? ` ${off} missed the Flames or the Word count. The big word decides a lot, so the button above tries other ones.` : '';
     if (rebuild) {
         const done = n - missed;
-        say(`Rebuilt ${done} board${_btS(done)} for ${_bbRangeText(r.cntR)} words.${missed ? ` ${missed} couldn't be; ${missed > 1 ? 'those boards say' : 'that board says'} why below.` : ''} Scroll down to check them.`, missed ? 'info' : 'ok');
+        say(`Rebuilt ${done} board${_btS(done)} for ${_bbRangeText(r.cntR)} words.${missed ? ` ${missed} couldn't be; ${missed > 1 ? 'those boards say' : 'that board says'} why below.` : ''}${offText} Scroll down to check them.`, missed || off ? 'info' : 'ok');
     } else {
-        say(`Built ${n} board${_btS(n)}.${nofit ? ` ${nofit} big word${_btS(nofit)} didn't fit ${size}; ${nofit > 1 ? 'those boards say' : 'that board says'} so below.` : ''} Scroll down to check them.`, nofit ? 'info' : 'ok');
+        say(`Built ${n} board${_btS(n)}.${nofit ? ` ${nofit} big word${_btS(nofit)} didn't fit ${size}; ${nofit > 1 ? 'those boards say' : 'that board says'} so below.` : ''}${offText} Scroll down to check them.`, nofit || off ? 'info' : 'ok');
     }
     _btAfterBoardChange();
 }
@@ -6130,7 +6289,7 @@ async function btCardBuild(id, kind) {   // kind: 'mixup' | 'new'
     _btSetBusy(true);
     try {
         if (kind === 'new' && !(await _btEnsureUsed(m => _btSetMsg(it, m, true)))) return;
-        changed = await _btBuildOne(it, kind, r.cntR);
+        changed = await _btBuildOne(it, kind, r);
     } finally { _btSetBusy(false); }
     if (changed) _btPushHist(it, snap);
     btRenderCard(it);
@@ -6193,6 +6352,45 @@ function _btShowBoardSections() {
 function _btOkCount() {
     const built = bt.items.filter(it => it.state !== 'none').length, ok = bt.items.filter(it => it.ok).length;
     $bt('bt-ok-count').textContent = built ? `· ${ok} of ${built} OK` : '';
+    if (_btBusy) return;   // the button stays as it is while it's working
+    const miss = _btMissed().length, btn = $bt('bt-missed-btn');
+    if (!miss && document.activeElement === btn) $bt('bt-build-btn').focus({ preventScroll: true });   // hiding a focused button can jump the page
+    btn.style.display = miss ? '' : 'none';
+    btn.textContent = `New words for the ${miss} that missed`;
+}
+// With a Flames target: built boards that aren't what was asked for (rating, word count or
+// a grey tile). The ones ticked OK are left alone. Without a target there are none.
+function _btMissed() {
+    const { aim, cntR } = _btRanges();
+    return !aim ? [] : bt.items.filter(it => {
+        if (it.ok || it.state !== 'built' || !it.ev || !it.ev.active.length) return false;
+        if (it.ev.grey.length || it.ev.active.length < cntR.lo || it.ev.active.length > cntR.hi) return true;
+        const n = _diffFlames(it.ev.active, bt.track);
+        return n !== null && _bbAimMiss(n, aim) > 0;
+    });
+}
+async function btNewWordsForMissed() {
+    if (_btBusy || !bt || !edDict) return;
+    const say = (m, t) => _btStatus('bt-words-status', m, t);
+    const r = _btRanges(); if (r.err) { say(r.err, 'err'); return; }
+    const todo = _btMissed(); if (!todo.length) return;
+    _btSetBusy(true);
+    try {
+        if (!(await _btEnsureUsed(say))) return;
+        for (let i = 0; i < todo.length; i++) {
+            const it = todo[i], snap = _btSnap(it), oldWord = it.word;
+            const head = `New word for ${_btNum(it)}, ${i + 1} of ${todo.length}`;
+            say(`${head}…`, 'info');
+            if (await _btBuildOne(it, 'new', r, m => say(`${head}: ${m}`, 'info'))) _btPushHist(it, snap);
+            btRenderCard(it);
+            if (it.word !== oldWord) { _btPushWordHist(it, oldWord, snap); _btUpdateWordRows(); }
+            _btSave();
+        }
+    } finally { _btSetBusy(false); }
+    const left = _btMissed().length, n = todo.length;
+    say(left ? `${n - left} of ${n} now fit. Press again for the other ${left}.` : `${n > 1 ? `All ${n} now fit` : 'It now fits'} the Flames and the Word count. A board's ← Back brings its old one back.`, left ? 'info' : 'ok');
+    _btComputeFits();
+    _btAfterBoardChange();
 }
 function btRenderBoards() {
     const box = $bt('bt-boards');
@@ -6382,6 +6580,8 @@ function _btUpdateCardInfo(it, el) {
         if (ev.grey.length) parts.push([`${ev.grey.length} grey tile${_btS(ev.grey.length)}.`, true]);
         if (cntR && !inRange) parts.push([`${ev.count < cntR.lo ? 'Below' : 'Above'} ${_bbRangeText(cntR)}.`, true]);
         else if (cntR && !parts.length) parts.push([`In range (${_bbRangeText(cntR)}), every tile used.`, false]);
+        const aimed = _bbAimNote(ev.active || ev.words, _bbParseAim(bt.aim, bt.track));
+        if (aimed) parts.push(aimed);
     } else if (it.cells) parts.push(['No letters on this board.', true]);
     if (it.msg) parts.push([it.msg, it.msgErr]);
     const note = el.querySelector('.bt-card-note');
@@ -6456,13 +6656,30 @@ function _btOccupied() {
     const u = _bbUsed[bt.track]; if (u && u.dates) for (const d of u.dates) s.add(d);
     return s;
 }
-// Walk forward from the fill-from date, taking each day with no board: holes
-// first, then on past the last scheduled day.
+// Walk forward from the start day, taking each day whose weekday is ticked (gaps are
+// fine: Tom, 2027-01-01). A day that already has a puzzle is skipped, or with Replace
+// taken too, but only from tomorrow on: today's and past puzzles are never replaced.
 function _btTargets(n, occ) {
-    const out = [];
-    for (let ds = _btFrom(), i = 0; out.length < n && i < 3660; ds = _btNextDay(ds), i++) if (!occ.has(ds)) out.push(ds);
+    const out = [], today = _puzzleToday();
+    if (!bt.days.length) return out;
+    for (let ds = _btFrom(), i = 0; out.length < n && i < 3660; ds = _btNextDay(ds), i++) {
+        if (!bt.days.includes(new Date(ds + 'T00:00:00Z').getUTCDay())) continue;
+        if (!occ.has(ds) || (bt.replace && ds > today)) out.push(ds);
+    }
     return out;
 }
+function btToggleDay(d) {
+    if (_btBusy || !bt) return;
+    bt.days = [0, 1, 2, 3, 4, 5, 6].filter(x => bt.days.includes(x) !== (x === d));
+    btRenderPush(); _btSave();
+}
+function btSetReplace(on) {
+    if (_btBusy || !bt) return;
+    bt.replace = !!on;
+    btRenderPush(); _btSave();
+}
+// The big word of a day's saved puzzle, for "replaces …" ('' = it has none saved).
+function _btWordOn(ds) { return _bbUsed[bt.track]?.map.get(ds) || ''; }
 function _btFmtDate(ds, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
     const o = { ...opts };
     if (ds.slice(0, 4) !== _puzzleToday().slice(0, 4)) o.year = 'numeric';
@@ -6481,18 +6698,25 @@ function _btDateRuns(dates) {
 function btRenderPush() {
     if (!bt) return;
     $bt('bt-from').value = _btFrom();
+    document.querySelectorAll('#bt-days button').forEach(b => { const on = bt.days.includes(+b.dataset.d); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    document.querySelectorAll('#bt-replace button').forEach(b => { const on = (b.dataset.r === '1') === bt.replace; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
+    $bt('bt-push-hint').textContent = bt.replace
+        ? "OK boards go on the ticked days from the start day on, in the order shown, over whatever is saved there. Today's and past puzzles are never replaced."
+        : 'OK boards go on the ticked days from the start day on, in the order shown. Days that already have a puzzle are skipped.';
     const list = $bt('bt-dates'), sum = $bt('bt-push-summary'), btn = $bt('bt-push-btn');
     list.innerHTML = '';
     const okItems = bt.items.filter(it => it.ok);
     const built = bt.items.filter(it => it.state !== 'none').length;
-    btn.textContent = okItems.length ? `Push ${okItems.length} OK board${_btS(okItems.length)} to the next available days` : 'Push to the next available days';
-    btn.disabled = !okItems.length;
+    btn.textContent = okItems.length ? `Push ${okItems.length} OK board${_btS(okItems.length)}` : 'Push';
+    btn.disabled = !okItems.length || !bt.days.length;
     list.style.display = 'none';
     if (!okItems.length) { sum.textContent = built ? 'Tick OK on the boards you want to push.' : ''; return; }
     if (db && _btDatesErr) { sum.textContent = "Couldn't read the calendar. Check your connection, then reload the page."; return; }
     if (db && (!_btDateTree || !_btUsedLoaded.has(bt.track))) { sum.textContent = 'Checking the calendar…'; return; }
-    const targets = _btTargets(okItems.length, _btOccupied());
+    if (!bt.days.length) { sum.textContent = 'Tick at least one day of the week.'; return; }
+    const occ = _btOccupied(), targets = _btTargets(okItems.length, occ), over = targets.filter(d => occ.has(d)).length;
     const today = _puzzleToday(), left = built - okItems.length;
+    if (over) btn.textContent += `, replacing ${over} puzzle${_btS(over)}`;
     sum.textContent = `${okItems.length} ${_btTrackName(bt.track)} board${_btS(okItems.length)} → ${_btDateRuns(targets)}` +
         (left ? ` · ${left} not OK yet (they stay here)` : '');
     list.style.display = '';
@@ -6502,11 +6726,17 @@ function btRenderPush() {
         const d = document.createElement('span'); d.className = 'bt-date'; d.textContent = ds ? _btFmtDate(ds) : '—';
         const w = document.createElement('span'); w.className = 'bt-date-word';
         w.append(`${_btNum(it)} ${it.word}`, wfInfoBtn(() => it.word, true));
-        const c = document.createElement('span'); c.className = 'bt-section-note'; c.textContent = it.ev && it.ev.hasAny ? `${it.ev.count} words` : '';
+        const c = document.createElement('span'); c.className = 'bt-section-note'; 
+        const n = it.ev && it.ev.hasAny ? _diffFlames(it.ev.active, bt.track) : null;
+        c.textContent = it.ev && it.ev.hasAny ? `${it.ev.count} words${n ? ` · ${n.toFixed(1)} flames` : ''}` : '';
         row.append(d, w, c);
         if (ds === today || (ds && ds < today)) {
             const tag = document.createElement('span'); tag.className = 'bt-date-tag';
             tag.textContent = ds === today ? 'TODAY: goes live right away' : 'past day';
+            row.appendChild(tag);
+        } else if (ds && occ.has(ds)) {
+            const tag = document.createElement('span'); tag.className = 'bt-date-tag';
+            tag.textContent = `replaces ${_btWordOn(ds) || 'the puzzle there'}`;
             row.appendChild(tag);
         }
         list.appendChild(row);
@@ -6545,18 +6775,30 @@ async function btPush() {
         try { await _bbWatchUsed(bt.track); _btUsedLoaded.add(bt.track); await _btFetchDates(); }
         catch (e) { say(`Couldn't read the calendar, so nothing was pushed: ${e.message}`, 'err'); return; }
         // Re-checked right before saving, in case someone else saved meanwhile.
-        const usedOn = new Map(); for (const [d, w] of _bbUsed[bt.track].map) usedOn.set(w, d);
+        const occ = _btOccupied();
+        targets = _btTargets(okItems.length, occ);
+        if (targets.length < okItems.length) { say(bt.days.length ? "Couldn't find enough free days." : 'Tick at least one day of the week.', 'err'); return; }
+        const over = targets.filter(d => occ.has(d)), overSet = new Set(over);   // days whose saved puzzle gets replaced
+        const usedOn = new Map(); for (const [d, w] of _bbUsed[bt.track].map) if (!overSet.has(d)) usedOn.set(w, d);
         const clash = okItems.filter(it => usedOn.has(it.word));
         if (clash.length) {
             say(`${clash.map(it => `${_btNum(it)} ${it.word} is already the big word on ${usedOn.get(it.word)}`).join('; ')}. Press ↻ or New Word for ${clash.length > 1 ? 'those' : 'it'} first.`, 'err');
             _btUpdateWordRows(); return;
         }
-        targets = _btTargets(okItems.length, _btOccupied());
-        if (targets.length < okItems.length) { say("Couldn't find enough empty days.", 'err'); return; }
         const today = _puzzleToday(), past = targets.filter(d => d < today).length;
         const lines = [`Push ${okItems.length} ${_btTrackName(bt.track)} board${_btS(okItems.length)} to the calendar?`, '', _btDateRuns(targets)];
         if (targets.includes(today)) lines.push('', `${_btFmtDate(today)} is TODAY. That board goes live for players right away.`);
         if (past) lines.push('', `${past} of these day${_btS(past)} ${past > 1 ? 'are' : 'is'} in the past.`);
+        if (over.length) {
+            lines.push('', `${over.length} saved puzzle${_btS(over.length)} will be REPLACED. This can't be undone:`);
+            for (const d of over.slice(0, 15)) lines.push(`• ${_btFmtDate(d)}${_btWordOn(d) ? `: ${_btWordOn(d)}` : ''}`);
+            if (over.length > 15) lines.push(`• and ${over.length - 15} more, listed on the page`);
+            // Tomorrow's puzzle opens early for countries where it's already tomorrow (_edOpenAt).
+            const begun = over.filter(d => _edOpenAt(d) <= Date.now());
+            if (begun.length) lines.push('', `${begun.map(d => _btFmtDate(d)).join(', ')} has already started in some countries, so players there may be in the middle of the old puzzle.`);
+            const unsaved = over.filter(d => _fpUnsavedOn(bt.track, d));
+            if (unsaved.length) lines.push('', `${unsaved.map(d => _btFmtDate(d)).join(', ')} ${unsaved.length > 1 ? 'have' : 'has'} changes in Future puzzles you haven't saved. Pushing drops them.`);
+        }
         // One board reloads its open day after a push onto it, so an unsaved board there is lost.
         if (_bbTrack() === bt.track && targets.includes(edSelectedDate) && _edIsDirty())
             lines.push('', `${_btFmtDate(edSelectedDate)} is open in One board with a board you haven't saved. Pushing replaces it. To keep it, press Cancel and save it first.`);
@@ -6564,13 +6806,15 @@ async function btPush() {
         if (aside && targets.includes(aside.date))
             lines.push('', `${_btFmtDate(aside.date)} has a board in One board you haven't saved. Pushing replaces it. To keep it, press Cancel and save it first.`);
         if (!confirm(lines.join('\n'))) { say(''); btRenderPush(); return; }
+        // The question was left open past 5 AM and a puzzle on the list is now today's.
+        if (over.some(d => d <= _puzzleToday())) { say("A new puzzle day just started, so nothing was pushed. Check the days and press Push again.", 'err'); btRenderPush(); return; }
 
         await _diffCommonReady;   // the ratings below need the common-words list (a moment at most)
         const paths = _btPaths(bt.track), updates = {};
         okItems.forEach((it, i) => {
             const p = _btPayload(it), d = targets[i];
             p.openAt = _edOpenAt(d);   // players can't read it before its day
-            const flames = _diffToSave(p.words || [], bt.track, p.openAt <= Date.now(), null);   // a new board on a free day: rated now
+            const flames = _diffToSave(p.words || [], bt.track, p.openAt <= Date.now(), null);   // a new board: rated now
             if (flames !== null) p.flames = flames;
             updates[`${paths.boards}/${d}`] = p;
             updates[`${paths.dates}/${d}`] = true;
@@ -6583,6 +6827,8 @@ async function btPush() {
         catch (e) { say(`Push failed, so nothing was saved: ${e.message}`, 'err'); return; }
         _vwOutdated();   // …and again, in case they were read while this was saving
 
+        if (over.length) _fpForget(bt.track, over);
+        bt.replace = false;   // replacing is a choice made for each push
         const done = new Set(okItems.map(it => it.id));
         bt.items = bt.items.filter(it => !done.has(it.id));
         for (const d of targets) _btDateTree.add(d);
@@ -6590,7 +6836,7 @@ async function btPush() {
         if (_btPushed && _btPushed.track === bt.track) for (const d of targets) _btPushed.dates.add(d);
         else _btPushed = { track: bt.track, dates: new Set(targets) };
         _btSaveNow();
-        const msg = `Pushed ${okItems.length} board${_btS(okItems.length)}: ${_btDateRuns(targets)}. Their big words won't be picked again.`;
+        const msg = `Pushed ${okItems.length} board${_btS(okItems.length)}: ${_btDateRuns(targets)}.${over.length ? ` ${over.length} old puzzle${_btS(over.length)} replaced.` : ''} Their big words won't be picked again.`;
         say(msg, 'ok');
         _btStatus('bt-setup-status', msg + (bt.items.length ? ` ${bt.items.length} board${_btS(bt.items.length)} ${bt.items.length > 1 ? 'are' : 'is'} still here.` : ''), 'ok');
     } finally { _btSetBusy(false); }
@@ -6624,16 +6870,16 @@ function _fpItem(id) { return fp && fp.items.find(it => String(it.id) === String
 function _fpCardOf(it) { return document.querySelector(`.fp-card[data-fid="${it.id}"]`); }
 function _fpName(it) { return `${_btFmtDate(it.date)} ${_btTrackName(it.track)}`; }
 
-// ── Settings: Big word length / Word count, per track (shared with One board) ──
+// ── Settings: Big word length / Word count / Flames, per track (shared with One board) ──
 function _fpRanges(track) {
     const s = _btSettingsFor(track);
     const lenR = _bbParseRange(s.len), cntR = _bbParseRange(s.count);
-    return { lenR: lenR && lenR.lo >= 4 ? lenR : null, cntR: cntR && cntR.hi !== Infinity ? cntR : null };
+    return { lenR: lenR && lenR.lo >= 4 ? lenR : null, cntR: cntR && cntR.hi !== Infinity ? cntR : null, aim: _bbParseAim(s.flames, track) };
 }
 function _fpRenderSettings() {
     for (const t of ['daily', 'mini']) {
         const s = _btSettingsFor(t);
-        for (const [name, v] of [['len', s.len], ['count', s.count]]) {
+        for (const [name, v] of [['len', s.len], ['count', s.count], ['flames', s.flames]]) {
             const el = $bt(`fp-${name}-${t}`);
             if (el && document.activeElement !== el) el.value = v;
         }
@@ -6741,6 +6987,32 @@ function _fpSaveDraftNow() {
     } catch {}
 }
 window.addEventListener('pagehide', () => _fpSaveDraftNow());
+// A day Batch is about to replace: does it have changes here that aren't saved yet?
+function _fpUnsavedOn(track, date) {
+    const key = `${track}|${date}`;
+    if (fp && fp.loaded) { const it = fp.byKey.get(key); return !!it && _fpChanged(it); }
+    const d = _fpReadDraft()[key];
+    return !!d && _fpValidShape(d.orig) && _fpValidShape(d.cur) && !_fpSameShape(d.orig, d.cur);
+}
+// …and once it has: drop them, so they can't be saved over the new puzzle.
+function _fpForget(track, dates) {
+    if (fp && fp.loaded) {
+        for (const d of dates) {
+            const it = fp.byKey.get(`${track}|${d}`);
+            if (!it) continue;
+            Object.assign(it, _fpPlain(it.orig)); it.ok = false; it.hist = []; it.msg = ''; it.msgErr = false;
+            _fpEval(it);
+        }
+        _fpSaveDraftNow();
+        return;
+    }
+    const items = _fpReadDraft();
+    for (const d of dates) delete items[`${track}|${d}`];
+    try {
+        if (Object.keys(items).length) localStorage.setItem(FP_DRAFT_KEY, JSON.stringify({ v: 1, items }));
+        else localStorage.removeItem(FP_DRAFT_KEY);
+    } catch {}
+}
 
 // ── Reading the puzzles ─────────────────────────────────────────────────────
 function fpShow() {
@@ -6957,6 +7229,8 @@ function _fpUpdateCardInfo(it, el) {
         if (ev.grey.length) parts.push([`${ev.grey.length} grey tile${_btS(ev.grey.length)}.`, true]);
         if (cntR && !inRange) parts.push([`${ev.count < cntR.lo ? 'Below' : 'Above'} ${_bbRangeText(cntR)}.`, true]);
         else if (cntR && !parts.some(p => p[1])) parts.push([`In range (${_bbRangeText(cntR)}), every tile used.`, false]);
+        const aimed = _bbAimNote(ev.words, _fpRanges(it.track).aim);
+        if (aimed) parts.push([aimed[0], false]);   // most puzzles here weren't built for it, so never red
     } else parts.push(['No letters on this board.', true]);
     if (it.msg) parts.push([it.msg, it.msgErr]);
     const note = el.querySelector('.bt-card-note');
@@ -7104,9 +7378,10 @@ async function fpCardBuild(id, kind) {   // kind: 'mixup' | 'new'
     _fpAfterChange(it, it.word !== oldWord);
 }
 async function _fpBuildOne(it, kind) {
-    const { lenR, cntR } = _fpRanges(it.track), side = _btTrackName(it.track);
+    const { lenR, cntR, aim } = _fpRanges(it.track), side = _btTrackName(it.track);
     if (!cntR) { _fpSetMsg(it, `${side} Word count (top of this page) should be a range like 35-60.`, true); return false; }
     if (kind === 'new' && !lenR) { _fpSetMsg(it, `${side} Big word length (top of this page) should look like 9+, 10-14 or 11.`, true); return false; }
+    if (aim === false) { _fpSetMsg(it, `${side}: ${BB_AIM_HELP}`, true); return false; }
     if (kind === 'mixup' && !it.word) { _fpSetMsg(it, 'This puzzle has no big word. Type one in its title, or press New Word.', true); return false; }
     const shape = _btShape(it);
     if (shape.err) { _fpSetMsg(it, shape.err, true); return false; }
@@ -7118,14 +7393,14 @@ async function _fpBuildOne(it, kind) {
             await _wfReady();   // so forms of used big words are skipped
             const pool = _fpPool(it, lenR);
             if (!pool.length) { _fpSetMsg(it, `No unused ${_bbRangeText(lenR)}-letter words are left.`, true); return false; }
-            res = await _bbSearch('new', null, pool, cntR, shape, report);
+            res = await _bbSearch('new', null, pool, cntR, shape, report, aim);
             if (!res.best) {
                 _fpSetMsg(it, `None of the ${res.checked.toLocaleString()} unused words I checked fit ${shape.where}. Add a row or column, or change the Big word length.`, true);
                 return false;
             }
             word = res.best.word;
         } else {
-            res = await _bbSearch('mixup', word, null, cntR, shape, report);
+            res = await _bbSearch('mixup', word, null, cntR, shape, report, aim);
             if (!res.best) { _fpSetMsg(it, `${word} won't fit ${shape.where}. Add a row or column with the + buttons, then Mixup again.`, true); return false; }
         }
         const b = res.best;
@@ -7138,6 +7413,7 @@ async function _fpBuildOne(it, kind) {
         const tried = _bbTriedText(res.tries, res.words);
         if (b.cost === 0) { it.msg = ''; it.msgErr = false; }
         else if (b.ev.unused.length) { it.msg = `Closest after ${tried} still has grey tiles. Mixup to keep looking, or change the grid.`; it.msgErr = true; }
+        else if (b.ev.count >= cntR.lo && b.ev.count <= cntR.hi) { it.msg = `Closest after ${tried}. Mixup to keep looking, or New Word for a different big word.`; it.msgErr = true; }   // only the flames are off
         else { it.msg = `Nothing hit ${_bbRangeText(cntR)} words after ${tried}, so this is the closest. Mixup to keep looking, or change the grid.`; it.msgErr = true; }
         _fpEval(it);
         return true;
@@ -7327,6 +7603,105 @@ function _fpReloadOneBoard() {
         s.clear();
     }
     if (reload) _loadDailyBoardIntoEditor(edSelectedDate);
+}
+
+// ── Calendar of every saved puzzle, Regular and Mini together (Tom, 2027-01-01) ──
+// Each day shows both ratings; a day opens as its two boards, ‹ › go through the days.
+// It shows what's SAVED (what players get), from the same live read as the used big words.
+let _fcMonth = '', _fcDay = null;   // "2027-01" on screen, and the day that's open (null = the month)
+let _fcSeen = null;                 // the day last looked at: marked in the month
+async function fcOpen() {
+    _fcSeen = _fcDay = null;
+    _fcMonth = _btNextDay(_puzzleToday()).slice(0, 7);
+    $bt('fc-modal').classList.add('open');
+    _fcRender('Reading the puzzles…');
+    try {
+        if (!db) throw new Error("Firebase isn't connected");
+        await Promise.all([_bbWatchUsed('daily'), _bbWatchUsed('mini'), _diffCommonReady]);
+        _fcRender();
+    } catch (e) { _fcRender(`Couldn't read the puzzles: ${e.message}`); }
+}
+function fcClose() { $bt('fc-modal').classList.remove('open'); }
+function fcStep(n) {
+    if (_fcDay) {
+        const d = new Date(_fcDay + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+        fcShowDay(d.toISOString().slice(0, 10));
+    } else {
+        const d = new Date(_fcMonth + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n);
+        _fcMonth = d.toISOString().slice(0, 7);
+        _fcRender();
+    }
+}
+function fcShowDay(ds) { _fcDay = _fcSeen = ds; _fcMonth = ds.slice(0, 7); _fcRender(); }
+function fcShowMonth() { _fcDay = null; _fcRender(); }
+document.addEventListener('keydown', e => {
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $bt('fc-modal').classList.contains('open')) { e.preventDefault(); fcStep(e.key === 'ArrowLeft' ? -1 : 1); }
+});
+const _fcPuzzle = (track, ds) => { const b = _bbUsed[track]?.all[ds]; return b && b.rows && b.cols ? b : null; };
+const _fcWords = b => Array.isArray(b.words) ? b.words : [];
+// The rating saved with it; worked out for one that has none. null = can't be rated.
+function _fcRating(track, b) { return _diffSavedOk(b.flames) ? b.flames : _diffFlames(_fcWords(b), track) || null; }
+function _fcRender(msg) {
+    const view = $bt('fc-view'), el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
+    $bt('fc-label').textContent = _fcDay ? _btFmtDate(_fcDay) : new Date(_fcMonth + '-01T00:00:00').toLocaleString('default', { month: 'long', year: 'numeric' });
+    $bt('fc-prev').setAttribute('aria-label', _fcDay ? 'Previous day' : 'Previous month');
+    $bt('fc-next').setAttribute('aria-label', _fcDay ? 'Next day' : 'Next month');
+    if (msg) { view.replaceChildren(el('div', 'fc-note', msg)); return; }
+    const today = _puzzleToday();
+    if (!_fcDay) {
+        const key = el('div', 'fc-key'); key.append(el('span', '', 'Regular'), el('span', '', '🧩 Mini'), el('span', '', 'in flames'));
+        const grid = el('div', 'fc-month');
+        for (const d of ['S', 'M', 'T', 'W', 'T', 'F', 'S']) grid.append(el('div', 'fc-dow', d));
+        const [y, m] = _fcMonth.split('-').map(Number), first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        for (let i = 0; i < first; i++) grid.append(el('div'));
+        for (let i = 1; i <= days; i++) {
+            const ds = `${_fcMonth}-${String(i).padStart(2, '0')}`, c = el('button', 'fc-cell'); c.type = 'button';
+            c.classList.toggle('past', ds < today); c.classList.toggle('today', ds === today); c.classList.toggle('seen', ds === _fcSeen);
+            c.append(el('i', '', i));
+            const say = [];
+            for (const t of ['daily', 'mini']) {
+                const b = _fcPuzzle(t, ds), n = b && _fcRating(t, b);
+                c.append(el('b', (t === 'mini' ? 'm' : '') + (b ? '' : ' no'), !b ? '–' : n === null ? '?' : n.toFixed(1)));
+                say.push(`${_btTrackName(t)} ${!b ? 'empty' : n === null ? 'not rated' : n.toFixed(1) + ' flames'}`);
+            }
+            c.setAttribute('aria-label', `${_btFmtDate(ds)}: ${say.join(', ')}`);
+            c.onclick = () => fcShowDay(ds);
+            grid.append(c);
+        }
+        view.replaceChildren(key, grid);
+        return;
+    }
+    const day = el('div', 'fc-day');
+    for (const t of ['daily', 'mini']) {
+        const col = el('div', 'fc-col'), b = _fcPuzzle(t, _fcDay);
+        col.append(el('span', 'fp-track' + (t === 'mini' ? ' mini' : ''), t === 'mini' ? '🧩 Mini' : 'Regular'));
+        day.append(col);
+        if (!b) { col.append(el('div', 'fc-none', 'No puzzle saved')); continue; }
+        const words = _fcWords(b), n = _fcRating(t, b), s = _fpShapeOf(b);
+        const rate = el('div', 'fc-rate'), flames = el('div', 'diff-flames'); flames.setAttribute('role', 'img');
+        _diffPaint(flames, words, t, n === null ? undefined : n);
+        rate.append(flames, el('span', '', n === null ? '?' : n.toFixed(1)));
+        // Tiles no word uses are grey, as in the game.
+        const g = s.cells.flat().map(v => /^[A-Z]$/.test(v) ? v : null), nb = _bbNeighbors(s.rows, s.cols), used = new Set();
+        for (const w of words) for (const k of _bbFirstPath(w, g, nb) || []) used.add(k);
+        const board = el('div', 'fc-board');
+        board.style.gridTemplateColumns = `repeat(${s.cols}, minmax(0, 1fr))`; board.style.maxWidth = `${s.cols * 46}px`;
+        g.forEach((v, k) => board.append(el('span', !v ? 'gap' : words.length && !used.has(k) ? 'grey' : '', v || '')));
+        col.append(rate, el('div', 'fc-word', s.word ? `${s.word} (${s.word.length})` : 'No big word'), board, el('div', 'fc-note', `${words.length} word${_btS(words.length)}`));
+        const it = fp && fp.loaded && fp.byKey.get(`${t}|${_fcDay}`);
+        if (it) {
+            if (_fpChanged(it)) col.append(el('div', 'fc-note', 'You changed this one and haven\'t saved it. This is the saved board.'));
+            col.append(_btBtn('Edit', 'btn btn-sec btn-sm', () => fcEdit(it.id), false, 'Show this puzzle on the page behind, where you can change it'));
+        }
+    }
+    view.replaceChildren(day, _btBtn('Back to the month', 'btn btn-sec btn-sm fc-back', fcShowMonth));
+}
+// Edit: that puzzle's card joins the boards on the page, and the page goes to it.
+function fcEdit(id) {
+    const it = _fpItem(id); if (!it) return;
+    fcClose();
+    if (!it.shown) { _fpAddCard(it); fpRenderReview(true); _fpRenderBar(); }
+    requestAnimationFrame(() => { const c = _fpCardOf(it); if (c) { c.scrollIntoView({ block: 'center' }); c.focus({ preventScroll: true }); } });
 }
 
 try { const v = localStorage.getItem(BT_VIEW_KEY); if (v === 'batch' || v === 'future') edSetView(v); } catch {}
