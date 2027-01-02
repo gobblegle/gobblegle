@@ -253,7 +253,9 @@
             color: var(--text-muted); font-size: 0.85rem; font-weight: 600;
             cursor: pointer; text-align: center; font-family: inherit;
         }
-        .answer-reveal-btn:hover { background: var(--cell-active); color: var(--primary); border-color: var(--cell-border-active); }
+        /* Only with a real mouse: a phone keeps a tapped button "hovered", so the tap that
+           closes the Found list left Show Answers orange (Tom, 2027-01-02). */
+        @media (hover: hover) { .answer-reveal-btn:hover { background: var(--cell-active); color: var(--primary); border-color: var(--cell-border-active); } }
         .answer-list {
             background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
             padding: 12px 14px; margin-top: 8px; display: flex; flex-direction: column; gap: 8px;
@@ -2709,6 +2711,7 @@ async function loadDailyBoard(date) {
         updateScoreUI();
         updateTileHints();
         updateAnswerRevealSection();
+        syncDayInUrl();
     } catch {}
 }
 
@@ -2748,6 +2751,22 @@ function updateUrlParams(edits) {
 // read at init (older shared links) but always rewritten to "?wattle".
 function modeUrlEdits(mode) {
     return { wattle: mode === 'mini' ? '' : null, mini: null };
+}
+// A past puzzle opened from the Puzzles list stays open through a refresh (Tom, 2027-01-02):
+// its day goes in the address bar as "?day=2026-12-30" and init reopens it. Today's puzzle
+// has no ?day. Only ever a day BEFORE today's puzzle is taken from the link.
+function pastDayFromUrl() {
+    try {
+        const d = new URLSearchParams(location.search).get('day');
+        return d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d < getPuzzleDate() ? d : null;
+    } catch { return null; }
+}
+// Called each time a board has just been loaded (not on every screen update, so a tab left
+// open on today's puzzle past 5 AM doesn't get pinned to yesterday).
+function syncDayInUrl() {
+    if (roomMode) return;
+    const day = currentBoardDate && currentBoardDate < getPuzzleDate() ? currentBoardDate : null;
+    if (new URLSearchParams(location.search).get('day') !== day) updateUrlParams({ day });
 }
 // Swap the header logo: same two-image layout (mascot on the left, wordmark on the
 // right) for both tracks — Daily uses the turkey + Gobblegle wordmark; Mini ("Wattle")
@@ -2860,6 +2879,7 @@ async function setGameMode(newMode) {
             updateScoreUI();
             updateTileHints();
             updateAnswerRevealSection();
+            syncDayInUrl();
 
             // If the Puzzles drawer is open, re-render it for the newly active set.
             const panel = document.getElementById('burger-panel');
@@ -2911,7 +2931,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     // "loading" overlay on a genuine first/cold load where there's nothing to show yet.
     const loader = document.getElementById('loader');
     try {
-        const cachedToday = loadCachedDailyConfig(getPuzzleDate());
+        // A refresh on a past puzzle reopens that day (see pastDayFromUrl).
+        const startPast = pastDayFromUrl();
+        const cachedToday = loadCachedDailyConfig(startPast || getPuzzleDate());
         if (cachedToday && preloadedWords) {
             loader.style.display = 'none';
             loadProgress();
@@ -2919,10 +2941,10 @@ window.addEventListener('DOMContentLoaded', async () => {
             localStorage.setItem(`G2_total_${getBoardHash()}`, validWords.size);
             renderBoard();
             updateAnswerRevealSection();
-            refreshBoardConfigInBackground(); // quietly re-sync from Firebase
+            if (!startPast) refreshBoardConfigInBackground(); // quietly re-sync from Firebase (it checks TODAY's board)
         } else {
             // Cold load — keep the overlay up while we fetch the board (and dict if needed).
-            await loadBoardConfig();
+            await loadBoardConfig(startPast || undefined);
             if (!preloadedWords) await loadDictionary();
             loadProgress();
             calculateValidWords();
@@ -2931,6 +2953,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             loader.style.display = 'none';
             updateAnswerRevealSection();
         }
+        syncDayInUrl();   // a past day with no puzzle on this track fell back to today: drop ?day
     } catch (err) {
         // Init crashed — almost always corrupt/stale localStorage (an old app version's
         // saved data). Rather than leave the loader up forever (a permanent blank screen),
