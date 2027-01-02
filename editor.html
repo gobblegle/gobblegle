@@ -571,6 +571,27 @@
         .fc-board span.gap { border-style: dashed; }
         .fc-none { padding: 30px 0; font-size: 0.84rem; font-weight: 600; color: var(--text-muted); }
         .fc-back { width: 100%; margin-top: 14px; }
+        /* Moving puzzles: one track's flames, whole weeks, a Sort button at the end of each */
+        .fc-month.move { grid-template-columns: repeat(7, minmax(0, 1fr)) 42px; }
+        .move .fc-cell { padding: 5px 0 6px; }
+        .move .fc-cell i { font-size: 0.68rem; white-space: nowrap; }
+        .move .fc-cell b { font-size: 0.95rem; }
+        .move .fc-cell.moved { background: var(--cell-active); border-color: var(--cell-border-active); }
+        .move .fc-cell.pick, .move .fc-cell.pick i, .move .fc-cell.pick b { background: var(--primary); border-color: var(--primary); color: #fff; }
+        .fc-sort {
+            border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--primary);
+            font: inherit; font-size: 0.74rem; font-weight: 700; cursor: pointer; padding: 0;
+        }
+        .fc-sort:hover { border-color: var(--primary); }
+        .fc-move-top { display: flex; justify-content: center; }
+        .fc-say { min-height: 3.9em; margin: 8px 0; font-size: 0.84rem; font-weight: 600; line-height: 1.3; text-align: center; display: flex; align-items: center; justify-content: center; }
+        .fc-say.err { color: var(--error); }
+        .fc-say.ok { color: #16a34a; }
+        .fc-sort-note { margin-top: 10px; text-align: center; }
+        .fc-move-btns { display: flex; gap: 8px; margin-top: 12px; }
+        .fc-move-btns .btn { padding: 10px 12px; min-width: 0; }
+        .fc-move-btns .btn:last-child { flex: 1; }
+        #fc-modal.busy .fc-panel button { opacity: 0.55; cursor: progress; }
 
         /* ── Batch page ── */
         .bt-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
@@ -7602,7 +7623,10 @@ function _fpReloadOneBoard() {
         if (t === _bbTrack() && s.has(edSelectedDate)) reload = true;
         s.clear();
     }
-    if (reload) _loadDailyBoardIntoEditor(edSelectedDate);
+    if (!reload) return;
+    _updateSelectedDateLabel();
+    if (edAvailDates && !edAvailDates[edSelectedDate]) selectCalendarDay(edSelectedDate, false);   // its puzzle was moved away
+    else _loadDailyBoardIntoEditor(edSelectedDate);
 }
 
 // ── Calendar of every saved puzzle, Regular and Mini together (Tom, 2027-01-01) ──
@@ -7611,7 +7635,7 @@ function _fpReloadOneBoard() {
 let _fcMonth = '', _fcDay = null;   // "2027-01" on screen, and the day that's open (null = the month)
 let _fcSeen = null;                 // the day last looked at: marked in the month
 async function fcOpen() {
-    _fcSeen = _fcDay = null;
+    _fcSeen = _fcDay = _fcPlan = null;
     _fcMonth = _btNextDay(_puzzleToday()).slice(0, 7);
     $bt('fc-modal').classList.add('open');
     _fcRender('Reading the puzzles…');
@@ -7621,8 +7645,13 @@ async function fcOpen() {
         _fcRender();
     } catch (e) { _fcRender(`Couldn't read the puzzles: ${e.message}`); }
 }
-function fcClose() { $bt('fc-modal').classList.remove('open'); }
+function fcClose() {
+    if (_fcBusy || !_fcDropOk()) return;
+    _fcPlan = null;
+    $bt('fc-modal').classList.remove('open');
+}
 function fcStep(n) {
+    if (_fcBusy) return;
     if (_fcDay) {
         const d = new Date(_fcDay + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
         fcShowDay(d.toISOString().slice(0, 10));
@@ -7637,7 +7666,11 @@ function fcShowMonth() { _fcDay = null; _fcRender(); }
 document.addEventListener('keydown', e => {
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $bt('fc-modal').classList.contains('open')) { e.preventDefault(); fcStep(e.key === 'ArrowLeft' ? -1 : 1); }
 });
-const _fcPuzzle = (track, ds) => { const b = _bbUsed[track]?.all[ds]; return b && b.rows && b.cols ? b : null; };
+// The puzzle on a day: the saved one, or while puzzles are being moved the one that's been put there.
+function _fcPuzzle(track, ds) {
+    const b = _fcPlan ? _fcPlan.base[track][_fcFrom(track, ds)] : _bbUsed[track]?.all[ds];
+    return b && b.rows && b.cols ? b : null;
+}
 const _fcWords = b => Array.isArray(b.words) ? b.words : [];
 // The rating saved with it; worked out for one that has none. null = can't be rated.
 function _fcRating(track, b) { return _diffSavedOk(b.flames) ? b.flames : _diffFlames(_fcWords(b), track) || null; }
@@ -7647,6 +7680,7 @@ function _fcRender(msg) {
     $bt('fc-prev').setAttribute('aria-label', _fcDay ? 'Previous day' : 'Previous month');
     $bt('fc-next').setAttribute('aria-label', _fcDay ? 'Next day' : 'Next month');
     if (msg) { view.replaceChildren(el('div', 'fc-note', msg)); return; }
+    if (_fcPlan) { _fcRenderMove(view, el); return; }
     const today = _puzzleToday();
     if (!_fcDay) {
         const key = el('div', 'fc-key'); key.append(el('span', '', 'Regular'), el('span', '', '🧩 Mini'), el('span', '', 'in flames'));
@@ -7668,7 +7702,7 @@ function _fcRender(msg) {
             c.onclick = () => fcShowDay(ds);
             grid.append(c);
         }
-        view.replaceChildren(key, grid);
+        view.replaceChildren(key, grid, _btBtn('Move puzzles', 'btn btn-sec btn-sm fc-back', fcMoveStart));
         return;
     }
     const day = el('div', 'fc-day');
@@ -7696,6 +7730,168 @@ function _fcRender(msg) {
     }
     view.replaceChildren(day, _btBtn('Back to the month', 'btn btn-sec btn-sm fc-back', fcShowMonth));
 }
+// ── Moving puzzles to other days (Tom, 2027-01-02) ──
+// Tap a puzzle, tap a day: the two swap (an empty day just takes it). Sort puts one week in
+// order: easiest on Monday up to hardest on Sunday. Nothing is saved until Save.
+// A puzzle moves whole (board, words, big word, OK'd words, flames); only openAt changes.
+// _fcPlan: null = just looking; else { track on screen, base: the saved puzzles the moves started
+// from, from: per track Map(day → the day its puzzle comes from), pick, undo[], say }
+let _fcPlan = null, _fcBusy = false;
+const _fcFrom = (track, ds) => _fcPlan.from[track].get(ds) ?? ds;
+// Every day whose puzzle changes: [{ track, ds, src }]
+function _fcChanges() { return !_fcPlan ? [] : ['daily', 'mini'].flatMap(t => [..._fcPlan.from[t]].map(([ds, src]) => ({ track: t, ds, src }))); }
+const _fcMovedCount = () => _fcChanges().filter(c => _fcPuzzle(c.track, c.ds)).length;
+function _fcDropOk() { const n = _fcMovedCount(); return !n || confirm(`You moved ${n} puzzle${_btS(n)} and haven't saved. Leave without saving?`); }
+// Why a day can't be touched ('' = it can).
+function _fcLocked(track, ds) {
+    const today = _puzzleToday(), day = _btFmtDate(ds), side = _btTrackName(track);
+    if (ds < today) return 'Past puzzles stay where they are.';
+    if (ds === today) return "Today's puzzle stays where it is.";
+    if (_edOpenAt(ds) <= Date.now()) return `${day} has already started in some countries, so its puzzle stays.`;
+    if (_fpUnsavedOn(track, ds)) return `The ${side} puzzle on ${day} has changes in Future puzzles you haven't saved. Save it or press Reset there first.`;
+    if ((_bbTrack() === track && edSelectedDate === ds && _edIsDirty()) || _edStash[track]?.date === ds) return `The ${side} puzzle on ${day} has changes in One board you haven't saved. Save them there first.`;
+    return '';
+}
+function fcMoveStart() {
+    _fcPlan = { track: 'daily', base: { daily: _bbUsed.daily.all, mini: _bbUsed.mini.all }, from: { daily: new Map(), mini: new Map() }, pick: null, undo: [], say: null };
+    _fcRender();
+}
+function fcMoveStop() { if (!_fcBusy && _fcDropOk()) { _fcPlan = null; _fcRender(); } }
+function fcMoveTrack(t) { if (_fcBusy) return; _fcPlan.track = t; _fcPlan.pick = _fcPlan.say = null; _fcRender(); }
+function _fcPut(track, puts) {   // puts: [[day, the day its puzzle comes from], …]
+    _fcPlan.undo.push({ daily: new Map(_fcPlan.from.daily), mini: new Map(_fcPlan.from.mini) });
+    for (const [ds, src] of puts) if (ds === src) _fcPlan.from[track].delete(ds); else _fcPlan.from[track].set(ds, src);
+}
+function fcMoveUndo() {
+    if (_fcBusy || !_fcPlan.undo.length) return;
+    _fcPlan.from = _fcPlan.undo.pop(); _fcPlan.pick = null; _fcPlan.say = ['Undone.'];
+    _fcRender();
+}
+function fcMoveTap(ds) {
+    if (_fcBusy) return;
+    const p = _fcPlan, t = p.track, lock = _fcLocked(t, ds), b = _fcPuzzle(t, ds);
+    if (lock) p.say = [lock, 'err'];
+    else if (p.pick === ds) p.pick = p.say = null;
+    else if (!p.pick) {
+        if (!b) p.say = [`No ${_btTrackName(t)} puzzle on ${_btFmtDate(ds)}. Tap a puzzle first, then an empty day.`, 'err'];
+        else { p.pick = ds; p.say = null; }
+    } else {
+        p.say = [b ? `Swapped ${_btFmtDate(p.pick)} and ${_btFmtDate(ds)}.` : `Moved to ${_btFmtDate(ds)}. ${_btFmtDate(p.pick)} is empty now.`];
+        _fcPut(t, [[p.pick, _fcFrom(t, ds)], [ds, _fcFrom(t, p.pick)]]);
+        p.pick = null;
+    }
+    _fcRender();
+}
+function fcSortWeek(sunday) {
+    if (_fcBusy) return;
+    const p = _fcPlan, t = p.track, week = [sunday]; while (week.length < 7) week.push(_btNextDay(week[week.length - 1]));
+    week.push(week.shift());   // Monday first, Sunday last
+    const days = week.filter(d => !_fcLocked(t, d) && _fcPuzzle(t, d));
+    const was = days.map(d => _fcFrom(t, d)), rate = new Map(days.map((d, i) => [was[i], _fcRating(t, _fcPuzzle(t, d)) ?? 0]));
+    const now = was.slice().sort((a, b) => rate.get(a) - rate.get(b));
+    p.pick = null;
+    if (days.length < 2) p.say = ['Nothing to sort in that week.', 'err'];
+    else if (now.every((s, i) => s === was[i])) p.say = ['That week is already in order.'];
+    else { _fcPut(t, days.map((d, i) => [d, now[i]])); p.say = ['Sorted: easiest on Monday, hardest on Sunday.']; }
+    _fcRender();
+}
+function _fcRenderMove(view, el) {
+    const p = _fcPlan, t = p.track, focus = view.contains(document.activeElement) ? document.activeElement.dataset.ds : null;
+    const top = el('div', 'fc-move-top'), seg = el('div', 'bt-seg');
+    for (const [k, name] of [['daily', 'Regular'], ['mini', '🧩 Mini']]) { const b = el('button', k === t ? 'active' : '', name); b.type = 'button'; b.onclick = () => fcMoveTrack(k); seg.append(b); }
+    top.append(seg);
+    const held = p.pick && _fcPuzzle(t, p.pick);
+    const [text, kind] = held ? [`${_btFmtDate(p.pick)}: ${held.seedWord ? held.seedWord + ', ' : ''}${_fcWords(held).length} words. Now tap the day to swap it with.`] : [];
+    const say = p.say || [text || 'Tap a puzzle, then tap the day you want it on. The two swap.', kind];
+    const line = el('div', 'fc-say' + (say[1] ? ' ' + say[1] : ''), say[0]); line.setAttribute('role', 'status');
+    const grid = el('div', 'fc-month move');
+    for (const d of ['S', 'M', 'T', 'W', 'T', 'F', 'S', '']) grid.append(el('div', 'fc-dow', d));
+    // Whole weeks, so a week that runs into the next month is all there.
+    const first = new Date(_fcMonth + '-01T00:00:00Z'); first.setUTCDate(1 - first.getUTCDay());
+    for (let sun = first.toISOString().slice(0, 10); sun.slice(0, 7) <= _fcMonth;) {
+        const from = sun; let ds = sun;
+        for (let i = 0; i < 7; i++, ds = _btNextDay(ds)) {
+            const day = ds, c = el('button', 'fc-cell'); c.type = 'button'; c.dataset.ds = ds;
+            const b = _fcPuzzle(t, ds), n = b && _fcRating(t, b), lock = _fcLocked(t, ds);
+            c.classList.toggle('past', !!lock); c.classList.toggle('today', ds === _puzzleToday());
+            c.classList.toggle('moved', p.from[t].has(ds)); c.classList.toggle('pick', ds === p.pick);
+            c.append(el('i', '', ds.slice(0, 7) === _fcMonth ? +ds.slice(8) : `${+ds.slice(5, 7)}/${+ds.slice(8)}`),
+                     el('b', (t === 'mini' ? 'm' : '') + (b ? '' : ' no'), !b ? '–' : n === null ? '?' : n.toFixed(1)));
+            c.setAttribute('aria-label', `${_btFmtDate(ds)}: ${!b ? 'empty' : n === null ? 'not rated' : n.toFixed(1) + ' flames'}${p.from[t].has(ds) ? ', moved' : ''}${ds === p.pick ? ', picked' : ''}`);
+            c.onclick = () => fcMoveTap(day);
+            grid.append(c);
+        }
+        const s = el('button', 'fc-sort', 'Sort'); s.type = 'button'; s.dataset.ds = 'sort' + from;
+        s.setAttribute('aria-label', `Sort the week of ${_btFmtDate(from)}, easiest to hardest`); s.onclick = () => fcSortWeek(from);
+        grid.append(s);
+        sun = ds;
+    }
+    const n = _fcMovedCount(), btns = el('div', 'fc-move-btns');
+    btns.append(_btBtn('Undo', 'btn btn-sec', fcMoveUndo, !p.undo.length), _btBtn(n ? 'Cancel' : 'Done', 'btn btn-sec', fcMoveStop),
+                _btBtn(n ? `Save ${n} moved` : 'Save', 'btn', fcMoveSave, !n));
+    view.replaceChildren(top, line, grid, el('div', 'fc-note fc-sort-note', 'Sort puts that week in order: easiest on Monday, hardest on Sunday.'), btns);
+    if (focus) view.querySelector(`[data-ds="${focus}"]`)?.focus({ preventScroll: true });
+}
+async function fcMoveSave() {
+    if (_fcBusy || !_fcPlan) return;
+    const p = _fcPlan, list = _fcChanges(), n = _fcMovedCount();
+    if (!n) return;
+    const say = (m, kind) => { p.say = [m, kind]; p.pick = null; _fcRender(); };
+    const busy = on => { _fcBusy = on; $bt('fc-modal').classList.toggle('busy', on); };
+    busy(true);
+    try {
+        say('Checking the puzzles…');
+        // A read of Future puzzles, or ✓/✕ changes still being written, finish first (they go by day).
+        while (fp && fp.loading) await _fpSleep(100);
+        if (_vw && !_vw.stale) {
+            clearTimeout(_vw.timer);
+            while (_vw && _vw.flushing) await _fpSleep(100);
+            if (_vw && !_vw.stale && _vw.dirty.size) await _vwFlush();
+        }
+        for (const c of list) { const why = _fcLocked(c.track, c.ds); if (why) { say(`Nothing was saved. ${why}`, 'err'); return; } }
+        // The puzzles as they are now: what moves is the newest copy, if it's still the same board.
+        const now = { daily: {}, mini: {} }, real = b => b && b.rows && b.cols ? b : null;
+        try { await Promise.all(list.map(async c => { now[c.track][c.ds] = real((await db.ref(`${_btPaths(c.track).boards}/${c.ds}`).once('value')).val()); })); }
+        catch (e) { say(`Couldn't check the puzzles, so nothing was saved: ${e.message}`, 'err'); return; }
+        const other = list.filter(c => { const a = now[c.track][c.ds], b = real(p.base[c.track][c.ds]); return !a || !b ? !!a !== !!b : !_fpSameShape(_fpShapeOf(a), _fpShapeOf(b)); });
+        if (other.length) { say(`${other.map(_fcName).join(', ')} changed somewhere else meanwhile, so nothing was saved. Press Cancel and move them again.`, 'err'); return; }
+        const empty = list.filter(c => now[c.track][c.ds] && !now[c.track][c.src]);
+        if (empty.length && !confirm(`${empty.map(_fcName).join(', ')} will have no puzzle. Save anyway?`)) { say('Nothing was saved yet.'); return; }
+
+        const upd = {};
+        for (const { track, ds, src } of list) {
+            const paths = _btPaths(track), b = now[track][src];
+            upd[`${paths.boards}/${ds}`] = b ? { ...b, openAt: _edOpenAt(ds) } : null;   // players can't read it before its new day
+            upd[`${paths.dates}/${ds}`] = b ? true : null;
+        }
+        say('Saving…');
+        // One multi-path write: every puzzle moves or none does.
+        _vwOutdated();   // the copies Validate and Future puzzles hold go by the old days
+        try { await db.ref().update(upd); }
+        catch (e) { say(`Save failed, so nothing was moved: ${e.message}`, 'err'); return; }
+        _vwOutdated();
+
+        for (const t of ['daily', 'mini']) {
+            const mine = list.filter(c => c.track === t);
+            if (!mine.length) continue;
+            _fpForget(t, mine.map(c => c.ds));
+            p.base[t] = { ...p.base[t] };
+            for (const { ds, src } of mine) {
+                const b = now[t][src];
+                if (b) p.base[t][ds] = upd[`${_btPaths(t).boards}/${ds}`]; else delete p.base[t][ds];
+                _fpSaved[t].add(ds);   // One board loads that day again
+                if (t === _bbTrack() && edAvailDates) { if (b) edAvailDates[ds] = true; else delete edAvailDates[ds]; }
+                if (bt && t === bt.track && _btDateTree) { if (b) _btDateTree.add(ds); else _btDateTree.delete(ds); }
+            }
+        }
+        p.from = { daily: new Map(), mini: new Map() }; p.undo = [];
+        say(`Saved. ${n} puzzle${_btS(n)} moved.`, 'ok');
+        _updateSelectedDateLabel(); btRenderPush();
+        fpLoad();   // the boards on the page behind follow
+    } finally { busy(false); _fcRender(); }
+}
+const _fcName = c => _fpName({ date: c.ds, track: c.track });
+
 // Edit: that puzzle's card joins the boards on the page, and the page goes to it.
 function fcEdit(id) {
     const it = _fpItem(id); if (!it) return;
