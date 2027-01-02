@@ -574,11 +574,12 @@
         .stats-head { padding: 12px 14px 0; flex-shrink: 0; }
         .stats-title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
         .stats-title { font-size: 1.05rem; font-weight: 800; }
+        /* The feather share button: one look on the board, the Stats page and the tutorial, a bit dimmed (Tom, 2027-01-02) */
+        #share-btn, .stats-share, .tut-tool img { filter: brightness(1.18) saturate(1.2); opacity: 0.75; }
         /* Share icon left of the title, the same one as on the board (Tom, 2026-12-23) */
         .stats-title-l { display: flex; align-items: center; gap: 4px; }
-        .stats-share { background: none; border: none; padding: 2px 4px 2px 0; cursor: pointer; opacity: 0.55; transition: opacity .15s; }
-        .stats-share:hover { opacity: 0.9; }
-        .stats-share img { height: 1.3rem; width: auto; display: block; }
+        .stats-share { background: none; border: none; padding: 2px 4px 2px 0; cursor: pointer; }
+        .stats-share img { height: 1.45rem; width: auto; display: block; }
         .stats-track { display: flex; }
         .stats-track button {
             font: inherit; font-size: 12px; padding: 4px 12px; cursor: pointer;
@@ -973,7 +974,7 @@
     </div>
     <div class="current-word" id="word-preview"></div>
     <div id="board-wrapper" style="position:relative;margin:0 auto;">
-        <button id="share-btn" onclick="shareGame()" title="Share your result" style="position:absolute;top:0;left:0;background:none;border:none;cursor:pointer;padding:2px 6px;font-size:1.45rem;line-height:1;filter:brightness(1.18) saturate(1.2)"><img src="turkeyshare.png" alt="Share" style="height:1.45rem;width:auto;display:block"></button>
+        <button id="share-btn" onclick="shareGame()" title="Share your result" style="position:absolute;top:0;left:0;background:none;border:none;cursor:pointer;padding:2px 6px;font-size:1.45rem;line-height:1"><img src="turkeyshare.png" alt="Share" style="height:1.45rem;width:auto;display:block"></button>
         <div id="win-msg" style="display:none;position:absolute;top:0;left:0;right:0;height:34px;align-items:center;justify-content:center;font-size:0.88rem;font-weight:800;color:var(--primary);letter-spacing:0.08em;pointer-events:none;">YOU WIN!</div>
         <button id="rotate-btn" onclick="rotateBoard()" title="Rotate board 90°" style="position:absolute;top:0;right:0;background:none;border:none;cursor:pointer;padding:2px 6px;font-size:1.45rem;line-height:1;color:var(--text-muted);opacity:0.55;transition:opacity .15s" onmouseenter="this.style.opacity='.9'" onmouseleave="this.style.opacity='.55'">↻</button>
         <div id="mode-control" style="position:absolute;top:100%;left:0;margin-top:6px;z-index:3">
