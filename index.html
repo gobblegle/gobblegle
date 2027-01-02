@@ -5388,27 +5388,28 @@ function foundLabel(n) {
 // (DIFFICULTY FLAMES in editor.html): change both together, then run difficulty/parity.mjs.
 // That is every Versus board (a 3×3 is rated like a Mini, a bigger one like a Daily), and a
 // puzzle the editor hasn't saved a rating with yet.
-//   Daily with 45–55 words: the number of STANDALONE words, the ones no other word of the
-//   puzzle leads to: not another word plus an ending, not inside a longer word, not an anagram
-//   of one, not one letter off one (Tom, 2027-01-01).
-//   Daily of any other size: the number of words, less when many are another word plus an ending.
+//   Daily: the number of STANDALONE words, the ones no other word of the puzzle leads to (not
+//   another word plus an ending, not inside a longer word, not an anagram of one, not one letter
+//   off one), and on top of that the number of words, smoothly at every size (Tom, 2027-01-01).
 //   Mini: the number of different words (the ones that are another word plus an ending left
 //   out), more when many are long and uncommon, less when many have a "sibling" one letter apart
 //   (MILK / SILK). "Uncommon" needs a word list, which is fetched only when a Mini-type board
 //   has to be worked out here (Tom: Versus must show the same rating; "they can download the list").
-// Each has its own scale: [minutes for 1 flame, for 5].
-const DIFF_SCALE = { daily: [12, 48], daily45to55: [10.5, 27], mini: [4, 16.5] };
+// Each has its own scale: [minutes for 1 flame, minutes that would be 5 if it went straight on].
+// Above 4 flames both bend, so 5 gets harder and harder to reach (shown as 5.0 from about 47
+// minutes for a Daily, 34 for a Mini).
+const DIFF_SCALE = { daily: [11, 29], mini: [4, 16.5] };
 const DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
 // The 6+ letter words among the 20,000 most used in English books (common_long_words.txt): a
 // Mini's long words that are NOT in it count as uncommon. null until the list has been fetched.
 let diffCommon = null;
 function difficultyFlames(words, track) {   // null = a Mini-type board that can't be rated yet (list not in)
-    const n = words.size, kind = track === 'mini' ? 'mini' : n >= 45 && n <= 55 ? 'daily45to55' : 'daily';
+    const n = words.size;
     if (!n) return 0;
     const isEnding = w => DIFF_ENDINGS.some(e => w.endsWith(e) && (words.has(w.slice(0, -e.length)) || words.has(w.slice(0, -e.length) + 'E')));
     const apart = (a, b) => { let d = 0; for (let i = 0; i < a.length && d < 2; i++) if (a[i] !== b[i]) d++; return d; };   // letters that differ (2 = two or more)
     let sec;
-    if (kind === 'mini') {
+    if (track === 'mini') {
         if (!diffCommon) return null;
         const list = [...words], roots = list.filter(w => !isEnding(w));
         let rare = 0, sib = 0;
@@ -5417,18 +5418,15 @@ function difficultyFlames(words, track) {   // null = a Mini-type board that can
             if (list.some(v => v.length === w.length && apart(v, w) === 1)) sib++;
         }
         sec = Math.exp(1.33965 + 1.57877 * Math.log(roots.length) + 0.24153 * Math.log(1 + rare) - 0.67793 * sib / roots.length);
-    } else if (kind === 'daily45to55') {
+    } else {
         const list = [...words].map(w => ({ w, abc: [...w].sort().join('') }));
         const leadsTo = (v, w) => v.w !== w.w && (v.w.includes(w.w) || (v.w.length === w.w.length && (v.abc === w.abc || apart(v.w, w.w) === 1)));
         const standalone = list.filter(w => !isEnding(w.w) && !list.some(v => leadsTo(v, w))).length;
-        sec = Math.exp(6.405 + 0.0447 * standalone);
-    } else {
-        let ends = 0;
-        for (const w of words) if (isEnding(w)) ends++;
-        sec = Math.exp(1.143 + 1.598 * Math.log(n) - 1.691 * ends / n);
+        sec = Math.exp(6.405 + 0.0447 * standalone + 1.415 * Math.log(n / 50));
     }
-    const [lo, hi] = DIFF_SCALE[kind];
-    return Math.max(0.2, Math.min(5, 1 + 4 * Math.log(sec / 60 / lo) / Math.log(hi / lo)));
+    const [lo, hi] = DIFF_SCALE[track];
+    const f = 1 + 4 * Math.log(sec / 60 / lo) / Math.log(hi / lo);
+    return Math.max(0.2, f > 4 ? 5 - Math.exp(4 - f) : f);
 }
 // The rating to show: the one saved with the puzzle when it has one (no word list needed),
 // else worked out from its words (null while a Mini-type board waits for the list).
@@ -8102,7 +8100,7 @@ function showPanel(panel) {
 
   // The practice puzzle's difficulty, fixed (what the Mini sum gives its 36 words; checked by
   // difficulty/parity.mjs), so a first-time player needs no word list for it.
-  const TUT_FLAMES = 5;
+  const TUT_FLAMES = 4.8;
   const STEPS = [
     {
       text: 'Gobblegle is a path finding word game. Touch a letter and swipe through more letters to create words. Spell <b>GOBBLEGLE</b> below.',

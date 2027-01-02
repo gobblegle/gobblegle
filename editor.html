@@ -4284,30 +4284,31 @@ function edOpenDeleted() {
 // _diffToSave below) and the game shows that saved number. For boards with no saved rating
 // (Versus) the game has the same sums (difficultyFlames in index.html): change both together,
 // then run difficulty/parity.mjs.
-//   Regular with 45–55 words (Tom, 2027-01-01): how many STANDALONE words there are, the
-//   ones no other word of the puzzle leads to: not another word plus an ending (TEST →
-//   TESTS), not inside a longer word, not an anagram of one, not one letter off one (MILK /
-//   SILK). Each adds about 5% to the time. At that size the number of words says nothing.
-//   Regular of any other size: how many words there are, and what share of them is another
-//   word plus an ending, which makes it quicker. (The standalone count doesn't work there.)
+//   Regular (Tom, 2027-01-01): how many STANDALONE words there are, the ones no other word
+//   of the puzzle leads to: not another word plus an ending (TEST → TESTS), not inside a
+//   longer word, not an anagram of one, not one letter off one (MILK / SILK). Each adds about
+//   5% to the time (from the 45–55 word puzzles). The number of words counts on top, smoothly
+//   and at every size: 10% more words, about 14% more time.
 //   Mini (Tom, 2026-12-31): how many different words there are (the ones that are another
 //   word plus an ending left out); slower when many are long and uncommon, quicker when
 //   many have a "sibling" one letter apart (MILK / SILK).
-// Regular and Mini each have their own scale (Tom: a 5-flame Mini is hard for a Mini), and so
-// do the 45–55 word Regulars. [minutes for 1 flame, minutes for 5]: about the easiest and
-// hardest 5% of those puzzles up to Dec 30, 2026.
-const _DIFF_SCALE = { daily: [12, 48], daily45to55: [10.5, 27], mini: [4, 16.5] };
-const _diffKind = (n, track) => track === 'mini' ? 'mini' : n >= 45 && n <= 55 ? 'daily45to55' : 'daily';   // n: how many words
+// Regular and Mini each have their own scale (Tom: a 5-flame Mini is hard for a Mini).
+// [minutes for 1 flame, minutes that would be 5 if it went straight on]. 1 flame = about the
+// easiest 5% (Regular: of the 45–55 word puzzles). Above 4 flames both bend: what is left to
+// 5 takes more and more, so a bigger, harder puzzle always has room (Tom: "reaching 5 star
+// would be harder and harder"). Regular: 4 = 23 min, 4.5 = 27, 4.9 = 40, shown as 5.0 from
+// about 47. Mini: 4 = 12 min, 4.5 = 15, 4.9 = 26, shown as 5.0 from about 34.
+const _DIFF_SCALE = { daily: [11, 29], mini: [4, 16.5] };
 const _DIFF_ENDINGS = ['S','ES','D','ED','R','ER','ERS','RS','ING','INGS','LY','Y','EST','ST'];
 // The 6+ letter words among the 20,000 most used in English books (common_long_words.txt): a
 // Mini's long words that are NOT in it count as uncommon. null until the list has arrived.
 let _diffCommon = null;
 function _diffMinutes(words, track) {   // null = a Mini that can't be rated yet (list not in)
-    const all = new Set(words), kind = _diffKind(all.size, track);
+    const all = new Set(words);
     if (!all.size) return 0;
     const isEnding = w => _DIFF_ENDINGS.some(e => w.endsWith(e) && (all.has(w.slice(0, -e.length)) || all.has(w.slice(0, -e.length) + 'E')));
     const apart = (a, b) => { let d = 0; for (let i = 0; i < a.length && d < 2; i++) if (a[i] !== b[i]) d++; return d; };   // letters that differ (2 = two or more)
-    if (kind === 'mini') {
+    if (track === 'mini') {
         if (!_diffCommon) return null;
         const list = [...all], roots = list.filter(w => !isEnding(w));
         let rare = 0, sib = 0;
@@ -4317,19 +4318,16 @@ function _diffMinutes(words, track) {   // null = a Mini that can't be rated yet
         }
         return Math.exp(1.33965 + 1.57877 * Math.log(roots.length) + 0.24153 * Math.log(1 + rare) - 0.67793 * sib / roots.length) / 60;
     }
-    if (kind === 'daily45to55') {
-        const list = [...all].map(w => ({ w, abc: [...w].sort().join('') }));
-        const leadsTo = (v, w) => v.w !== w.w && (v.w.includes(w.w) || (v.w.length === w.w.length && (v.abc === w.abc || apart(v.w, w.w) === 1)));
-        const standalone = list.filter(w => !isEnding(w.w) && !list.some(v => leadsTo(v, w))).length;
-        return Math.exp(6.405 + 0.0447 * standalone) / 60;
-    }
-    let ends = 0;
-    for (const w of all) if (isEnding(w)) ends++;
-    return Math.exp(1.143 + 1.598 * Math.log(all.size) - 1.691 * ends / all.size) / 60;
+    const list = [...all].map(w => ({ w, abc: [...w].sort().join('') }));
+    const leadsTo = (v, w) => v.w !== w.w && (v.w.includes(w.w) || (v.w.length === w.w.length && (v.abc === w.abc || apart(v.w, w.w) === 1)));
+    const standalone = list.filter(w => !isEnding(w.w) && !list.some(v => leadsTo(v, w))).length;
+    return Math.exp(6.405 + 0.0447 * standalone + 1.415 * Math.log(all.size / 50)) / 60;
 }
 function _diffFlames(words, track) {
-    const min = _diffMinutes(words, track), [lo, hi] = _DIFF_SCALE[_diffKind(new Set(words).size, track)];
-    return min === null ? null : min ? Math.max(0.2, Math.min(5, 1 + 4 * Math.log(min / lo) / Math.log(hi / lo))) : 0;
+    const min = _diffMinutes(words, track), [lo, hi] = _DIFF_SCALE[track === 'mini' ? 'mini' : 'daily'];
+    if (!min) return min;   // null = can't be rated yet, 0 = no words
+    const f = 1 + 4 * Math.log(min / lo) / Math.log(hi / lo);
+    return Math.max(0.2, f > 4 ? 5 - Math.exp(4 - f) : f);
 }
 // ── The rating is SAVED WITH THE PUZZLE (Tom, 2026-12-31) ──
 // This page works the rating out and saves it with the puzzle (field "flames", two decimals);
