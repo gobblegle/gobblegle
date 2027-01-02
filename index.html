@@ -2919,7 +2919,10 @@ window.addEventListener('DOMContentLoaded', async () => {
     try {
         const qp = new URLSearchParams(location.search);
         const miniParam = qp.has('wattle') || qp.has('mini');
-        gameMode = (miniParam || localStorage.getItem('G2_gamemode') === 'mini') ? 'mini' : 'daily';
+        // A link with a day in it (a shared result, or a refresh) names its track exactly:
+        // ?wattle → Wattle, none → Daily, whatever was played last.
+        const lastMini = !qp.has('day') && localStorage.getItem('G2_gamemode') === 'mini';
+        gameMode = (miniParam || lastMini) ? 'mini' : 'daily';
     } catch { gameMode = 'daily'; }
     document.body.classList.toggle('mini-mode', gameMode === 'mini');
     updateHeaderForMode();
@@ -7913,25 +7916,26 @@ function shareGame() {
     // Short month with a period (Tom's format: "Nov. 29, 2026"). May is already short, so no period.
     const MONTHS = ['Jan.','Feb.','Mar.','Apr.','May','Jun.','Jul.',
                     'Aug.','Sep.','Oct.','Nov.','Dec.'];
-    const [by, bm, bd] = (currentBoardDate || getPuzzleDate()).split('-').map(Number);
+    const boardDay = currentBoardDate || getPuzzleDate();
+    const [by, bm, bd] = boardDay.split('-').map(Number);
     const dateStr = `${MONTHS[bm - 1]} ${bd}, ${by}`;
     // One asterisk per hint used, at the very end of the time/found line, after the
     // bonus count (Tom 2026-12-02: "44/44 +2 ****"). Nothing when no hints.
     const n = hintsUsed.size;
     const stars = n > 0 ? ' ' + '*'.repeat(n) : '';
-    // Wattle lines are Tom's exact wording, short enough to fit one line in a text bubble.
-    const headline = gameMode === 'mini' ? '🦃 I played the Daily Wattle! 🦃' : '🦃 I played Gobblegle! 🦃';
-    // Tom's rule: no https:// on either link (2026-12-02 for the main puzzle).
-    const link = gameMode === 'mini' ? 'gobblegle.com/?wattle' : 'gobblegle.com';
-    // Turkeys on both sides of the link (Tom's format). With text after it, iPhone
-    // Messages keeps the link inside the message instead of popping it out into its
-    // own preview card.
+    // Tom's format (2027-01-02): no turkeys on the headline, a blank line, then the link
+    // with the puzzle's day in it (today's too), then one turkey on its own line. The
+    // text after the link keeps iPhone Messages from popping it out into a preview card.
+    const headline = gameMode === 'mini' ? 'I played the Daily Wattle!' : 'I played Gobblegle!';
+    // Tom's rule: no https:// on either link (2026-12-02 for the main puzzle). The day
+    // opens that same puzzle for whoever taps it (see pastDayFromUrl).
+    const link = gameMode === 'mini' ? `gobblegle.com/?wattle&day=${boardDay}` : `gobblegle.com/?day=${boardDay}`;
     // Linguist Bonuses found, counted the same way as the found-words list. "+N" right
     // after the found count; nothing when there are none.
     const nBonus = [...foundBonusWords].filter(w => bonusWords.has(w)).length;
     const bonus = nBonus > 0 ? ` +${nBonus}` : '';
     // Third line is Tom's format: "🕐 18:22 🔎 44/44 +2 ****".
-    const text = `${headline}\n${dateStr}\n🕐 ${timeStr} 🔎 ${foundWords.size}/${validWords.size}${bonus}${stars}\n🦃 ${link} 🦃`;
+    const text = `${headline}\n${dateStr}\n🕐 ${timeStr} 🔎 ${foundWords.size}/${validWords.size}${bonus}${stars}\n\n${link}\n🦃`;
     // Preview the shareable card: the text summary on top, the words + score chart
     // below. Rendered synchronously to a canvas — this avoids an iOS Safari
     // canvas.toBlob() callback hang that left mobile shares blank. null → text-only.
